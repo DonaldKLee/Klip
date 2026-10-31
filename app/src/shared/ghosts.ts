@@ -1,4 +1,10 @@
-/** Ghost identities: a Halloween name and a look, unique among the ghosts on screen. */
+/**
+ * Ghost identities. A look (color) owns its identity: the first time a color appears it
+ * gets a Halloween name, and from then on that color always comes back with the same
+ * name and costume, even after the ghost is closed.
+ */
+
+import type { CostumeId } from './achievements'
 
 export const MAX_GHOSTS = 5
 
@@ -24,16 +30,64 @@ export function isLook(v: unknown): v is LookId {
   return typeof v === 'string' && LOOKS.some((l) => l.id === v)
 }
 
+export interface Identity {
+  name: string
+  costume: CostumeId | null
+}
+
+/** What each color is called and wears, kept across closing and reopening ghosts. */
+export type RememberedLooks = Partial<Record<LookId, Identity>>
+
 /**
- * A new identity that no current ghost uses. `rand` returns [0, 1).
- * Returns null when MAX_GHOSTS are already on screen.
+ * The identity for a new ghost: the first color no current ghost uses, with the name and
+ * costume that color had before. A color seen for the first time gets a name that no
+ * other color has ever had. `rand` returns [0, 1). Returns null at MAX_GHOSTS.
  */
-export function pickIdentity(taken: readonly { name: string; look: LookId }[], rand: () => number): { name: string; look: LookId } | null {
+export function pickIdentity(
+  taken: readonly { name: string; look: LookId }[],
+  remembered: RememberedLooks,
+  rand: () => number,
+): { name: string; look: LookId; costume: CostumeId | null } | null {
   if (taken.length >= MAX_GHOSTS) return null
   const usedLooks = new Set(taken.map((t) => t.look))
   const look = LOOKS.find((l) => !usedLooks.has(l.id))!.id
-  const usedNames = new Set(taken.map((t) => t.name))
+  const known = remembered[look]
+  if (known) return { look, name: known.name, costume: known.costume }
+  const usedNames = new Set([...taken.map((t) => t.name), ...Object.values(remembered).map((r) => r!.name)])
   const free = HALLOWEEN_NAMES.filter((n) => !usedNames.has(n))
   const name = free[Math.min(free.length - 1, Math.floor(rand() * free.length))]!
-  return { name, look }
+  return { name, look, costume: null }
+}
+
+/** The remembered identities, updated with what the given ghosts are called and wear now. */
+export function rememberLooks(remembered: RememberedLooks, ghosts: readonly { look: LookId; name: string; costume: CostumeId | null }[]): RememberedLooks {
+  const next: RememberedLooks = { ...remembered }
+  for (const g of ghosts) next[g.look] = { name: g.name, costume: g.costume }
+  return next
+}
+
+export const MAX_NAME_LENGTH = 24
+
+/**
+ * Check a name the user typed. Trims and collapses spaces; rejects empty, too long,
+ * control characters, and any name another color already has (case-insensitive).
+ */
+export function validateName(raw: string, look: LookId, remembered: RememberedLooks): { ok: true; name: string } | { ok: false; error: string } {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(raw)) return { ok: false, error: 'Names can’t contain line breaks or control characters.' }
+  const name = raw.trim().replace(/\s+/g, ' ')
+  if (!name) return { ok: false, error: 'Give your ghost a name.' }
+  if ([...name].length > MAX_NAME_LENGTH) return { ok: false, error: `Keep it to ${MAX_NAME_LENGTH} characters or fewer.` }
+  const clash = (Object.entries(remembered) as [LookId, Identity][]).find(([l, id]) => l !== look && id.name.toLocaleLowerCase() === name.toLocaleLowerCase())
+  if (clash) return { ok: false, error: `${clash[1].name} is already another ghost’s name.` }
+  return { ok: true, name }
+}
+
+/**
+ * Whether a ghost shows on the desktop. Hiding is the user's choice, except that a ghost
+ * using the mouse and keyboard, or asking for approval, is always visible (tenet 1).
+ */
+export function visibleOnDesktop(g: { hidden: boolean; hasDesktop: boolean; asking: boolean; possessing: boolean }, allHidden: boolean): boolean {
+  if (g.asking || (g.hasDesktop && g.possessing)) return true
+  return !g.hidden && !allHidden
 }

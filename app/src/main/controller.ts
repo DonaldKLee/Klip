@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { app, globalShortcut, shell } from 'electron'
 import { costume, newlyUnlocked, type CostumeId } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
-import { MAX_GHOSTS, isLook, pickIdentity } from '@shared/ghosts'
+import { MAX_GHOSTS, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Permissions, Setup, WardrobeState } from '@shared/ipc'
 import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import type { Action, InboundMessage } from '@shared/protocol'
@@ -56,6 +56,9 @@ export class Controller {
   private setupPoll: NodeJS.Timeout | null = null
   private approvalMode: ApprovalMode
   private escapeRegistered = false
+  /** Name and costume per color, kept after a ghost closes. */
+  private looks: RememberedLooks
+  private allHidden: boolean
 
   constructor() {
     const data = app.getPath('userData')
@@ -75,6 +78,8 @@ export class Controller {
     this.wardrobe = { unlocked, fresh: null }
     const savedMode = this.store.get<unknown>('approvalMode', 'ask_risky')
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
+    this.looks = this.store.get<RememberedLooks>('looks', {})
+    this.allHidden = this.store.get('allHidden', false)
     this.windows = new Windows(() => (this.selected() ? this.selected()!.record.home : null))
     this.bridge = new BridgeServer(join(data, 'run'), {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
@@ -91,6 +96,7 @@ export class Controller {
   private loadSessions(): void {
     const records = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS)
     for (const r of records) this.addSession(r)
+    this.looks = rememberLooks(this.looks, records)
     if (this.sessions.size === 0) {
       const first = this.createGhost(false)
       // Messages from before multiple ghosts existed belong to the first ghost.
@@ -111,10 +117,11 @@ export class Controller {
   }
 
   private saveSessions(): void {
-    this.store.set(
-      'sessions',
-      [...this.sessions.values()].map((s) => s.record),
-    )
+    const records = [...this.sessions.values()].map((s) => s.record)
+    this.store.set('sessions', records)
+    // Each color remembers what it is called and wears, so it comes back the same.
+    this.looks = rememberLooks(this.looks, records)
+    this.store.set('looks', this.looks)
   }
 
   private selected(): Session | null {
@@ -123,13 +130,13 @@ export class Controller {
 
   createGhost(select = true): Session | null {
     const taken = [...this.sessions.values()].map((s) => ({ name: s.record.name, look: s.record.look }))
-    const identity = pickIdentity(taken, Math.random)
+    const identity = pickIdentity(taken, this.looks, Math.random)
     if (!identity) return null
     const used = new Set([...this.sessions.values()].map((s) => `${s.record.home.x},${s.record.home.y}`))
     let index = 0
     let home = this.windows.defaultHome(0)
     while (used.has(`${home.x},${home.y}`) && index < MAX_GHOSTS) home = this.windows.defaultHome(++index)
-    const s = this.addSession({ id: randomUUID(), ...identity, costume: null, home, createdAt: Date.now() })
+    const s = this.addSession({ id: randomUUID(), ...identity, home, createdAt: Date.now() })
     if (this.isReady()) s.reduce({ type: 'backend.ready' })
     else s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
     this.saveSessions()
@@ -214,6 +221,7 @@ export class Controller {
       wardrobe: this.wardrobe,
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
+      allHidden: this.allHidden,
     }
   }
 
@@ -369,7 +377,10 @@ export class Controller {
     const cwd = join(this.workDir, s.id)
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
     const mcp = serverSpec(this.uv, this.bridge.endpointFor(s.id), this.selfPids())
-    backend.prompt(text, { cwd, mcp, ghostName: s.name }, {
+    // A renamed ghost is told once, in the same turn, so it answers to its new name.
+    const prompt = s.renamedFrom ? `(The user renamed you from ${s.renamedFrom} to ${s.name}. Answer to ${s.name} from now on.)\n\n${text}` : text
+    s.renamedFrom = null
+    backend.prompt(prompt, { cwd, mcp, ghostName: s.name }, {
       onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
       onNotice: (notice) => this.addMessage(s, 'system', notice),
       onEnd: (result) => this.endTask(s, task, result),
@@ -413,6 +424,35 @@ export class Controller {
     this.releaseDesktop(s.id)
     this.dispatch(s, { type: 'aborted', reason })
     if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the ghost let go.' : reason === 'user_key' ? 'You pressed Esc, so the ghost let go.' : 'Stopped.')
+  }
+
+  renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof raw !== 'string') return { ok: false, error: 'That ghost is gone.' }
+    const result = validateName(raw, s.record.look, this.looks)
+    if (!result.ok) return result
+    if (result.name !== s.record.name) {
+      s.renamedFrom = s.renamedFrom ?? s.record.name
+      s.record = { ...s.record, name: result.name }
+      this.saveSessions()
+      this.emit()
+    }
+    return { ok: true }
+  }
+
+  setGhostHidden(sessionId: unknown, hidden: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof hidden !== 'boolean') return
+    s.record = { ...s.record, hidden }
+    this.saveSessions()
+    this.emit()
+  }
+
+  setAllHidden(hidden: unknown): void {
+    if (typeof hidden !== 'boolean') return
+    this.allHidden = hidden
+    this.store.set('allHidden', hidden)
+    this.emit()
   }
 
   clearHistory(sessionId: unknown): void {

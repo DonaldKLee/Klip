@@ -82,6 +82,8 @@ export interface SessionView {
   unread: boolean
   /** Where the ghost rests, in overlay coordinates. */
   home: Point
+  /** The user hid this ghost from the desktop. It still shows while using the mouse or asking. */
+  hidden: boolean
 }
 
 export interface WardrobeState {
@@ -101,6 +103,8 @@ export interface AppSnapshot {
   wardrobe: WardrobeState
   approvalMode: ApprovalMode
   maxGhosts: number
+  /** Every ghost hidden from the desktop at once. */
+  allHidden: boolean
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
@@ -120,6 +124,10 @@ export interface KiroGoApi {
   setApprovalMode(mode: ApprovalMode): Promise<void>
   equipCostume(sessionId: string, id: CostumeId | null): Promise<void>
   clearHistory(sessionId: string): Promise<void>
+  /** Resolves with an error message if the name was rejected. */
+  renameGhost(sessionId: string, name: string): Promise<{ ok: true } | { ok: false; error: string }>
+  setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
+  setAllHidden(hidden: boolean): Promise<void>
   // Overlay only
   openGhost(sessionId: string): Promise<void>
   setOverlayInteractive(interactive: boolean): void

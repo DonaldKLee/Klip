@@ -1,29 +1,110 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, pickIdentity, type LookId } from './ghosts'
+import { COSTUMES } from './achievements'
+import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
+
+type Ghost = { name: string; look: LookId; costume: string | null }
+const roll = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true })
+const costumeArb = fc.option(fc.constantFrom(...COSTUMES.map((c) => c.id)))
+
+/** A random history of opening ghosts, closing them, and changing costumes. */
+const opArb = fc.oneof(
+  roll.map((r) => ({ op: 'open' as const, r })),
+  fc.nat(10).map((i) => ({ op: 'close' as const, i })),
+  fc.tuple(fc.nat(10), costumeArb).map(([i, costume]) => ({ op: 'dress' as const, i, costume })),
+)
+
+function play(ops: fc.Arbitrary<unknown> extends never ? never : Array<{ op: string; r?: number; i?: number; costume?: string | null }>) {
+  let open: Ghost[] = []
+  let remembered: RememberedLooks = {}
+  const history: Array<{ ghost: Ghost; before: RememberedLooks }> = []
+  for (const o of ops) {
+    if (o.op === 'open') {
+      const before = remembered
+      const id = pickIdentity(open, remembered, () => o.r!)
+      if (open.length >= MAX_GHOSTS) expect(id).toBeNull()
+      if (!id) continue
+      open = [...open, id]
+      history.push({ ghost: id, before })
+    } else if (open.length > 0) {
+      const g = open[o.i! % open.length]!
+      if (o.op === 'close') open = open.filter((x) => x !== g)
+      else open = open.map((x) => (x === g ? { ...x, costume: o.costume ?? null } : x))
+    }
+    remembered = rememberLooks(remembered, open as never)
+  }
+  return { open, remembered, history }
+}
 
 describe('ghost identity properties', () => {
-  it('names and looks stay unique, and there are never more than five ghosts', () => {
+  it('a color always comes back with the name and costume it had', () => {
     fc.assert(
-      fc.property(fc.array(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), { maxLength: 12 }), (rolls) => {
-        const ghosts: { name: string; look: LookId }[] = []
-        for (const r of rolls) {
-          const next = pickIdentity(ghosts, () => r)
-          if (ghosts.length >= MAX_GHOSTS) expect(next).toBeNull()
-          else {
-            expect(next).not.toBeNull()
-            ghosts.push(next!)
-          }
+      fc.property(fc.array(opArb, { maxLength: 40 }), (ops) => {
+        const { history } = play(ops as never)
+        for (const { ghost, before } of history) {
+          const known = before[ghost.look]
+          if (known) expect({ name: ghost.name, costume: ghost.costume }).toEqual(known)
         }
-        expect(ghosts.length).toBeLessThanOrEqual(MAX_GHOSTS)
-        expect(new Set(ghosts.map((g) => g.name)).size).toBe(ghosts.length)
-        expect(new Set(ghosts.map((g) => g.look)).size).toBe(ghosts.length)
-        for (const g of ghosts) expect(HALLOWEEN_NAMES).toContain(g.name)
+      }),
+    )
+  })
+
+  it('every color keeps one name for life, and no two colors share a name', () => {
+    fc.assert(
+      fc.property(fc.array(opArb, { maxLength: 40 }), (ops) => {
+        const { history, remembered } = play(ops as never)
+        const nameOf = new Map<LookId, string>()
+        for (const { ghost } of history) {
+          expect(nameOf.get(ghost.look) ?? ghost.name).toBe(ghost.name)
+          nameOf.set(ghost.look, ghost.name)
+        }
+        const names = Object.values(remembered).map((r) => r!.name)
+        expect(new Set(names).size).toBe(names.length)
+        for (const n of names) expect(HALLOWEEN_NAMES).toContain(n)
+      }),
+    )
+  })
+
+  it('never more than five ghosts, never two of one color', () => {
+    fc.assert(
+      fc.property(fc.array(opArb, { maxLength: 40 }), (ops) => {
+        const { open } = play(ops as never)
+        expect(open.length).toBeLessThanOrEqual(MAX_GHOSTS)
+        expect(new Set(open.map((g) => g.look)).size).toBe(open.length)
       }),
     )
   })
 
   it('has enough looks for the limit', () => {
     expect(LOOKS.length).toBeGreaterThanOrEqual(MAX_GHOSTS)
+  })
+})
+
+describe('renaming and hiding', () => {
+  const nameArb = fc.oneof(fc.string({ maxLength: 40 }), fc.constantFrom(...HALLOWEEN_NAMES), fc.constantFrom('  Pumpkin  ', 'line\nbreak', 'a'.repeat(30)))
+  const rememberedArb = fc.dictionary(fc.constantFrom<LookId>('mist', 'frost', 'ember', 'moss', 'dusk', 'rose'), fc.record({ name: fc.constantFrom(...HALLOWEEN_NAMES), costume: fc.constant(null) }))
+
+  it('an accepted name is trimmed, short, and no other color’s', () => {
+    fc.assert(
+      fc.property(nameArb, fc.constantFrom<LookId>('mist', 'frost', 'ember'), rememberedArb, (raw, look, remembered) => {
+        const r = validateName(raw, look, remembered as RememberedLooks)
+        if (!r.ok) return
+        expect(r.name).toBe(r.name.trim())
+        expect(r.name.length).toBeGreaterThan(0)
+        expect([...r.name].length).toBeLessThanOrEqual(MAX_NAME_LENGTH)
+        expect(r.name).not.toMatch(/[\u0000-\u001f]/)
+        for (const [l, id] of Object.entries(remembered)) if (l !== look) expect(id!.name.toLowerCase()).not.toBe(r.name.toLowerCase())
+      }),
+    )
+  })
+
+  it('a ghost using the desktop or asking is always visible, whatever was hidden', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (hidden, hasDesktop, asking, possessing, all) => {
+        const shown = visibleOnDesktop({ hidden, hasDesktop, asking, possessing }, all)
+        if (asking || (hasDesktop && possessing)) expect(shown).toBe(true)
+        if (!asking && !(hasDesktop && possessing) && (hidden || all)) expect(shown).toBe(false)
+      }),
+    )
   })
 })

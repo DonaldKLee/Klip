@@ -32,6 +32,7 @@ export interface SessionRecord {
   costume: CostumeId | null
   home: Point
   createdAt: number
+  hidden?: boolean
 }
 
 export function makeBackend(id: BackendId): Backend {
@@ -43,6 +44,8 @@ export class Session {
   messages: ChatMessage[] = []
   task: Task | null = null
   unread = false
+  /** Set after a rename, so the next prompt tells the agent its new name. */
+  renamedFrom: string | null = null
   backend: Backend | null = null
   backendId: BackendId | null = null
   settleTimer: NodeJS.Timeout | null = null
@@ -90,6 +93,7 @@ export class Session {
       hasDesktop,
       unread: this.unread,
       home: this.record.home,
+      hidden: this.record.hidden === true,
     }
   }
 

@@ -40,6 +40,9 @@ app.whenReady().then(async () => {
   handle(CH.setApprovalMode, (_e, mode) => c.setApprovalMode(mode))
   handle(CH.equipCostume, (_e, id, costumeId) => c.equip(id, costumeId))
   handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
+  handle(CH.renameGhost, (_e, id, name) => c.renameGhost(id, name))
+  handle(CH.setGhostHidden, (_e, id, hidden) => c.setGhostHidden(id, hidden))
+  handle(CH.setAllHidden, (_e, hidden) => c.setAllHidden(hidden))
   ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(v))
   ipcMain.on(CH.moveGhostHome, (e, id, x, y) => trusted(e) && c.setGhostHome(id, x, y))
 
