@@ -25,15 +25,43 @@ export class Store {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
     this.db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '1')`).run()
+    this.migrate()
   }
 
-  messages(): ChatMessage[] {
-    const rows = this.db.prepare(`SELECT id, role, text, at FROM (SELECT * FROM messages ORDER BY at DESC LIMIT ?) ORDER BY at ASC`).all(KEEP) as unknown as ChatMessage[]
+  /** v2: messages belong to a ghost session. Old messages go to the first ghost. */
+  private migrate(): void {
+    const row = this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }
+    if (Number(row.value) < 2) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+        CREATE INDEX IF NOT EXISTS messages_by_session ON messages (session_id, at);
+        UPDATE meta SET value = '2' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
+  }
+
+  /** Give messages from before multiple ghosts existed to `sessionId`. */
+  adoptOrphanMessages(sessionId: string): void {
+    this.db.prepare(`UPDATE messages SET session_id = ? WHERE session_id = ''`).run(sessionId)
+  }
+
+  messages(sessionId: string): ChatMessage[] {
+    const rows = this.db
+      .prepare(`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE session_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(sessionId, KEEP) as unknown as ChatMessage[]
     return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at) }))
   }
 
-  saveMessage(m: ChatMessage): void {
-    this.db.prepare(`INSERT INTO messages (id, role, text, at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`).run(m.id, m.role, m.text, m.at)
+  saveMessage(sessionId: string, m: ChatMessage): void {
+    this.db
+      .prepare(`INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, sessionId, m.role, m.text, m.at)
+  }
+
+  clearMessages(sessionId: string): void {
+    this.db.prepare(`DELETE FROM messages WHERE session_id = ?`).run(sessionId)
   }
 
   activity(): ActivityItem[] {
@@ -49,10 +77,6 @@ export class Store {
 
   saveAction(a: ActivityItem): void {
     this.db.prepare(`INSERT INTO actions (id, at, item) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET item = excluded.item`).run(a.id, a.at, JSON.stringify(a))
-  }
-
-  clearHistory(): void {
-    this.db.exec(`DELETE FROM messages; DELETE FROM actions;`)
   }
 
   get<T>(key: string, fallback: T): T {

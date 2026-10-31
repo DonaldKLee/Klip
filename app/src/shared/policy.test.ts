@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_POLICY, evaluate, matchRiskyWord, type PolicyContext } from './policy'
+import { DEFAULT_POLICY, evaluate, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
 import type { Action, AppRef, TargetRef } from './protocol'
 
 const SAFE_APPS: AppRef[] = [
@@ -38,6 +38,8 @@ const okCtx = (over: Partial<PolicyContext> = {}): PolicyContext => ({
   now: 1000,
   consecutiveErrors: 0,
   selfPids: [SELF_PID],
+  mode: 'ask_risky',
+  desktopBusy: false,
   ...over,
 })
 
@@ -99,6 +101,60 @@ describe('policy engine properties', () => {
         const v = evaluate(action, DEFAULT_POLICY, okCtx())
         expect(v.rule.length).toBeGreaterThan(0)
         if (v.decision !== 'allow') expect(v.reason.length).toBeGreaterThan(0)
+      }),
+    )
+  })
+})
+
+const modeArb = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+
+describe('approval mode properties', () => {
+  it('no mode ever allows what ask-when-risky denies', () => {
+    fc.assert(
+      fc.property(actionArb, modeArb, (action, mode) => {
+        const base = evaluate(action, DEFAULT_POLICY, okCtx())
+        const moded = evaluate(action, DEFAULT_POLICY, okCtx({ mode }))
+        if (base.decision === 'deny') expect(moded).toEqual(base)
+        else expect(moded.decision).not.toBe('deny')
+      }),
+    )
+  })
+
+  it('hard limits hold in every mode', () => {
+    fc.assert(
+      fc.property(actionArb, modeArb, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (action, mode, bundleId) => {
+        const blocked = { ...action, app: { name: 'X', bundleId, pid: 1 } } as Action
+        expect(evaluate(blocked, DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+        expect(evaluate(action, DEFAULT_POLICY, okCtx({ mode, taskActive: false })).decision).toBe('deny')
+        if ('target' in action && action.target?.secure) expect(evaluate(action, DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+      }),
+    )
+  })
+
+  it('run free never asks, and ask every time never allows input', () => {
+    fc.assert(
+      fc.property(actionArb, (action) => {
+        expect(evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).not.toBe('ask')
+        const every = evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'ask_every' })).decision
+        if (action.kind !== 'observe' && action.kind !== 'wait') expect(every).not.toBe('allow')
+      }),
+    )
+  })
+
+  it('a ghost without the desktop can do nothing on it, in any mode', () => {
+    fc.assert(
+      fc.property(actionArb, modeArb, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, desktopBusy: true, desktopHolder: 'Pumpkin' }))
+        expect(v.decision).toBe('deny')
+        expect(v.rule).toBe('desktop_busy')
+      }),
+    )
+  })
+
+  it('observation is treated the same in every mode', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...SAFE_APPS), fc.boolean(), modeArb, (app, screenshot, mode) => {
+        expect(evaluate({ kind: 'observe', app, screenshot }, DEFAULT_POLICY, okCtx({ mode })).decision).toBe('allow')
       }),
     )
   })

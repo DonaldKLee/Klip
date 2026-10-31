@@ -87,3 +87,28 @@ def test_glide_ends_exactly_on_target(start, end, duration):
     path = glide_path(start, end, duration)
     assert path[-1] == end
     assert len(path) >= 1
+
+
+@given(
+    st.tuples(st.floats(0, 1511), st.floats(0, 981)),
+    st.tuples(st.floats(0, 1511), st.floats(0, 981)),
+)
+def test_glide_stays_on_screen_and_on_its_own_route(start, end):
+    from ghost_hands.core.coords import distance_to_path, glide_duration
+
+    display = DisplayGeometry(1512, 982)
+    path = glide_path(start, end, glide_duration(start, end), bounds=display)
+    assert path[-1] == end
+    for p in path:
+        assert display.contains(*p) or p == end
+    # Every posted point is on the route, so the user-movement check never fires on our own motion.
+    route = [start, *path]
+    for p in path:
+        assert distance_to_path(p, route) < 1e-6
+
+
+@given(st.tuples(st.floats(0, 3000), st.floats(0, 2000)), st.tuples(st.floats(0, 3000), st.floats(0, 2000)))
+def test_glide_duration_is_unhurried_and_bounded(a, b):
+    from ghost_hands.core.coords import glide_duration
+
+    assert 0.55 <= glide_duration(a, b) <= 1.3

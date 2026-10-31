@@ -2,6 +2,8 @@
 
 import type { CostumeId } from './achievements'
 import type { GhostState } from './ghost-state'
+import type { LookId } from './ghosts'
+import type { ApprovalMode } from './policy'
 import type { Action } from './protocol'
 
 export type BackendId = 'kiro' | 'codex'
@@ -42,6 +44,7 @@ export interface ChatMessage {
 
 export interface ActivityItem {
   id: string
+  sessionId: string
   at: number
   action: Action
   decision: 'allow' | 'ask' | 'deny'
@@ -58,40 +61,67 @@ export interface ApprovalRequest {
   expiresAt: number
 }
 
+export interface Point {
+  x: number
+  y: number
+}
+
+/** One ghost: an agent CLI conversation with its own name, look and state. */
+export interface SessionView {
+  id: string
+  name: string
+  look: LookId
+  costume: CostumeId | null
+  ghost: GhostState
+  messages: ChatMessage[]
+  approval: ApprovalRequest | null
+  taskRunning: boolean
+  /** This ghost holds the desktop (screen, mouse and keyboard). */
+  hasDesktop: boolean
+  /** Replies or results the user has not seen in the panel yet. */
+  unread: boolean
+  /** Where the ghost rests, in overlay coordinates. */
+  home: Point
+}
+
 export interface WardrobeState {
   unlocked: CostumeId[]
-  equipped: CostumeId | null
   /** Costume unlocked most recently and not yet seen in the wardrobe. */
   fresh: CostumeId | null
 }
 
 export interface AppSnapshot {
-  ghost: GhostState
+  sessions: SessionView[]
+  /** The ghost the panel is showing. */
+  selectedId: string | null
+  /** The ghost holding the desktop, if any. */
+  desktopHolderId: string | null
   setup: Setup
-  messages: ChatMessage[]
   activity: ActivityItem[]
-  approval: ApprovalRequest | null
   wardrobe: WardrobeState
-  taskRunning: boolean
-  /** Where the ghost rests, in overlay coordinates. */
-  ghostHome: { x: number; y: number }
+  approvalMode: ApprovalMode
+  maxGhosts: number
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
 export interface KiroGoApi {
   getSnapshot(): Promise<AppSnapshot>
   onSnapshot(listener: (snapshot: AppSnapshot) => void): () => void
-  sendPrompt(text: string): Promise<void>
-  stop(): Promise<void>
-  resolveApproval(id: string, approved: boolean): Promise<void>
+  createGhost(): Promise<void>
+  closeGhost(sessionId: string): Promise<void>
+  selectGhost(sessionId: string): Promise<void>
+  sendPrompt(sessionId: string, text: string): Promise<void>
+  stop(sessionId: string): Promise<void>
+  resolveApproval(approvalId: string, approved: boolean): Promise<void>
   selectBackend(id: BackendId): Promise<void>
   recheckSetup(): Promise<void>
   openPermissionSettings(kind: keyof Permissions): Promise<void>
   acceptDisclosure(): Promise<void>
-  equipCostume(id: CostumeId | null): Promise<void>
-  clearHistory(): Promise<void>
+  setApprovalMode(mode: ApprovalMode): Promise<void>
+  equipCostume(sessionId: string, id: CostumeId | null): Promise<void>
+  clearHistory(sessionId: string): Promise<void>
   // Overlay only
-  togglePanel(): Promise<void>
+  openGhost(sessionId: string): Promise<void>
   setOverlayInteractive(interactive: boolean): void
-  moveGhostHome(x: number, y: number): void
+  moveGhostHome(sessionId: string, x: number, y: number): void
 }

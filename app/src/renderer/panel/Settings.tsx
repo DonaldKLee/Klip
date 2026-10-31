@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import type { AppSnapshot, BackendId, Permissions } from '@shared/ipc'
+import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/ipc'
+import { APPROVAL_MODES } from '@shared/policy'
+import { ModeIcon } from './ModePicker'
 import { ExternalIcon, RefreshIcon } from '../shared/icons'
 
 const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden']
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export function Settings({ snap }: { snap: AppSnapshot | null }) {
+export function Settings({ snap, session }: { snap: AppSnapshot | null; session: SessionView | null }) {
   const [rechecking, setRechecking] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -33,7 +35,7 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
   const clear = async () => {
     setClearing(true)
     try {
-      await window.kirogo.clearHistory()
+      if (session) await window.kirogo.clearHistory(session.id)
     } finally {
       setClearing(false)
       setConfirmClear(false)
@@ -73,7 +75,7 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
             {checking ? 'Checking…' : 'Check again'}
           </button>
         </div>
-        <fieldset className="choices" disabled={snap.taskRunning}>
+        <fieldset className="choices" disabled={snap.sessions.some((g) => g.taskRunning)}>
           <legend className="sr-only">Agent CLI the ghost uses</legend>
           {s.backends.length === 0 && <span className="skeleton skeleton--block" />}
           {s.backends.map((b) => (
@@ -87,6 +89,28 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
           ))}
         </fieldset>
         <p className="section__note">KiroGo connects only its desktop tools to the agent. Your other MCP servers stay off during ghost tasks, because their tools would skip KiroGo’s safety checks.</p>
+      </section>
+
+      <section className="section" aria-labelledby="s-approvals">
+        <h2 id="s-approvals" className="section__title">
+          Approvals
+        </h2>
+        <fieldset className="choices">
+          <legend className="sr-only">When the ghost asks before acting</legend>
+          {APPROVAL_MODES.map((m) => (
+            <label key={m.id} className="choice" data-selected={snap.approvalMode === m.id || undefined} data-mode={m.id}>
+              <input type="radio" name="approval-mode" value={m.id} checked={snap.approvalMode === m.id} onChange={() => void window.kirogo.setApprovalMode(m.id)} />
+              <span className="choice__icon" aria-hidden="true">
+                <ModeIcon mode={m.id} />
+              </span>
+              <span className="choice__text">
+                <span className="choice__name">{m.name}</span>
+                <span className="choice__help">{m.help}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="section__note">Changes apply from the ghost’s next action. Blocked apps, password fields and the per-task limits apply in every mode.</p>
       </section>
 
       <section className="section" aria-labelledby="s-perm">
@@ -108,7 +132,7 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
             <dd>{BLOCKED.join(', ')}, password fields, and KiroGo itself.</dd>
           </div>
           <div>
-            <dt>Asks you first</dt>
+            <dt>Asks you first (Ask when risky)</dt>
             <dd>Buttons like Send, Submit, Pay and Delete; pressing Return; ⌘Q and ⌘W; anything in {ASK_APPS.join(', ')}.</dd>
           </div>
           <div>
@@ -116,8 +140,12 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
             <dd>120 actions, 10 minutes, or 5 failures in a row.</dd>
           </div>
           <div>
+            <dt>One desktop, many ghosts</dt>
+            <dd>Up to five ghosts can chat at once. Only one uses the screen, mouse and keyboard at a time; it hands the desktop back when its task ends.</dd>
+          </div>
+          <div>
             <dt>Stop the ghost</dt>
-            <dd>Press Esc, move the mouse, or click Stop.</dd>
+            <dd>Press Esc or move the mouse to stop the ghost using the desktop. Click Stop to end any ghost’s task.</dd>
           </div>
           <div>
             <dt>Open this panel</dt>
@@ -133,7 +161,7 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
         <p className="section__note">Chat and the activity log live in KiroGo’s app data folder. Typed text is logged only as a character count. Screenshots are never saved.</p>
         {confirmClear ? (
           <div className="confirm" role="group" aria-label="Confirm clearing history">
-            <span>Delete all chat and activity?</span>
+            <span>Delete {session?.name ?? 'this ghost'}’s chat?</span>
             <button type="button" className="btn btn--secondary btn--small" onClick={() => setConfirmClear(false)} disabled={clearing}>
               Cancel
             </button>
@@ -143,8 +171,8 @@ export function Settings({ snap }: { snap: AppSnapshot | null }) {
             </button>
           </div>
         ) : (
-          <button type="button" className="btn btn--danger btn--small" onClick={() => setConfirmClear(true)} disabled={snap.taskRunning}>
-            Clear chat and activity
+          <button type="button" className="btn btn--danger btn--small" onClick={() => setConfirmClear(true)} disabled={!session || session.taskRunning}>
+            Clear {session?.name ?? 'this ghost'}’s chat
           </button>
         )}
       </section>

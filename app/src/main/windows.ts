@@ -40,23 +40,29 @@ export class Windows {
   private interactive = false
   private forceClickThrough = false
 
-  constructor(private getHome: () => { x: number; y: number } | null) {}
+  /** `getAnchor` gives the selected ghost's position, so the panel opens beside it. */
+  constructor(private getAnchor: () => { x: number; y: number } | null) {}
 
   displayBounds(): Rectangle {
     return screen.getPrimaryDisplay().bounds
   }
 
-  defaultHome(): { x: number; y: number } {
+  /** Resting spot for the nth ghost: along the bottom edge, from the right corner leftwards. */
+  defaultHome(index = 0): { x: number; y: number } {
     const d = screen.getPrimaryDisplay()
     const wa = d.workArea
-    return { x: wa.x + wa.width - GHOST_SIZE - EDGE - d.bounds.x, y: wa.y + wa.height - GHOST_SIZE - EDGE - d.bounds.y }
+    return { x: wa.x + wa.width - GHOST_SIZE - EDGE - d.bounds.x - index * (GHOST_SIZE + 40), y: wa.y + wa.height - GHOST_SIZE - EDGE - d.bounds.y }
+  }
+
+  /** Keep a saved position on the current display. */
+  fitHome(saved: { x: number; y: number } | null, index: number): { x: number; y: number } {
+    const b = this.displayBounds()
+    if (saved && saved.x >= 0 && saved.y >= 0 && saved.x <= b.width - GHOST_SIZE && saved.y <= b.height - GHOST_SIZE) return saved
+    return this.defaultHome(index)
   }
 
   home(): { x: number; y: number } {
-    const saved = this.getHome()
-    const b = this.displayBounds()
-    if (saved && saved.x >= 0 && saved.y >= 0 && saved.x <= b.width - GHOST_SIZE && saved.y <= b.height - GHOST_SIZE) return saved
-    return this.defaultHome()
+    return this.getAnchor() ?? this.defaultHome()
   }
 
   createOverlay(): BrowserWindow {
@@ -83,6 +89,8 @@ export class Windows {
       webPreferences,
     })
     win.setAlwaysOnTop(true, 'screen-saver')
+    // Keep the ghosts out of screenshots and screen recordings (NSWindowSharingNone).
+    win.setContentProtection(true)
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     win.setIgnoreMouseEvents(true, { forward: true })
     win.once('ready-to-show', () => win.showInactive())
@@ -150,6 +158,15 @@ export class Windows {
     const win = this.panel
     if (win && win.isVisible() && win.isFocused()) win.hide()
     else this.showPanel(true)
+  }
+
+  panelOpen(): boolean {
+    return Boolean(this.panel?.isVisible() && this.panel.isFocused())
+  }
+
+  /** Move an open panel next to the newly selected ghost. */
+  followSelection(): void {
+    if (this.panel?.isVisible()) this.placePanel()
   }
 
   /** The renderer reports when the pointer is over the ghost or its bubble. */

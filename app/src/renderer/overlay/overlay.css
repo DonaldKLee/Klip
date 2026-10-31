@@ -19,6 +19,62 @@
   will-change: transform;
 }
 
+.overlay__lean {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 20%;
+  will-change: transform;
+}
+
+/*
+ * Floating. Two animations on separate properties (translate, rotate) compose, so the
+ * ghost can bob and sway at once. Each status gets its own rhythm:
+ * calm breathing when ready, a curious sway while looking, a quick bob while typing.
+ */
+.overlay__float {
+  width: 100%;
+  height: 100%;
+  animation:
+    float-bob 4s var(--ease-wave) infinite,
+    float-breathe 4s var(--ease-wave) infinite;
+}
+
+.overlay__float[data-status='offline'] {
+  animation: float-bob-low 6s var(--ease-wave) infinite;
+  opacity: 0.7;
+}
+
+.overlay__float[data-status='observing'],
+.overlay__float[data-status='thinking'] {
+  animation:
+    float-bob 3.2s var(--ease-wave) infinite,
+    float-sway 5s var(--ease-wave) infinite;
+}
+
+.overlay__float[data-status='moving'] {
+  animation: float-bob-low 1.4s var(--ease-wave) infinite;
+}
+
+.overlay__float[data-status='acting'] {
+  animation: none;
+}
+
+.overlay__float[data-status='acting'][data-kind='type'] {
+  animation: float-tap 260ms var(--ease-wave) infinite;
+}
+
+.overlay__float[data-status='acting'][data-kind='click'] .ghost__body {
+  animation: ghost-press 360ms var(--ease-out);
+}
+
+.overlay__float[data-status='asking'] {
+  animation: float-bob-low 2.4s var(--ease-wave) infinite;
+}
+
+.overlay__float[data-status='done'] .ghost__body {
+  animation: ghost-hop 640ms var(--ease-out);
+}
+
 .overlay__button {
   display: block;
   width: 72px;
@@ -32,21 +88,226 @@
 }
 
 .overlay__button:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px) scale(1.03);
 }
 
 .overlay__button[data-dragging] {
   cursor: grabbing;
-  transform: scale(1.04);
+  transform: scale(1.06);
+}
+
+@keyframes float-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -7px;
+  }
+}
+
+@keyframes float-bob-low {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
+}
+
+@keyframes float-breathe {
+  0%,
+  100% {
+    scale: 1 1;
+  }
+  50% {
+    scale: 1.015 0.985;
+  }
+}
+
+@keyframes float-sway {
+  0%,
+  100% {
+    rotate: -3deg;
+  }
+  50% {
+    rotate: 3deg;
+  }
+}
+
+@keyframes float-tap {
+  50% {
+    translate: 0 2px;
+  }
+}
+
+@keyframes ghost-press {
+  30% {
+    transform: scale(1.06, 0.88) translateY(4px);
+  }
+  65% {
+    transform: scale(0.97, 1.04);
+  }
+}
+
+@keyframes ghost-hop {
+  45% {
+    transform: translateY(-12px) scale(0.97, 1.04);
+  }
+  75% {
+    transform: translateY(0) scale(1.04, 0.96);
+  }
+}
+
+/* Click: two rings spread from the exact point the ghost clicked. */
+.ripple {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.ripple__ring,
+.ripple__dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--radius-full);
+  translate: -50% -50%;
+}
+
+.ripple__ring {
+  width: 64px;
+  height: 64px;
+  border: 2px solid var(--hue-possess);
+  animation: ripple 680ms var(--ease-out) forwards;
+}
+
+.ripple__ring--late {
+  animation-delay: 120ms;
+  opacity: 0;
+}
+
+.ripple__dot {
+  width: 12px;
+  height: 12px;
+  background: var(--hue-possess);
+  animation: ripple-dot 520ms var(--ease-out) forwards;
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.9;
+    scale: 0.12;
+  }
+  to {
+    opacity: 0;
+    scale: 1;
+  }
+}
+
+@keyframes ripple-dot {
+  from {
+    opacity: 0.95;
+  }
+  to {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+/* Typing: three keys pressed in turn, beside the ghost. */
+.typing {
+  position: absolute;
+  left: -36px;
+  top: 44px;
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-1);
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.typing__key {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--hue-possess);
+  animation: key-press 720ms var(--ease-wave) infinite;
+}
+
+.typing__key:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.typing__key:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+@keyframes key-press {
+  0%,
+  60%,
+  100% {
+    translate: 0 0;
+    opacity: 0.45;
+  }
+  30% {
+    translate: 0 -4px;
+    opacity: 1;
+  }
+}
+
+/* Key combos: a keycap label rises from the ghost and fades. */
+.keychip {
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  translate: -50% 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-1);
+  color: var(--text-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  animation: keychip 1100ms var(--ease-out) forwards;
+}
+
+@keyframes keychip {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-10px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
 }
 
 /* What the ghost is doing, in words. Always on a solid chip so it reads on any desktop. */
 .overlay__caption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   position: absolute;
   top: calc(100% + var(--space-1));
   left: 50%;
   translate: -50% 0;
-  max-width: 240px;
+  max-width: 280px;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
   background: var(--surface-1);
@@ -55,20 +316,46 @@
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
   white-space: nowrap;
+  animation: rise var(--dur) var(--ease-out);
+  transition: background-color var(--dur) var(--ease-out);
+}
+
+.overlay__caption-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  animation: rise var(--dur) var(--ease-out);
 }
 
 .overlay__caption::before {
   content: '';
-  display: inline-block;
+  flex: none;
   width: 6px;
   height: 6px;
-  margin-right: var(--space-2);
   border-radius: var(--radius-full);
-  vertical-align: 1px;
   background: var(--hue-observe);
+  animation: caption-pulse 1.6s var(--ease-wave) infinite;
+}
+
+.overlay__caption[data-status='done']::before,
+.overlay__caption[data-status='aborted']::before,
+.overlay__caption[data-status='error']::before {
+  animation: none;
+}
+
+@keyframes caption-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.overlay__mode {
+  flex: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--hue-possess) 18%, transparent);
+  color: var(--possess-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .overlay__caption[data-status='moving']::before,
@@ -147,11 +434,258 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .overlay__ghost {
-    transition-duration: 0ms !important;
-  }
+  .overlay__float,
+  .overlay__float .ghost__body,
   .overlay__caption,
-  .bubble {
-    animation: none;
+  .bubble,
+  .typing,
+  .typing__key {
+    animation: none !important;
+  }
+  .ripple__ring {
+    animation: ripple-fade 400ms linear forwards;
+    scale: 0.6;
+  }
+  .ripple__ring--late {
+    display: none;
+  }
+  .keychip {
+    animation-name: ripple-fade;
+  }
+}
+
+@keyframes ripple-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- Name tag: who this ghost is, floating above it ---- */
+
+.overlay__ghost {
+  /* Each look's color, for its name tag accents. */
+  --look: #e4dcfb;
+}
+
+.overlay__ghost[data-look='frost'] {
+  --look: #7ed5fc;
+}
+
+.overlay__ghost[data-look='ember'] {
+  --look: #fdc36d;
+}
+
+.overlay__ghost[data-look='moss'] {
+  --look: #aff6a3;
+}
+
+.overlay__ghost[data-look='dusk'] {
+  --look: #c8a8fb;
+}
+
+.overlay__ghost[data-look='rose'] {
+  --look: #f9a8c9;
+}
+
+.nametag {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 200px;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  box-shadow: var(--shadow-1), inset 0 0 0 1.5px color-mix(in srgb, var(--look) 70%, transparent);
+  color: var(--text-1);
+  font-family: var(--font-heading);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: box-shadow var(--dur) var(--ease-out);
+}
+
+.nametag[data-selected] {
+  box-shadow: var(--shadow-1), inset 0 0 0 2px var(--look);
+}
+
+.nametag__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nametag__state {
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-weight: var(--weight-medium);
+}
+
+.nametag__state::before {
+  content: '·';
+  margin-right: var(--space-1);
+}
+
+.nametag[data-status='asking'] .nametag__state {
+  color: var(--ask-text);
+}
+
+.nametag[data-status='moving'] .nametag__state,
+.nametag[data-status='acting'] .nametag__state {
+  color: var(--possess-text);
+}
+
+.nametag__desk {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--possess-text);
+}
+
+.nametag__desk svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.nametag__unread {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
+}
+
+/* A ghost waiting for you pulses its badge so you notice it from across the screen. */
+.ghost__badge[data-status='asking'] {
+  animation: badge-call 1.4s var(--ease-wave) infinite;
+}
+
+@keyframes badge-call {
+  50% {
+    scale: 1.25;
+  }
+}
+
+/* ---- Idle play: emotes when ghosts visit each other ---- */
+
+.emote {
+  position: absolute;
+  bottom: calc(100% + 28px);
+  left: 58%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 36px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-1);
+  color: var(--text-1);
+  font-family: var(--font-heading);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+  animation: emote-in 2600ms var(--ease-out) forwards;
+  transform-origin: bottom left;
+}
+
+.emote::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  background: inherit;
+}
+
+.emote__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--text-2);
+  animation: key-press 900ms var(--ease-wave) infinite;
+}
+
+.emote__dot:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.emote__dot:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+.emote[data-emote='heart'] {
+  color: #f07aa6;
+}
+
+.emote[data-emote='heart'] svg {
+  width: 16px;
+  height: 16px;
+  animation: heart-beat 700ms var(--ease-wave) infinite;
+}
+
+@keyframes heart-beat {
+  50% {
+    scale: 1.18;
+  }
+}
+
+@keyframes emote-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+  12%,
+  85% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+
+/* The friend who got a "Boo!" jumps. */
+.overlay__float[data-emote='startle'] .ghost__body {
+  animation: ghost-startle 700ms var(--ease-out) 260ms;
+}
+
+@keyframes ghost-startle {
+  25% {
+    transform: translateY(-16px) scale(0.94, 1.08) rotate(-6deg);
+  }
+  55% {
+    transform: translateY(0) scale(1.06, 0.92);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+.bubble__who {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emote,
+  .emote__dot,
+  .emote svg,
+  .ghost__badge,
+  .overlay__float[data-emote='startle'] .ghost__body {
+    animation: none !important;
   }
 }

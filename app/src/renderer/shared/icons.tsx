@@ -46,3 +46,60 @@ export const CheckIcon = () => (
     <path d="M5.5 12.5l4 4 9-9" />
   </svg>
 )
+
+export const ShieldIcon = () => (
+  <svg {...base}>
+    <path d="M12 3.5l6.5 2.5v5.5c0 4-2.8 7.4-6.5 8.5-3.7-1.1-6.5-4.5-6.5-8.5V6z" />
+  </svg>
+)
+
+export const ShieldCheckIcon = () => (
+  <svg {...base}>
+    <path d="M12 3.5l6.5 2.5v5.5c0 4-2.8 7.4-6.5 8.5-3.7-1.1-6.5-4.5-6.5-8.5V6z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+)
+
+export const BoltIcon = () => (
+  <svg {...base}>
+    <path d="M13 3.5L6 13h5.5l-1 7.5L18 11h-5.5z" />
+  </svg>
+)
+
+export const ChevronIcon = () => (
+  <svg {...base}>
+    <path d="M8 10l4 4 4-4" />
+  </svg>
+)
+
+export const CursorIcon = () => (
+  <svg {...base}>
+    <path d="M6 4l12 6.5-5.2 1.6L10.5 17z" />
+  </svg>
+)
+
+export const PlusIcon = () => (
+  <svg {...base}>
+    <path d="M12 5.5v13M5.5 12h13" />
+  </svg>
+)
+
+export const CloseIcon = () => (
+  <svg {...base}>
+    <path d="M7 7l10 10M17 7L7 17" />
+  </svg>
+)
+
+/** Filled, for the ghosts' heart emote. */
+export const HeartIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z" fill="currentColor" />
+  </svg>
+)
+
+export const CopyIcon = () => (
+  <svg {...base}>
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+    <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+  </svg>
+)

@@ -1,48 +1,180 @@
 /**
- * The desktop overlay: the ghost, its status caption, and its approval bubble.
+ * The desktop overlay: one actor per ghost session, each with its name label, status
+ * caption, approval bubble, and the effects that show its actions.
  *
  * The window is click-through. Forwarded mouse moves tell us when the pointer is over
  * something we drew ([data-hit]); only then does the window accept clicks.
+ *
+ * Work effects start from real bridge events carried in each ghost's state. Idle play
+ * (play.ts) only ever moves ghosts whose status is idle.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { WORKING } from '@shared/ghost-state'
-import type { ApprovalRequest } from '@shared/ipc'
-import { Ghost } from '../ghost/Ghost'
+import { WORKING, type GhostState } from '@shared/ghost-state'
+import type { ApprovalMode } from '@shared/policy'
+import type { ApprovalRequest, SessionView } from '@shared/ipc'
+import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { describeAction } from '../shared/describe'
+import { CursorIcon, HeartIcon } from '../shared/icons'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
+import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
+import { beatDelayMs, nextBeat, REST, type PlayState } from './play'
 
 const SIZE = 72
-/** Where the ghost hovers relative to its target: up and to the right, clear of the cursor. */
-const TARGET_OFFSET = { x: 20, y: -SIZE - 8 }
+/** Where a working ghost hovers relative to its target: up and to the right, clear of the cursor. */
+const TARGET_OFFSET = { x: 22, y: -SIZE - 10 }
 const DRAG_THRESHOLD = 4
 const MARGIN = 8
+/** Room for the name label above the ghost. */
+const TOP_MARGIN = 32
 
-type Pos = { x: number; y: number }
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function clamp(p: Pos): Pos {
   return {
     x: Math.min(Math.max(p.x, MARGIN), window.innerWidth - SIZE - MARGIN),
-    y: Math.min(Math.max(p.y, MARGIN), window.innerHeight - SIZE - MARGIN),
+    y: Math.min(Math.max(p.y, TOP_MARGIN), window.innerHeight - SIZE - MARGIN),
   }
+}
+
+/** Where the ghost should be, and how long the trip there should take. */
+function destination(ghost: GhostState, home: Pos, play: PlayState): { to: Pos; ms: number | null; stroll: boolean } {
+  const following = ghost.target && (ghost.status === 'moving' || ghost.status === 'acting' || ghost.status === 'asking')
+  if (following) {
+    const to = clamp({ x: ghost.target!.x + TARGET_OFFSET.x, y: ghost.target!.y + TARGET_OFFSET.y })
+    return { to, ms: ghost.status === 'moving' ? ghost.glideMs : null, stroll: false }
+  }
+  return { to: clamp({ x: home.x + play.offset.x, y: home.y + play.offset.y }), ms: null, stroll: ghost.status === 'idle' }
+}
+
+/** Drives one ghost's position and lean with requestAnimationFrame, writing to the DOM directly. */
+function useGhostMotion(dest: { to: Pos; ms: number | null; stroll: boolean }, dragging: Pos | null) {
+  const outer = useRef<HTMLDivElement>(null)
+  const lean = useRef<HTMLDivElement>(null)
+  const state = useRef<{ pos: Pos | null; tween: Tween | null; lean: number; lastPos: Pos | null }>({ pos: null, tween: null, lean: 0, lastPos: null })
+  const dragRef = useRef(dragging)
+  dragRef.current = dragging
+
+  // Retarget from wherever the ghost is right now, so a new destination never jumps.
+  const key = `${Math.round(dest.to.x)},${Math.round(dest.to.y)}`
+  useEffect(() => {
+    const s = state.current
+    if (!s.pos || reducedMotion()) {
+      s.pos = dest.to
+      s.tween = null
+      return
+    }
+    // Strolling while idle is slower than getting to work.
+    const ms = dest.ms ?? travelMs(s.pos, dest.to) * (dest.stroll ? 1.8 : 1)
+    s.tween = makeTween(s.pos, dest.to, performance.now(), ms)
+    // Only a new destination restarts the trip; ms and stroll ride along with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  useEffect(() => {
+    let raf = 0
+    const frame = (now: number) => {
+      const s = state.current
+      if (dragRef.current) {
+        s.pos = dragRef.current
+        s.tween = null
+      } else if (s.tween) {
+        const { pos, done } = sample(s.tween, now)
+        s.pos = pos
+        if (done) s.tween = null
+      }
+      if (s.pos) {
+        const vx = s.lastPos ? s.pos.x - s.lastPos.x : 0
+        s.lean = reducedMotion() ? 0 : nextLean(s.lean, vx)
+        s.lastPos = s.pos
+        if (outer.current) outer.current.style.transform = `translate3d(${s.pos.x}px, ${s.pos.y}px, 0)`
+        if (lean.current) lean.current.style.transform = `rotate(${s.lean.toFixed(2)}deg)`
+      }
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  return { outer, lean, current: () => state.current.pos }
+}
+
+type Effect = { id: string; kind: 'ripple' | 'keys'; at: Pos; label?: string }
+
+/** One-shot effects, each started by a real action and removed when its animation ends. */
+function useEffects(ghost: GhostState) {
+  const [effects, setEffects] = useState<Effect[]>([])
+  const seen = useRef(new Set<string>())
+  useEffect(() => {
+    if (ghost.status !== 'acting' || !ghost.actionId) return
+    const key = `${ghost.actionId}:${ghost.actionKind}`
+    if (seen.current.has(key)) return
+    seen.current.add(key)
+    const target = ghost.target
+    const detail = ghost.actionDetail
+    if (ghost.actionKind === 'click' && target) setEffects((e) => [...e, { id: key, kind: 'ripple', at: target }])
+    if (ghost.actionKind === 'keys' && detail) setEffects((e) => [...e, { id: key, kind: 'keys', at: { x: 0, y: 0 }, label: detail }])
+  }, [ghost])
+  const remove = useCallback((id: string) => setEffects((e) => e.filter((x) => x.id !== id)), [])
+  return { effects, remove }
+}
+
+/** Runs the idle-play clock for every ghost whose status is idle. */
+function usePlay(sessions: SessionView[]): Record<string, PlayState> {
+  const [play, setPlay] = useState<Record<string, PlayState>>({})
+  const idleKey = sessions
+    .filter((s) => s.ghost.status === 'idle')
+    .map((s) => `${s.id}@${s.home.x},${s.home.y}`)
+    .join('|')
+  const latest = useRef({ sessions, play })
+  latest.current = { sessions, play }
+
+  // A ghost that leaves idle stops playing at once; so does whoever it was visiting.
+  useEffect(() => {
+    setPlay((prev) => {
+      const idle = new Set(sessions.filter((s) => s.ghost.status === 'idle').map((s) => s.id))
+      let changed = false
+      const next: Record<string, PlayState> = {}
+      for (const [id, s] of Object.entries(prev)) {
+        if (!idle.has(id) || (s.partner && !idle.has(s.partner))) {
+          changed = true
+          continue
+        }
+        next[id] = s
+      }
+      return changed ? next : prev
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idleKey])
+
+  useEffect(() => {
+    if (reducedMotion()) return
+    let timer: number
+    const tick = () => {
+      const { sessions: ss, play: current } = latest.current
+      const players = ss.filter((s) => s.ghost.status === 'idle').map((s) => ({ id: s.id, home: s.home }))
+      const beat = nextBeat(players, current, Math.random)
+      if (Object.keys(beat).length) setPlay((prev) => ({ ...prev, ...beat }))
+      timer = window.setTimeout(tick, beatDelayMs(Math.random))
+    }
+    timer = window.setTimeout(tick, beatDelayMs(Math.random))
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  return play
 }
 
 export function Overlay() {
   const snap = useSnapshot()
-  // Set right after a drag, until the next snapshot carries the saved position.
-  const [dropped, setDropped] = useState<Pos | null>(null)
-  const [drag, setDrag] = useState<Pos | null>(null)
-  const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
   const interactive = useRef(false)
-
-  useEffect(() => setDropped(null), [snap?.ghostHome.x, snap?.ghostHome.y])
-  const home = dropped ?? snap?.ghostHome ?? null
+  const dragging = useRef(false)
+  const play = usePlay(snap?.sessions ?? [])
 
   // Click-through hit testing.
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       const el = document.elementFromPoint(e.clientX, e.clientY)
-      const hit = Boolean(el?.closest('[data-hit]')) || dragStart.current !== null
+      const hit = Boolean(el?.closest('[data-hit]')) || dragging.current
       if (hit !== interactive.current) {
         interactive.current = hit
         window.kirogo.setOverlayInteractive(hit)
@@ -52,24 +184,46 @@ export function Overlay() {
     return () => window.removeEventListener('mousemove', onMove)
   }, [])
 
-  const ghost = snap?.ghost
-  const following = ghost?.target && (ghost.status === 'moving' || ghost.status === 'acting' || ghost.status === 'asking')
-  const target = following ? clamp({ x: ghost.target!.x + TARGET_OFFSET.x, y: ghost.target!.y + TARGET_OFFSET.y }) : null
-  const pos = drag ?? target ?? (home ? clamp(home) : null)
-
-  // The glide time comes from ghost-hands, so the ghost and the cursor arrive together.
-  const transition = drag ? 'none' : ghost?.status === 'moving' && ghost.glideMs ? `transform ${ghost.glideMs}ms var(--ease-glide)` : 'transform var(--dur-slow) var(--ease-out)'
-
-  const onPointerDown = useCallback(
-    (e: ReactPointerEvent<HTMLButtonElement>) => {
-      if (!pos || snap?.taskRunning || e.button !== 0) return
-      dragStart.current = { pointer: { x: e.clientX, y: e.clientY }, origin: pos, moved: false }
-      e.currentTarget.setPointerCapture(e.pointerId)
-    },
-    [pos, snap?.taskRunning],
+  if (!snap) return null
+  return (
+    <div className="overlay">
+      {snap.sessions.map((s) => (
+        <GhostActor
+          key={s.id}
+          session={s}
+          play={play[s.id] ?? REST}
+          mode={snap.approvalMode}
+          selected={snap.selectedId === s.id}
+          onDragging={(d) => {
+            dragging.current = d
+          }}
+        />
+      ))}
+    </div>
   )
+}
 
-  const onPointerMove = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
+function GhostActor({ session, play, mode, selected, onDragging }: { session: SessionView; play: PlayState; mode: ApprovalMode; selected: boolean; onDragging: (d: boolean) => void }) {
+  const ghost = session.ghost
+  const [dropped, setDropped] = useState<Pos | null>(null)
+  const [drag, setDrag] = useState<Pos | null>(null)
+  const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
+
+  useEffect(() => setDropped(null), [session.home.x, session.home.y])
+  const home = dropped ?? session.home
+  const dest = destination(ghost, home, play)
+  const motion = useGhostMotion(dest, drag)
+  const { effects, remove } = useEffects(ghost)
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const pos = motion.current()
+    if (!pos || session.taskRunning || e.button !== 0) return
+    dragStart.current = { pointer: { x: e.clientX, y: e.clientY }, origin: pos, moved: false }
+    onDragging(true)
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const d = dragStart.current
     if (!d) return
     const dx = e.clientX - d.pointer.x
@@ -77,61 +231,121 @@ export function Overlay() {
     if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     d.moved = true
     setDrag(clamp({ x: d.origin.x + dx, y: d.origin.y + dy }))
-  }, [])
+  }
 
-  const onPointerUp = useCallback(() => {
+  const onPointerUp = () => {
     const d = dragStart.current
     dragStart.current = null
+    onDragging(false)
     if (d?.moved && drag) {
-      setDropped(drag)
-      window.kirogo.moveGhostHome(drag.x, drag.y)
+      // Dropping sets a new home; play offsets are relative to it.
+      setDropped({ x: drag.x - play.offset.x, y: drag.y - play.offset.y })
+      window.kirogo.moveGhostHome(session.id, drag.x - play.offset.x, drag.y - play.offset.y)
       setDrag(null)
       return
     }
     setDrag(null)
-    void window.kirogo.togglePanel()
-  }, [drag])
+    void window.kirogo.openGhost(session.id)
+  }
 
-  if (!snap || !ghost || !pos) return null
-
-  const approval = snap.approval
-  const showCaption = !approval && (WORKING.has(ghost.status) || ghost.status === 'done' || ghost.status === 'aborted' || ghost.status === 'error')
-  const bubbleOnLeft = pos.x > window.innerWidth / 2
+  const approval = session.approval
+  const working = WORKING.has(ghost.status)
+  const showCaption = !approval && (working || ghost.status === 'done' || ghost.status === 'aborted' || ghost.status === 'error')
+  const bubbleOnLeft = dest.to.x > window.innerWidth / 2
+  const typing = ghost.status === 'acting' && ghost.actionKind === 'type'
+  const emote = ghost.status === 'idle' ? play.emote : null
 
   return (
-    <div className="overlay">
-      <div className="overlay__ghost" style={{ transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`, transition }}>
-        <button
-          type="button"
-          className="overlay__button"
-          data-hit
-          data-dragging={drag ? '' : undefined}
-          tabIndex={-1}
-          aria-label={`KiroGo ghost: ${ghost.message}. Click to open the panel.`}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            dragStart.current = null
-            setDrag(null)
-          }}
-        >
-          <Ghost status={ghost.status} costume={snap.wardrobe.equipped} size={SIZE} float />
-        </button>
+    <>
+      {effects
+        .filter((e) => e.kind === 'ripple')
+        .map((e) => (
+          <span key={e.id} className="ripple" style={{ left: e.at.x, top: e.at.y }} aria-hidden="true">
+            <span className="ripple__ring" />
+            <span className="ripple__ring ripple__ring--late" onAnimationEnd={() => remove(e.id)} />
+            <span className="ripple__dot" />
+          </span>
+        ))}
+
+      <div ref={motion.outer} className="overlay__ghost" data-look={session.look}>
+        <span className="nametag" data-status={ghost.status} data-selected={selected || undefined}>
+          {session.hasDesktop && (
+            <span className="nametag__desk" title="Using the desktop">
+              <CursorIcon />
+            </span>
+          )}
+          <span className="nametag__name">{session.name}</span>
+          {(working || ghost.status === 'asking') && <span className="nametag__state">{STATUS_LABELS[ghost.status]}</span>}
+          {session.unread && !working && <span className="nametag__unread" aria-label="unread reply" />}
+        </span>
+
+        <div ref={motion.lean} className="overlay__lean">
+          <div className="overlay__float" data-status={ghost.status} data-kind={ghost.actionKind ?? undefined} data-emote={emote ?? undefined}>
+            <button
+              type="button"
+              className="overlay__button"
+              data-hit
+              data-dragging={drag ? '' : undefined}
+              tabIndex={-1}
+              aria-label={`${session.name}: ${ghost.message}. Click to open.`}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => {
+                dragStart.current = null
+                onDragging(false)
+                setDrag(null)
+              }}
+            >
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} size={SIZE} />
+            </button>
+          </div>
+        </div>
+
+        {emote && emote !== 'startle' && (
+          <span key={`${emote}-${play.partner}`} className="emote" data-emote={emote} aria-hidden="true">
+            {emote === 'chat' && (
+              <>
+                <span className="emote__dot" />
+                <span className="emote__dot" />
+                <span className="emote__dot" />
+              </>
+            )}
+            {emote === 'heart' && <HeartIcon />}
+            {emote === 'boo' && 'Boo!'}
+          </span>
+        )}
+
+        {typing && (
+          <span className="typing" aria-hidden="true">
+            <span className="typing__key" />
+            <span className="typing__key" />
+            <span className="typing__key" />
+          </span>
+        )}
+
+        {effects
+          .filter((e) => e.kind === 'keys')
+          .map((e) => (
+            <span key={e.id} className="keychip" onAnimationEnd={() => remove(e.id)} aria-hidden="true">
+              {e.label}
+            </span>
+          ))}
 
         {showCaption && (
           <p className="overlay__caption" data-status={ghost.status} role="status">
-            {ghost.message}
+            <span className="overlay__caption-text">{ghost.message}</span>
+            {mode === 'run_free' && working && session.hasDesktop && <span className="overlay__mode">Run free</span>}
           </p>
         )}
 
-        {approval && <ApprovalBubble approval={approval} side={bubbleOnLeft ? 'left' : 'right'} />}
+        {approval && <ApprovalBubble name={session.name} approval={approval} side={bubbleOnLeft ? 'left' : 'right'} />}
       </div>
-    </div>
+    </>
   )
 }
 
-function ApprovalBubble({ approval, side }: { approval: ApprovalRequest; side: 'left' | 'right' }) {
+function ApprovalBubble({ name, approval, side }: { name: string; approval: ApprovalRequest; side: 'left' | 'right' }) {
   const seconds = useCountdown(approval.expiresAt)
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState<'approve' | 'decline' | null>(null)
@@ -140,10 +354,12 @@ function ApprovalBubble({ approval, side }: { approval: ApprovalRequest; side: '
   // Keep the bubble on screen vertically.
   const [shift, setShift] = useState(0)
   useLayoutEffect(() => {
+    setBusy(null)
     const r = ref.current?.getBoundingClientRect()
     if (!r) return
     if (r.top < MARGIN) setShift(MARGIN - r.top)
     else if (r.bottom > window.innerHeight - MARGIN) setShift(window.innerHeight - MARGIN - r.bottom)
+    else setShift(0)
   }, [approval.id])
 
   const answer = (approved: boolean) => {
@@ -152,11 +368,12 @@ function ApprovalBubble({ approval, side }: { approval: ApprovalRequest; side: '
   }
 
   return (
-    <div ref={ref} className="bubble" data-side={side} data-hit role="alertdialog" aria-labelledby="bubble-title" aria-describedby="bubble-reason" style={{ translate: `0 ${shift}px` }}>
-      <p className="bubble__title" id="bubble-title">
+    <div ref={ref} className="bubble" data-side={side} data-hit role="alertdialog" aria-labelledby={`bubble-${approval.id}`} aria-describedby={`bubble-reason-${approval.id}`} style={{ translate: `0 ${shift}px` }}>
+      <p className="bubble__who">{name} asks</p>
+      <p className="bubble__title" id={`bubble-${approval.id}`}>
         {describeAction(approval.action)}?
       </p>
-      <p className="bubble__reason" id="bubble-reason">
+      <p className="bubble__reason" id={`bubble-reason-${approval.id}`}>
         {approval.reason}
       </p>
       <div className="countdown" aria-hidden="true">

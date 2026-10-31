@@ -9,6 +9,23 @@ import type { Action, AppRef } from './protocol'
 
 export type Decision = 'allow' | 'ask' | 'deny'
 
+/**
+ * How often the ghost stops to ask, chosen by the user in KiroGo (never by the agent).
+ * Hard limits apply in every mode: blocked apps, password fields, KiroGo itself, no task,
+ * and the per-task limits are always denied.
+ */
+export type ApprovalMode = 'ask_every' | 'ask_risky' | 'run_free'
+
+export const APPROVAL_MODES: readonly { id: ApprovalMode; name: string; help: string }[] = [
+  { id: 'ask_every', name: 'Ask every time', help: 'Approve each click, keystroke and scroll.' },
+  { id: 'ask_risky', name: 'Ask when risky', help: 'Approve Send, Submit, Delete, Return and similar.' },
+  { id: 'run_free', name: 'Run free', help: 'No approvals. Blocked apps and password fields stay off-limits.' },
+]
+
+export function isApprovalMode(v: unknown): v is ApprovalMode {
+  return v === 'ask_every' || v === 'ask_risky' || v === 'run_free'
+}
+
 export interface Verdict {
   decision: Decision
   /** Shown to the user on approval cards and returned to the agent on denial. */
@@ -42,6 +59,11 @@ export interface PolicyContext {
   consecutiveErrors: number
   /** KiroGo's own process ids: the ghost may never act on KiroGo itself. */
   selfPids: number[]
+  mode: ApprovalMode
+  /** Another ghost holds the desktop. Only one ghost may observe or control it at a time. */
+  desktopBusy: boolean
+  /** Name of the ghost holding the desktop, for the denial message. */
+  desktopHolder?: string
 }
 
 export const DEFAULT_POLICY: PolicyConfig = {
@@ -92,8 +114,23 @@ const ask = (rule: string, reason: string): Verdict => ({ decision: 'ask', reaso
 const deny = (rule: string, reason: string): Verdict => ({ decision: 'deny', reason, rule })
 
 export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
+  const verdict = evaluateRisk(action, config, ctx)
+  if (verdict.decision === 'deny' || action.kind === 'observe' || action.kind === 'wait') return verdict
+  switch (ctx.mode) {
+    case 'ask_risky':
+      return verdict
+    case 'run_free':
+      return verdict.decision === 'ask' ? allow(`run_free:${verdict.rule}`) : verdict
+    case 'ask_every':
+      return verdict.decision === 'allow' ? ask(`ask_every:${verdict.rule}`, 'You asked to approve every action.') : verdict
+  }
+}
+
+/** The ask-when-risky verdict, which the approval mode then relaxes or tightens. */
+function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in KiroGo.')
+  if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another ghost'} is using the desktop right now. Only one ghost can use it at a time.`)
 
   // 2. Limits.
   const { limits } = config

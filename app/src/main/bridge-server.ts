@@ -1,7 +1,9 @@
 /**
  * Server side of the bridge. A Unix socket in a 0700 directory, socket mode 0600, and a
- * per-launch random token. A connection must say hello with the token within 3 seconds or
- * it is dropped. Only authenticated connections can request decisions or receive aborts.
+ * random token per ghost session, created when the session starts and revoked when it
+ * closes. The token identifies which ghost a ghost-hands process works for, so one
+ * ghost's process can never ask for, or receive, another ghost's decisions.
+ * A connection must say hello with a valid token within 3 seconds or it is dropped.
  */
 
 import { randomBytes } from 'node:crypto'
@@ -14,23 +16,23 @@ import type { BridgeEndpoint } from './ghost-hands'
 const HELLO_TIMEOUT_MS = 3000
 
 export interface BridgeHandlers {
-  onRequest(msg: Extract<InboundMessage, { type: 'action.request' }>, peerPid: number): Promise<{ decision: 'allow' | 'deny'; reason: string }>
-  onProgress(msg: Extract<InboundMessage, { type: 'action.progress' }>): void
-  onResult(msg: Extract<InboundMessage, { type: 'action.result' }>): void
-  onAbort(reason: string): void
+  onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }>
+  onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void
+  onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void
+  onAbort(sessionId: string, reason: string): void
   onInvalid(error: string): void
 }
 
 interface Peer {
   socket: Socket
-  pid: number
-  authed: boolean
+  sessionId: string | null
 }
 
 export class BridgeServer {
-  readonly endpoint: BridgeEndpoint
+  readonly socketPath: string
   private server: Server | null = null
   private peers = new Set<Peer>()
+  private tokens = new Map<string, string>() // sessionId -> token
 
   constructor(
     dir: string,
@@ -38,44 +40,61 @@ export class BridgeServer {
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     chmodSync(dir, 0o700)
-    this.endpoint = { socketPath: join(dir, 'bridge.sock'), token: randomBytes(32).toString('hex') }
+    this.socketPath = join(dir, 'bridge.sock')
   }
 
   listen(): Promise<void> {
-    rmSync(this.endpoint.socketPath, { force: true })
+    rmSync(this.socketPath, { force: true })
     return new Promise((resolve, reject) => {
       const server = createServer((socket) => this.accept(socket))
       server.once('error', reject)
-      server.listen(this.endpoint.socketPath, () => {
-        chmodSync(this.endpoint.socketPath, 0o600)
+      server.listen(this.socketPath, () => {
+        chmodSync(this.socketPath, 0o600)
         this.server = server
         resolve()
       })
     })
   }
 
-  get connected(): number {
-    return [...this.peers].filter((p) => p.authed).length
+  /** The socket and this session's token. The token is created once per session. */
+  endpointFor(sessionId: string): BridgeEndpoint {
+    let token = this.tokens.get(sessionId)
+    if (!token) {
+      token = randomBytes(32).toString('hex')
+      this.tokens.set(sessionId, token)
+    }
+    return { socketPath: this.socketPath, token }
   }
 
-  /** Send to every authenticated ghost-hands process. */
-  broadcast(msg: OutboundMessage): void {
-    for (const peer of this.peers) if (peer.authed) this.send(peer, msg)
+  /** Forget a closed session: its token stops working and its connections drop. */
+  revoke(sessionId: string): void {
+    this.tokens.delete(sessionId)
+    for (const peer of this.peers) if (peer.sessionId === sessionId) peer.socket.destroy()
+  }
+
+  /** Send to every ghost-hands process of one session. */
+  send(sessionId: string, msg: OutboundMessage): void {
+    for (const peer of this.peers) if (peer.sessionId === sessionId) this.write(peer, msg)
   }
 
   close(): void {
     for (const peer of this.peers) peer.socket.destroy()
     this.peers.clear()
     this.server?.close()
-    rmSync(this.endpoint.socketPath, { force: true })
+    rmSync(this.socketPath, { force: true })
   }
 
-  private send(peer: Peer, msg: OutboundMessage): void {
+  private write(peer: Peer, msg: OutboundMessage): void {
     if (!peer.socket.destroyed) peer.socket.write(JSON.stringify(msg) + '\n')
   }
 
+  private sessionForToken(token: string): string | null {
+    for (const [sessionId, t] of this.tokens) if (tokensEqual(token, t)) return sessionId
+    return null
+  }
+
   private accept(socket: Socket): void {
-    const peer: Peer = { socket, pid: 0, authed: false }
+    const peer: Peer = { socket, sessionId: null }
     this.peers.add(peer)
     socket.setEncoding('utf8')
     const helloTimer = setTimeout(() => socket.destroy(), HELLO_TIMEOUT_MS)
@@ -105,21 +124,28 @@ export class BridgeServer {
     const parsed = parseLine(line)
     if (!parsed.ok) {
       this.handlers.onInvalid(parsed.error)
-      if (!peer.authed) peer.socket.destroy()
+      if (!peer.sessionId) peer.socket.destroy()
       return
     }
     const msg = parsed.value
 
-    if (!peer.authed) {
-      if (msg.type !== 'hello' || !tokensEqual(msg.token, this.endpoint.token) || msg.version !== PROTOCOL_VERSION) {
+    if (!peer.sessionId) {
+      const sessionId = msg.type === 'hello' && msg.version === PROTOCOL_VERSION ? this.sessionForToken(msg.token) : null
+      if (!sessionId) {
         this.handlers.onInvalid('bridge handshake failed')
         peer.socket.destroy()
         return
       }
       clearTimeout(helloTimer)
-      peer.authed = true
-      peer.pid = msg.pid
-      this.send(peer, { type: 'hello.ack', version: PROTOCOL_VERSION })
+      peer.sessionId = sessionId
+      this.write(peer, { type: 'hello.ack', version: PROTOCOL_VERSION })
+      return
+    }
+
+    // A session closed after this peer connected: drop it.
+    const sessionId = peer.sessionId
+    if (!this.tokens.has(sessionId)) {
+      peer.socket.destroy()
       return
     }
 
@@ -128,19 +154,19 @@ export class BridgeServer {
         return
       case 'action.request':
         this.handlers
-          .onRequest(msg, peer.pid)
-          .then((d) => this.send(peer, { type: 'action.decision', id: msg.id, decision: d.decision, reason: d.reason }))
+          .onRequest(sessionId, msg)
+          .then((d) => this.write(peer, { type: 'action.decision', id: msg.id, decision: d.decision, reason: d.reason }))
           // Fail closed: any error while deciding is a denial.
-          .catch(() => this.send(peer, { type: 'action.decision', id: msg.id, decision: 'deny', reason: 'KiroGo could not evaluate this action.' }))
+          .catch(() => this.write(peer, { type: 'action.decision', id: msg.id, decision: 'deny', reason: 'KiroGo could not evaluate this action.' }))
         return
       case 'action.progress':
-        this.handlers.onProgress(msg)
+        this.handlers.onProgress(sessionId, msg)
         return
       case 'action.result':
-        this.handlers.onResult(msg)
+        this.handlers.onResult(sessionId, msg)
         return
       case 'abort':
-        this.handlers.onAbort(msg.reason)
+        this.handlers.onAbort(sessionId, msg.reason)
         return
     }
   }

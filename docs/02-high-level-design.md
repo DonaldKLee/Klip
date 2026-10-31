@@ -52,7 +52,7 @@ This document describes the system's components, how they interact, the main des
 - Windows or Linux support.
 - Monitors other than the primary display.
 - Running while the screen is locked or the Mac is asleep.
-- More than one ghost or more than one concurrent task.
+- More than five ghosts, or more than one ghost controlling the desktop at once.
 - Our own model hosting or model API integration.
 - Mobile companion, costume store, or currency.
 
@@ -302,7 +302,15 @@ All data stays in `~/Library/Application Support/KiroGo/`. The store holds sessi
 | D3 | ghost-hands asks the policy engine before **observation** too, not only input. | Blocked apps stay unseen, and the audit log shows every look. | Two-way |
 | D4 | Snapshots: only the latest can be acted on, it expires after 2 minutes, and any input action invalidates it. | The model must look again after the screen changes. | Two-way |
 | D5 | User mouse movement is detected inside ghost-hands by comparing the cursor with where it last put it (6-point tolerance), checked before every step. Esc is a global shortcut in the app while a task runs. | No extra input-monitoring permission is needed. | Two-way |
-| D6 | The overlay never takes focus, and approving from the panel re-activates the target app before the action runs. | Otherwise the ghost's keystrokes land in KiroGo, which the policy denies. | Two-way |
+| D6 | The overlay never takes focus. ghost-hands remembers the app it is working in, reads that app's focused element directly, and brings the app to the front before every input action. | Approving in the panel makes KiroGo the active app; without this, Return and typed text landed in KiroGo. Found from the audit log of a failed Instagram send. | Two-way |
+| D7 | Three approval modes, chosen only by the user in the panel: Ask every time, Ask when risky (default), Run free. The mode is an input to the pure policy function. Run free turns asks into allows; it never relaxes a deny (blocked apps, password fields, KiroGo itself, no task, limits). | Users asked for a "let it run" mode like Claude Code's. Property tests prove no mode allows anything Ask when risky denies. | Two-way |
+| D9 | Up to five ghost sessions. Each has its own agent CLI conversation, working folder and bridge token (created when the session starts, revoked when it closes), so a ghost-hands process can only receive its own ghost's decisions. Supersedes the single per-launch token; still one socket, mode 0600. | Users asked for several ghosts running at once, like several Claude sessions. | Two-way |
+| D10 | Desktop lease: a ghost takes the desktop with its first desktop action when it is free and returns it when its task ends, stops or its session closes. The policy engine denies every desktop action, including observation, from any other ghost (rule `desktop_busy`). Esc stops the lease holder. | "Only one can browse your desktop." Two agents moving one mouse would fight. Property test: any ghost without the lease is denied in every mode. | Two-way |
+| D11 | Idle play: ghosts whose status is idle drift near their home and visit each other with an emote (chat, heart, Boo!). A ghost leaves play the moment it has work. Off under Reduce Motion. | A user request; refines tenet 1, which now covers working ghosts. Property tests cover play staying among idle ghosts and visits ending together. | Two-way |
+| D12 | A ghost's color is its identity (six looks tinted from the sticker sheet), so state moves to badges, the name tag and motion. | With many ghosts, color can't mean both who and what. | Two-way |
+| D13 | Ghosts stay out of screenshots. The overlay window sets content protection (`NSWindowSharingNone`); checked on macOS 27 with `screencapture`, where the ghosts are absent. ghost-hands also composites its own screenshots from every window except KiroGo's (`CGWindowListCreateImageFromArray`), falling back to a full grab only if macOS refuses. | The user asked; it also keeps the model from reading the ghosts and the panel as part of the task. Known gap: Apple's ScreenCaptureKit, used by some recorders and screen-sharing apps on macOS 15+, can ignore content protection. | Two-way |
+| D14 | Ghost replies render Markdown through our own small parser into React elements, never HTML. Links are kept only for http, https and mailto and open in the default browser. | Model output is untrusted (security rule 6). No dependency needed for this subset. Property tests: never throws, never links elsewhere, no stack overflow on deep nesting. | Two-way |
+| D8 | Before taking the cursor, ghost-hands waits up to 1.2 s for the user's hand to be still, and judges "the user moved the mouse" by distance from the route it drew (10 points), not from the last point. Clicks hover 180 ms, then hold the button 60 ms. | Right after clicking Approve, trackpad drift aborted the click it approved. Some web apps ignore zero-length presses. | Two-way |
 
 ## 11. Security and privacy
 

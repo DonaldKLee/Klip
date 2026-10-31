@@ -39,6 +39,8 @@ KiroGo closes that gap. A small ghost floats at the edge of the screen. Click it
 
 KiroGo does not ship its own AI. It wraps the agent CLI you already have, starting with Kiro CLI, and gives it a new set of tools through the Model Context Protocol (MCP). During ghost tasks KiroGo connects only its own desktop tools, because tools from other MCP servers would bypass its safety checks. Letting vetted servers through is planned after launch.
 
+You can keep up to five ghosts at once, each with its own name, color and conversation, so one can research while another fills in a form. Every ghost wears a name tag and shows at a glance whether it is thinking, working or waiting for you. Only one ghost uses the desktop at a time; the others keep chatting until it is free. Idle ghosts drift around and visit each other.
+
 The more the ghost helps, the more of its personality comes out. Completing milestones unlocks costumes: a witch hat for its first cross-app task, a vampire cape the first time you deny one of its requests, Frankenstein bolts for a task that spans three apps.
 
 "I wanted the assistant we were promised in 1997," said Donald Lee, creator of KiroGo. "Something friendly that lives on your desktop and actually does the boring part, while you stay in charge."
@@ -127,7 +129,7 @@ Developers and technical knowledge workers on macOS who already use an agent CLI
 | Prompt injection from on-screen text | Medium | High | Policy engine outside the model, approval for risky actions, blocked apps |
 
 **What are we explicitly not building for the hackathon?**
-A mobile companion, Windows or Linux support, multiple ghosts, a costume shop or currency, background operation while the Mac is locked, multi-monitor support beyond the primary display, and an agent marketplace.
+A mobile companion, Windows or Linux support, more than five ghosts or more than one controlling the desktop, a costume shop or currency, background operation while the Mac is locked, multi-monitor support beyond the primary display, and an agent marketplace.
 
 **How will judges see that we used Kiro well?**
 The repository's `.kiro` folder will contain steering docs, one spec per component, hooks that run tests on save, and property-based tests for the coordinate mapping, policy engine and state machines. The product itself is an MCP server that Kiro CLI uses, and we will use it from Kiro during development to test UI flows.

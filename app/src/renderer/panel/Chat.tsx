@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type { AppSnapshot, ApprovalRequest } from '@shared/ipc'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
 import { Ghost } from '../ghost/Ghost'
 import { describeAction } from '../shared/describe'
 import { SendIcon, StopIcon } from '../shared/icons'
 import { useCountdown } from '../shared/useSnapshot'
 import { isReady } from '../shared/setup'
+import { Markdown } from './Markdown'
+import { ModePicker } from './ModePicker'
 import { SetupSteps } from './SetupSteps'
 
 const EXAMPLES = [
@@ -13,45 +15,62 @@ const EXAMPLES = [
   'Open Notes and start a note called Groceries with eggs, rice and coffee.',
 ]
 
-export function Chat({ snap, onOpenSettings }: { snap: AppSnapshot | null; onOpenSettings: () => void }) {
-  if (!snap) return <ChatSkeleton />
-  if (!isReady(snap) && !snap.taskRunning) return <SetupSteps snap={snap} onOpenSettings={onOpenSettings} />
-  return <ChatReady snap={snap} />
+export function Chat({ snap, session, onOpenSettings }: { snap: AppSnapshot | null; session: SessionView | null; onOpenSettings: () => void }) {
+  if (!snap || !session) return <ChatSkeleton />
+  if (!isReady(snap) && !session.taskRunning) return <SetupSteps snap={snap} onOpenSettings={onOpenSettings} />
+  // Remount per ghost so each keeps its own draft and scroll position.
+  return <ChatReady key={session.id} snap={snap} session={session} />
 }
 
-function ChatReady({ snap }: { snap: AppSnapshot }) {
-  const [draft, setDraft] = useState('')
+const drafts = new Map<string, string>()
+
+function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView }) {
+  const [draft, setDraftState] = useState(() => drafts.get(session.id) ?? '')
+  const setDraft = (v: string) => {
+    drafts.set(session.id, v)
+    setDraftState(v)
+  }
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const running = snap.taskRunning
-  const last = snap.messages.at(-1)
+  const running = session.taskRunning
+  const last = session.messages.at(-1)
+  const busyDesktop = snap.desktopHolderId && snap.desktopHolderId !== session.id ? snap.sessions.find((s) => s.id === snap.desktopHolderId) : null
 
   // Stick to the bottom as messages arrive.
   useLayoutEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [snap.messages.length, last?.text, running])
+  }, [session.messages.length, last?.text, running])
 
   useEffect(() => {
     if (!running) setStopping(false)
   }, [running])
 
-  // Grow the composer with its content, up to five lines.
-  useLayoutEffect(() => {
+  // Grow the composer with its content, up to 45% of the panel, then scroll inside it.
+  const [tall, setTall] = useState(false)
+  const fit = useCallback(() => {
     const el = inputRef.current
     if (!el) return
+    const max = Math.round(window.innerHeight * 0.45)
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
-  }, [draft])
+    const h = Math.min(el.scrollHeight, max)
+    el.style.height = `${h}px`
+    setTall(el.scrollHeight > max)
+  }, [])
+  useLayoutEffect(fit, [draft, fit])
+  useEffect(() => {
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [fit])
 
   const send = async (text: string) => {
     const t = text.trim()
     if (!t || running || sending) return
     setSending(true)
     try {
-      await window.kirogo.sendPrompt(t)
+      await window.kirogo.sendPrompt(session.id, t)
       setDraft('')
     } finally {
       setSending(false)
@@ -72,7 +91,7 @@ function ChatReady({ snap }: { snap: AppSnapshot }) {
 
   const stop = () => {
     setStopping(true)
-    void window.kirogo.stop()
+    void window.kirogo.stop(session.id)
   }
 
   const showWorking = running && !(last?.role === 'ghost' && last.streaming)
@@ -80,11 +99,11 @@ function ChatReady({ snap }: { snap: AppSnapshot }) {
   return (
     <div className="chat">
       <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
-        {snap.messages.length === 0 ? (
+        {session.messages.length === 0 ? (
           <div className="empty">
-            <Ghost status={snap.ghost.status} costume={snap.wardrobe.equipped} size={88} float />
-            <h2 className="empty__title">What should the ghost do?</h2>
-            <p className="empty__text">It works in your apps while you watch. Press Esc or move the mouse to take over at any time.</p>
+            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} size={88} float />
+            <h2 className="empty__title">What should {session.name} do?</h2>
+            <p className="empty__text">Ask a question, or give it a task in your apps. Only one ghost uses the desktop at a time. Press Esc or move the mouse to take over.</p>
             <ul className="examples" aria-label="Example tasks">
               {EXAMPLES.map((ex) => (
                 <li key={ex}>
@@ -96,23 +115,44 @@ function ChatReady({ snap }: { snap: AppSnapshot }) {
             </ul>
           </div>
         ) : (
-          snap.messages.map((m) => (
-            <div key={m.id} className="message" data-role={m.role}>
-              {m.role === 'system' ? <p className="message__notice">{m.text}</p> : <p className="message__bubble">{m.text}</p>}
-            </div>
-          ))
+          session.messages.map((m, i) => {
+            const prev = session.messages[i - 1]
+            const firstOfRun = m.role === 'ghost' && prev?.role !== 'ghost'
+            return (
+              <div key={m.id} className="message" data-role={m.role} data-run-start={firstOfRun || undefined}>
+                {m.role === 'system' ? (
+                  <p className="message__notice">{m.text}</p>
+                ) : m.role === 'user' ? (
+                  <p className="message__bubble">{m.text}</p>
+                ) : (
+                  <>
+                    {firstOfRun && (
+                      <p className="message__who">
+                        <Ghost look={session.look} status="idle" costume={null} size={20} badge={false} />
+                        {session.name}
+                      </p>
+                    )}
+                    <div className="message__prose" data-streaming={m.streaming || undefined}>
+                      <Markdown text={m.text} />
+                    </div>
+                  </>
+                )}
+              </div>
+            )
+          })
         )}
         {showWorking && (
           <div className="working" role="status">
-            <Ghost status={snap.ghost.status} costume={null} size={24} />
-            <span>{snap.ghost.message}</span>
+            <Ghost look={session.look} status={session.ghost.status} costume={null} size={24} badge={false} />
+            <span>{session.ghost.message}</span>
           </div>
         )}
       </div>
 
-      {snap.approval && <ApprovalCard approval={snap.approval} />}
+      {session.approval && <ApprovalCard approval={session.approval} session={session} />}
+      {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using the desktop. {session.name} can still chat, and can use the desktop once {busyDesktop.name} is done.</p>}
 
-      <form className="composer" onSubmit={onSubmit}>
+      <form className="composer" data-mode={snap.approvalMode} data-tall={tall || undefined} onSubmit={onSubmit}>
         <label htmlFor="task-input" className="sr-only">
           Task for the ghost
         </label>
@@ -122,12 +162,14 @@ function ChatReady({ snap }: { snap: AppSnapshot }) {
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? 'The ghost is working…' : 'Describe a task'}
+          placeholder={running ? `${session.name} is working…` : `Message ${session.name}`}
           value={draft}
           disabled={running}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
         />
+        <div className="composer__bar">
+          <ModePicker mode={snap.approvalMode} />
         {running ? (
           <button type="button" className="btn btn--danger" onClick={stop} disabled={stopping}>
             {stopping ? <span className="spinner" aria-hidden="true" /> : <StopIcon />}
@@ -138,13 +180,23 @@ function ChatReady({ snap }: { snap: AppSnapshot }) {
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}
+        </div>
       </form>
-      <p className="composer__hint">{running ? 'Esc or moving the mouse also stops the ghost.' : 'Return sends. Shift-Return adds a line.'}</p>
+      <p className="composer__hint">
+        {running ? (
+          session.hasDesktop ? 'Esc or moving the mouse also stops the ghost.' : 'Stop ends this ghost’s task.'
+        ) : (
+          <>
+            <kbd>Return</kbd> sends · <kbd>Shift</kbd> <kbd>Return</kbd> new line
+            {draft.length > 3500 && <span className="composer__count">{4000 - draft.length} left</span>}
+          </>
+        )}
+      </p>
     </div>
   )
 }
 
-function ApprovalCard({ approval }: { approval: ApprovalRequest }) {
+function ApprovalCard({ approval, session }: { approval: ApprovalRequest; session: SessionView }) {
   const seconds = useCountdown(approval.expiresAt)
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState<'approve' | 'decline' | null>(null)
@@ -163,7 +215,7 @@ function ApprovalCard({ approval }: { approval: ApprovalRequest }) {
   return (
     <div ref={ref} className="approval" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-reason" tabIndex={-1}>
       <div className="approval__head">
-        <Ghost status="asking" costume={null} size={40} />
+        <Ghost look={session.look} status="asking" costume={session.costume} size={40} />
         <div>
           <h2 className="approval__title" id="approval-title">
             {describeAction(approval.action)}?

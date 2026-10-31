@@ -107,26 +107,67 @@ def rect_to_image(rect: Rect, display: DisplayGeometry, image: ImageGeometry) ->
     )
 
 
-def ease_out_cubic(t: float) -> float:
+def ease_in_out_cubic(t: float) -> float:
     t = min(max(t, 0.0), 1.0)
-    return 1 - (1 - t) ** 3
+    return 4 * t**3 if t < 0.5 else 1 - (-2 * t + 2) ** 3 / 2
+
+
+ARC_MAX_PT = 48.0
 
 
 def glide_path(
-    start: tuple[float, float], end: tuple[float, float], duration_s: float, step_s: float = 1 / 60
+    start: tuple[float, float],
+    end: tuple[float, float],
+    duration_s: float,
+    step_s: float = 1 / 60,
+    bounds: DisplayGeometry | None = None,
 ) -> list[tuple[float, float]]:
-    """Points the cursor visits when gliding from start to end. Always ends exactly at `end`."""
+    """Points the cursor visits when gliding from start to end: eased in and out, on a
+    gentle arc so it reads as a hand moving rather than a teleport. Always ends exactly at
+    `end`, and stays inside `bounds` when given (macOS would clamp an off-screen point,
+    which the user-movement check would then mistake for the user's hand)."""
     steps = max(1, math.ceil(duration_s / step_s))
     (x0, y0), (x1, y1) = start, end
+    dx, dy = x1 - x0, y1 - y0
+    dist = math.hypot(dx, dy)
+    # Bow to the left of the direction of travel, by up to 12% of the distance.
+    arc = min(ARC_MAX_PT, dist * 0.12)
+    nx, ny = (-dy / dist, dx / dist) if dist > 0 else (0.0, 0.0)
     path = []
     for i in range(1, steps + 1):
-        k = ease_out_cubic(i / steps)
-        path.append((x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+        t = i / steps
+        k = ease_in_out_cubic(t)
+        bow = math.sin(math.pi * t) * arc
+        x, y = x0 + dx * k + nx * bow, y0 + dy * k + ny * bow
+        if bounds is not None:
+            x = min(max(x, bounds.origin_x), bounds.origin_x + bounds.width_pt - 1)
+            y = min(max(y, bounds.origin_y), bounds.origin_y + bounds.height_pt - 1)
+        path.append((x, y))
     path[-1] = end
     return path
 
 
 def glide_duration(start: tuple[float, float], end: tuple[float, float]) -> float:
-    """Longer trips take longer, within 0.25 to 0.7 seconds, so the user can follow the ghost."""
+    """Unhurried enough to follow by eye: 0.55 s for short hops, up to 1.3 s across the screen."""
     distance = math.dist(start, end)
-    return min(0.7, max(0.25, distance / 1600))
+    return min(1.3, max(0.55, distance / 900))
+
+
+def distance_to_path(point: tuple[float, float], path: list[tuple[float, float]]) -> float:
+    """Shortest distance from `point` to the polyline through `path`.
+
+    The reported cursor position can trail the events we post by a few frames, so "the
+    user moved the mouse" means "the cursor left the route we drew", not "it isn't at the
+    last point yet"."""
+    if not path:
+        return math.inf
+    if len(path) == 1:
+        return math.dist(point, path[0])
+    px, py = point
+    best = math.inf
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        vx, vy = bx - ax, by - ay
+        seg = vx * vx + vy * vy
+        t = 0.0 if seg == 0 else min(1.0, max(0.0, ((px - ax) * vx + (py - ay) * vy) / seg))
+        best = min(best, math.hypot(px - (ax + t * vx), py - (ay + t * vy)))
+    return best

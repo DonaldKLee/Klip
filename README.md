@@ -1,6 +1,6 @@
 # KiroGo
 
-A ghost lives at the edge of your Mac's screen. Give it a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc or move the mouse and it lets go.
+Up to five ghosts live at the edge of your Mac's screen, each with its own Halloween name, color and conversation. Give one a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc or move the mouse and it lets go.
 
 KiroGo has no AI of its own. It drives the agent CLI you already use (Kiro CLI, or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
 
@@ -43,16 +43,31 @@ Panel (React) ──IPC──▶ Electron main ──spawns──▶ agent CLI �
 
 Before every action, ghost-hands asks the app over the **bridge** for a decision. The **policy engine** (`app/src/shared/policy.ts`) is a pure function. It returns allow, ask, or deny, and the model cannot change it. If the bridge is missing, every tool fails with `BRIDGE_UNAVAILABLE`. The ghost's color and position come from those same bridge events, so it never looks busy when it isn't.
 
-| Ghost | Means |
+Each ghost's color is who it is. What it is doing shows on its name tag and badge:
+
+| Badge | Means |
 |---|---|
-| White | Ready, stopped, or needs setup |
-| Blue | Thinking or looking at the screen |
-| Orange | Moving the mouse or typing |
-| Purple, speech bubble | Waiting for your approval (60 seconds, then it counts as declined) |
-| Green, folder | Done |
+| Blue dot | Thinking or looking at the screen |
+| Orange ring | Moving the mouse or typing |
+| Pulsing purple dot, "Needs you" | Waiting for your approval (60 seconds, then it counts as declined) |
+| Green check | Done |
+
+**Many ghosts, one desktop.** Click + in the panel to add a ghost (five at most). Any number can chat, but only one can use the screen, mouse and keyboard at a time; its name tag shows a cursor. The others are told the desktop is busy and keep chatting. Idle ghosts wander and visit each other.
+
+**Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves KiroGo's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
+
+**Approvals:** pick a mode from the menu under the task box, or in Settings.
+
+| Mode | The ghost asks before |
+|---|---|
+| Ask every time | every click, keystroke and scroll |
+| Ask when risky (default) | the actions listed under "Asks first" below |
+| Run free | nothing |
+
+Blocked apps, password fields and the per-task limits apply in every mode.
 
 **Blocked:** Terminal and other terminals, Keychain Access, System Settings, password managers, password fields, and KiroGo itself.
-**Asks first:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
+**Asks first (Ask when risky):** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
 **Limits per task:** 120 actions, 10 minutes, or 5 failures in a row.
 
 During ghost tasks, only ghost-hands is connected to the agent. Tools from your other MCP servers would skip these checks.

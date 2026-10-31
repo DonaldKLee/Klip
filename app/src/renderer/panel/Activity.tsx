@@ -39,12 +39,13 @@ export function Activity({ snap }: { snap: AppSnapshot | null }) {
   }
 
   const items = [...snap.activity].reverse().filter((a) => a.action.kind !== 'wait')
+  const byId = new Map(snap.sessions.map((s) => [s.id, s]))
   if (items.length === 0) {
     return (
       <div className="empty empty--compact">
         <img src={cyanDot} width={32} height={32} alt="" />
         <h2 className="empty__title">No actions yet</h2>
-        <p className="empty__text">Every look, click and keystroke the ghost makes shows up here, including the ones KiroGo blocked or you declined.</p>
+        <p className="empty__text">Every look, click and keystroke your ghosts make shows up here, including the ones KiroGo blocked or you declined.</p>
       </div>
     )
   }
@@ -55,11 +56,17 @@ export function Activity({ snap }: { snap: AppSnapshot | null }) {
         const s = STATUS[a.status]
         const text = describeAction(a.action)
         const more = detail(a)
+        const who = byId.get(a.sessionId)
         return (
           <li key={a.id} className="row" data-status={a.status}>
             <img className="row__icon" src={s.icon} width={20} height={20} alt={s.label} title={s.label} />
             <div className="row__main">
               <p className="row__title" title={text}>
+                {who && (
+                  <span className="row__who" data-look={who.look}>
+                    {who.name}
+                  </span>
+                )}
                 {text}
               </p>
               {more && (

@@ -136,3 +136,53 @@ def test_key_combo_is_canonical_in_the_request():
     act.press_keys("Command + Shift + N")
     assert bridge.requests[-1]["keys"] == "cmd+shift+n"
     assert desktop.inputs[-1] == ("press", parse_combo("cmd+shift+n").format())
+
+
+def test_keys_go_to_the_work_app_even_when_kirogo_has_focus():
+    from ghost_hands.core.snapshot import AppInfo
+
+    kirogo = AppInfo("KiroGo", "com.kirogo.app", 900)
+    act, desktop, bridge = make(raw=[button("Save", 100, 100)], focused=text_field("Message", 10, 10), focused_app=kirogo, kirogo_focus=button("Approve", 5, 5), front=900)
+    act.observe()  # the ghost is working in Safari
+    act.press_keys("return")
+    req = bridge.requests[-1]
+    assert req["app"]["bundleId"] == "com.apple.Safari"
+    assert req["target"]["label"] == "Message"
+    # And Safari was brought back to the front before the key was pressed.
+    assert desktop.activations == [501]
+    assert desktop.inputs[-1] == ("press", "return")
+
+
+def test_click_waits_for_a_drifting_cursor_to_settle():
+    drift = {"n": 0}
+
+    def settle(desktop):
+        if drift["n"] < 2:  # a trackpad coasting for two readings after Approve
+            drift["n"] += 1
+            desktop.pos = (desktop.pos[0] + 4, desktop.pos[1])
+
+    act, desktop, _ = make(raw=[button("Save", 600, 600)])
+    sid, eid = observe_and_get(act, "Save")
+    desktop.on_cursor = settle
+    act.click_element(sid, eid)
+    assert desktop.inputs[-1][0] == "click"
+
+
+def test_a_hand_that_keeps_moving_aborts_before_any_input():
+    def busy(desktop):
+        desktop.pos = (desktop.pos[0] + 5, desktop.pos[1] + 3)
+
+    act, desktop, _ = make(raw=[button("Save", 600, 600)])
+    sid, eid = observe_and_get(act, "Save")
+    desktop.on_cursor = busy
+    with pytest.raises(ToolError) as err:
+        act.click_element(sid, eid)
+    assert err.value.code == ErrorCode.ABORTED
+    assert desktop.synthesized == []
+
+
+def test_screenshots_leave_out_kirogo_windows():
+    desktop = FakeDesktop()
+    act = Actuator(desktop, FakeBridge(), sleep=lambda s: None, exclude_pids={900, 901})
+    act.observe()
+    assert desktop.captured_excluding == {900, 901}

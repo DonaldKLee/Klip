@@ -135,19 +135,42 @@ class QuartzDesktop:
             backing_scale=float(scale),
         )
 
-    def capture_jpeg(self, image: ImageGeometry, quality: int = 70) -> bytes:
-        try:
-            import mss
+    def capture_jpeg(self, image: ImageGeometry, exclude_pids: set[int], quality: int = 70) -> bytes:
+        frame = self._capture_without(exclude_pids)
+        if frame is None:
+            try:
+                import mss
 
-            with mss.mss() as sct:
-                shot = sct.grab(sct.monitors[1])
-                frame = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-        except Exception:
-            frame = self._capture_with_screencapture()
+                with mss.mss() as sct:
+                    shot = sct.grab(sct.monitors[1])
+                    frame = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            except Exception:
+                frame = self._capture_with_screencapture()
         frame = frame.resize((image.width_px, image.height_px), Image.Resampling.LANCZOS)
         out = io.BytesIO()
         frame.save(out, format="JPEG", quality=quality, optimize=True)
         return out.getvalue()
+
+    def _capture_without(self, exclude_pids: set[int]) -> Image.Image | None:
+        """Composite every on-screen window except KiroGo's into one image of the main
+        display. Returns None if macOS refuses, and the caller falls back to a full grab."""
+        try:
+            own = {os.getpid(), *exclude_pids}
+            options = Quartz.kCGWindowListOptionOnScreenOnly
+            infos = Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []
+            ids = [int(w[Quartz.kCGWindowNumber]) for w in infos if int(w.get(Quartz.kCGWindowOwnerPID, 0)) not in own]
+            if not ids:
+                return None
+            bounds = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+            cg = Quartz.CGWindowListCreateImageFromArray(bounds, ids, Quartz.kCGWindowImageDefault)
+            if cg is None or Quartz.CGImageGetWidth(cg) == 0:
+                return None
+            w, h = Quartz.CGImageGetWidth(cg), Quartz.CGImageGetHeight(cg)
+            stride = Quartz.CGImageGetBytesPerRow(cg)
+            data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(cg))
+            return Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA", stride, 1).convert("RGB")
+        except Exception:
+            return None
 
     @staticmethod
     def _capture_with_screencapture() -> Image.Image:
@@ -211,13 +234,17 @@ class QuartzDesktop:
             return None, None
         return _raw_element(element), self._pid_app(element)
 
-    def focused_element(self):
-        system = AX.AXUIElementCreateSystemWide()
-        AX.AXUIElementSetMessagingTimeout(system, AX_TIMEOUT_S)
-        element = _ax_value(system, "AXFocusedUIElement")
+    def focused_element(self, pid: int | None = None):
+        root = AX.AXUIElementCreateApplication(pid) if pid else AX.AXUIElementCreateSystemWide()
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        element = _ax_value(root, "AXFocusedUIElement")
         if element is None:
-            return None, None
+            return None, _app_info(pid) if pid else None
         return _raw_element(element), self._pid_app(element)
+
+    def frontmost_pid(self) -> int:
+        app = NSWorkspace.sharedWorkspace().frontmostApplication()
+        return int(app.processIdentifier()) if app is not None else 0
 
     @staticmethod
     def _pid_app(element) -> AppInfo | None:
@@ -240,18 +267,26 @@ class QuartzDesktop:
             down, up, btn = Quartz.kCGEventRightMouseDown, Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight
         else:
             down, up, btn = Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp, Quartz.kCGMouseButtonLeft
+        # A real press: the pointer is already there, the button is held briefly, and
+        # double-clicks are spaced. Web apps drop presses with no hold time.
+        self.move_to(x, y)
         for n in range(1, count + 1):
-            for kind in (down, up):
+            for kind, hold in ((down, 0.06), (up, 0.0)):
                 ev = Quartz.CGEventCreateMouseEvent(None, kind, (x, y), btn)
                 Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, n)
                 self._post(ev)
-            time.sleep(0.03)
+                if hold:
+                    time.sleep(hold)
+            if n < count:
+                time.sleep(0.08)
 
     def _key(self, code: int, flags: int = 0) -> None:
         for down in (True, False):
             ev = Quartz.CGEventCreateKeyboardEvent(None, code, down)
             Quartz.CGEventSetFlags(ev, flags)
             self._post(ev)
+            if down:
+                time.sleep(0.03)
 
     def type_char(self, ch: str) -> None:
         if ch == "\n":
@@ -300,12 +335,19 @@ class QuartzDesktop:
             running = NSRunningApplication.runningApplicationsWithBundleIdentifier_(app.bundle_id)
             if running and len(running) > 0:
                 pid = int(running[0].processIdentifier())
-                self.activate(pid)
-                return AppInfo(app.name, app.bundle_id, pid)
+                opened = AppInfo(app.name, app.bundle_id, pid)
+                self.activate(opened)
+                return opened
             time.sleep(0.1)
         return app
 
-    def activate(self, pid: int) -> None:
-        running = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    def activate(self, app: AppInfo) -> None:
+        running = NSRunningApplication.runningApplicationWithProcessIdentifier_(app.pid)
         if running is not None:
-            running.activateWithOptions_(0)
+            # 1 | 2: all windows, ignoring other apps. macOS 14+ may refuse while another
+            # app is active, so fall back to Launch Services, which always brings it forward.
+            running.activateWithOptions_(3)
+            time.sleep(0.15)
+        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        if (front is None or int(front.processIdentifier()) != app.pid) and app.bundle_id:
+            subprocess.run(["open", "-b", app.bundle_id], check=False, timeout=5)

@@ -4,11 +4,12 @@
     {
       "name": "Security review for safety-critical edits",
       "trigger": "PreToolUse",
-      "description": "Reminds the agent to check safety-critical edits against the security steering rules and keep property tests in sync.",
+      "description": "Before a write to a safety-critical file (policy, protocol, bridge, actuator), reminds the agent of the security steering rules. Silent for every other file.",
       "matcher": "fs_write|str_replace|fs_append",
       "action": {
-        "type": "agent",
-        "prompt": "If this edit touches app/src/shared/policy.ts, app/src/shared/protocol.ts, app/src/main/bridge-server.ts, ghost-hands/src/ghost_hands/bridge.py or ghost-hands/src/ghost_hands/actions.py, check it against .kiro/steering/security.md before writing: no input without an allow for that request id, fail closed without the bridge, no secure-field access, no configuration from the agent side. Update the matching property test in the same change. Ignore this reminder for other files."
+        "type": "command",
+        "command": "python3 -c \"import json,sys,re; p=(json.load(sys.stdin).get('tool_input') or {}).get('path',''); safe=r'(app/src/shared/(policy|protocol)\\.ts|app/src/main/bridge-server\\.ts|ghost_hands/(bridge|actions)\\.py)$'; re.search(safe,p) and print('Safety-critical file: check this edit against .kiro/steering/security.md (no input without an allow for that request id, fail closed without the bridge, no secure-field access, no configuration from the agent side) and update the matching property test in the same change.')\"",
+        "timeout": 10
       }
     }
   ]

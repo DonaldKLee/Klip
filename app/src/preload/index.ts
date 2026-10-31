@@ -11,18 +11,22 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 const api: KiroGoApi = {
   getSnapshot: () => ipcRenderer.invoke(CH.getSnapshot),
   onSnapshot: (listener) => subscribe<AppSnapshot>(CH.snapshot, listener),
-  sendPrompt: (text) => ipcRenderer.invoke(CH.sendPrompt, text),
-  stop: () => ipcRenderer.invoke(CH.stop),
+  createGhost: () => ipcRenderer.invoke(CH.createGhost),
+  closeGhost: (id) => ipcRenderer.invoke(CH.closeGhost, id),
+  selectGhost: (id) => ipcRenderer.invoke(CH.selectGhost, id),
+  sendPrompt: (id, text) => ipcRenderer.invoke(CH.sendPrompt, id, text),
+  stop: (id) => ipcRenderer.invoke(CH.stop, id),
   resolveApproval: (id, approved) => ipcRenderer.invoke(CH.resolveApproval, id, approved),
   selectBackend: (id) => ipcRenderer.invoke(CH.selectBackend, id),
   recheckSetup: () => ipcRenderer.invoke(CH.recheckSetup),
   openPermissionSettings: (kind) => ipcRenderer.invoke(CH.openPermissionSettings, kind),
   acceptDisclosure: () => ipcRenderer.invoke(CH.acceptDisclosure),
-  equipCostume: (id) => ipcRenderer.invoke(CH.equipCostume, id),
-  clearHistory: () => ipcRenderer.invoke(CH.clearHistory),
-  togglePanel: () => ipcRenderer.invoke(CH.togglePanel),
+  setApprovalMode: (mode) => ipcRenderer.invoke(CH.setApprovalMode, mode),
+  equipCostume: (id, costumeId) => ipcRenderer.invoke(CH.equipCostume, id, costumeId),
+  clearHistory: (id) => ipcRenderer.invoke(CH.clearHistory, id),
+  openGhost: (id) => ipcRenderer.invoke(CH.openGhost, id),
   setOverlayInteractive: (interactive) => ipcRenderer.send(CH.overlayInteractive, interactive),
-  moveGhostHome: (x, y) => ipcRenderer.send(CH.moveGhostHome, x, y),
+  moveGhostHome: (id, x, y) => ipcRenderer.send(CH.moveGhostHome, id, x, y),
 }
 
 contextBridge.exposeInMainWorld('kirogo', api)

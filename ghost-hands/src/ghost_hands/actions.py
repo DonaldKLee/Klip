@@ -15,19 +15,29 @@ import json
 import math
 import os
 import time
-from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
 from .bridge import Bridge, Decision
-from .core.coords import fit_image, glide_duration, glide_path, image_to_point, point_to_image
+from .core.coords import distance_to_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import parse_combo
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
 from .macos.interface import Desktop
 
-# If the cursor is this far from where we last put it, the user moved the mouse.
-USER_MOVE_THRESHOLD_PT = 6.0
+# If the cursor is this far from the route we drew, the user moved the mouse.
+USER_MOVE_THRESHOLD_PT = 10.0
+# Before taking the cursor, wait until the user's hand is still: STILL_SAMPLES readings
+# HANDS_OFF_POLL_S apart, each within STILL_PT of the last, for at most HANDS_OFF_MAX_S.
+# Right after the user clicks Approve, a trackpad still drifts for a moment.
+STILL_PT = 1.5
+STILL_SAMPLES = 3
+HANDS_OFF_POLL_S = 0.05
+HANDS_OFF_MAX_S = 1.2
+# The ghost hovers on the target briefly before clicking, so the user sees where it will
+# click, and so web pages register the hover before the press.
+CLICK_DWELL_S = 0.18
+FRONTMOST_WAIT_S = 1.0
 TYPE_CHAR_DELAY_S = 0.012
 MAX_TYPE_CHARS = 2000
 MAX_SCROLL = 25
@@ -48,6 +58,9 @@ class Actuator:
         self.snapshots = SnapshotStore()
         self._sleep = sleep
         self._exclude = exclude_pids if exclude_pids is not None else _pids_from_env()
+        # The app the ghost is working in: from the latest observation or click. Keys and
+        # text go here even if KiroGo's panel took focus while the user approved something.
+        self._work_app: AppInfo | None = None
 
     # ---- shared steps -----------------------------------------------------------
 
@@ -76,17 +89,69 @@ class Actuator:
             self.bridge.report_abort("user_mouse")
             self.bridge.check_abort()
 
-    def _glide(self, rid: str, target: tuple[float, float]) -> None:
-        start = self.desktop.cursor()
+    def _wait_for_hands_off(self) -> tuple[float, float]:
+        """Wait until the cursor is still, then return where it rests. Abort if the user
+        keeps moving it: that means they are using the mouse."""
+        last = self.desktop.cursor()
+        still = 1
+        for _ in range(round(HANDS_OFF_MAX_S / HANDS_OFF_POLL_S)):
+            if still >= STILL_SAMPLES:
+                return last
+            self.bridge.check_abort()
+            self._sleep(HANDS_OFF_POLL_S)
+            now = self.desktop.cursor()
+            still = still + 1 if math.dist(now, last) <= STILL_PT else 1
+            last = now
+        if still >= STILL_SAMPLES:
+            return last
+        self.bridge.report_abort("user_mouse")
+        self.bridge.check_abort()
+        return last
+
+    def _ensure_frontmost(self, app: AppInfo | None) -> None:
+        """Bring the app the action is for to the front. Part of executing an allowed
+        action, never a substitute for one."""
+        if app is None or app.pid <= 0 or app.pid in self._exclude:
+            return
+        if self.desktop.frontmost_pid() == app.pid:
+            return
+        self.desktop.activate(app)
+        for _ in range(round(FRONTMOST_WAIT_S / HANDS_OFF_POLL_S)):
+            self._sleep(HANDS_OFF_POLL_S)
+            if self.desktop.frontmost_pid() == app.pid:
+                return
+
+    def _glide(self, rid: str, target: tuple[float, float], bounds) -> None:
+        start = self._wait_for_hands_off()
         duration = glide_duration(start, target)
         self.bridge.progress(rid, "moving", {"from": _pt(start), "to": _pt(target), "durationMs": round(duration * 1000)})
-        recent: deque = deque([start], maxlen=3)
-        for point in glide_path(start, target, duration, STEP_S):
-            self._check_user(recent)
+        drawn: list[tuple[float, float]] = [start]
+        for point in glide_path(start, target, duration, STEP_S, bounds):
+            self._check_route(drawn)
             self.desktop.move_to(*point)
-            recent.append(point)
+            drawn.append(point)
             self._sleep(STEP_S)
-        self._check_user(recent)
+        # Let the cursor catch up with the last posted event before the final check.
+        for _ in range(6):
+            if math.dist(self.desktop.cursor(), target) <= STILL_PT:
+                break
+            self._sleep(0.02)
+        self._check_route(drawn[-2:])
+
+    def _check_route(self, drawn: list[tuple[float, float]]) -> None:
+        self.bridge.check_abort()
+        if distance_to_path(self.desktop.cursor(), drawn[-6:]) > USER_MOVE_THRESHOLD_PT:
+            self.bridge.report_abort("user_mouse")
+            self.bridge.check_abort()
+
+    def _input_target(self):
+        """The focused element and app for keys and text. Reads the work app's focus
+        directly, so it is right even while KiroGo's panel is the active app."""
+        app = self._work_app
+        if app is None or app.pid <= 0:
+            return self.desktop.focused_element(None)
+        focused, owner = self.desktop.focused_element(app.pid)
+        return focused, owner or app
 
     def _run(self, rid: str, fn, summary: str) -> str:
         """Run the side effect, report the outcome, and convert unexpected errors."""
@@ -123,13 +188,15 @@ class Actuator:
         def work() -> None:
             nonlocal jpeg, raw
             if include_screenshot:
-                jpeg = self.desktop.capture_jpeg(image)
+                jpeg = self.desktop.capture_jpeg(image, self._exclude)
             if app is not None:
                 raw = self.desktop.elements(app, limit=MAX_ELEMENTS * 4)
 
         self._run(rid, work, "observed the screen")
         elements = build_elements(raw, display, image)
         snap = self.snapshots.add(display, image, app, elements)
+        if app is not None:
+            self._work_app = app
         summary = {
             "snapshot_id": snap.id,
             "app": app.name if app else None,
@@ -174,12 +241,19 @@ class Actuator:
         label = (target_info or {}).get("label") or "the point"
         desc = f"{'double-' if double else ''}{'right-' if button == 'right' else ''}clicked {label}"
 
+        bounds = self.desktop.display()
+
         def work() -> None:
-            self._glide(rid, target)
+            self._ensure_frontmost(app)
+            self._glide(rid, target, bounds)
             self.bridge.progress(rid, "acting", {"at": _pt(target)})
+            self._sleep(CLICK_DWELL_S)
+            self._check_route([target])
             self.desktop.click(*target, button=button, count=2 if double else 1)
 
         result = self._run(rid, work, desc)
+        if app is not None and app.pid not in self._exclude:
+            self._work_app = app
         self.snapshots.invalidate()  # the screen probably changed
         return result
 
@@ -190,19 +264,20 @@ class Actuator:
         if len(text) > MAX_TYPE_CHARS:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, f"text is longer than {MAX_TYPE_CHARS} characters")
         self._require_permission("accessibility")
-        focused, app = self.desktop.focused_element()
+        focused, app = self._input_target()
         if focused is not None and focused.secure:
             raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; KiroGo never types into it")
         target_info = {"role": focused.role, "label": focused.label, "secure": False} if focused else None
         rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text})
 
         def work() -> None:
-            self.bridge.progress(rid, "acting", {"at": _pt(self.desktop.cursor())})
-            anchor = self.desktop.cursor()
+            anchor = self._wait_for_hands_off()
+            self._ensure_frontmost(app)
+            self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             for ch in text:
                 self._check_user(anchor)
                 # Re-check focus mid-typing: a page can move focus into a password field.
-                now, _ = self.desktop.focused_element()
+                now, _ = self.desktop.focused_element(None)
                 if now is not None and now.secure:
                     raise ToolError(ErrorCode.SECURE_FIELD, "focus moved into a password field; stopped typing")
                 self.desktop.type_char(ch)
@@ -214,13 +289,15 @@ class Actuator:
         self.bridge.ensure_connected()
         combo = parse_combo(combo_text)
         self._require_permission("accessibility")
-        focused, app = self.desktop.focused_element()
+        focused, app = self._input_target()
         target_info = {"role": focused.role, "label": focused.label, "secure": focused.secure} if focused else None
         rid = self._decide({"kind": "keys", "app": app.to_dict() if app else None, "target": target_info, "keys": combo.format()})
 
         def work() -> None:
-            self._check_user(None)
-            self.bridge.progress(rid, "acting", {"at": _pt(self.desktop.cursor())})
+            anchor = self._wait_for_hands_off()
+            self._ensure_frontmost(app)
+            self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
+            self._check_user(anchor)
             self.desktop.press(combo)
 
         result = self._run(rid, work, f"pressed {combo.format()}")
@@ -240,8 +317,10 @@ class Actuator:
         dx, dy = {"up": (0, amount), "down": (0, -amount), "left": (amount, 0), "right": (-amount, 0)}[direction]
 
         def work() -> None:
+            anchor = self._wait_for_hands_off()
             self._check_user(cursor)
-            self.bridge.progress(rid, "acting", {"at": _pt(cursor)})
+            self._ensure_frontmost(app)
+            self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             self.desktop.scroll(dx, dy)
 
         result = self._run(rid, work, f"scrolled {direction} by {amount}")
@@ -261,6 +340,8 @@ class Actuator:
         def work() -> None:
             self._check_user(None)
             opened.append(self.desktop.open_app(app))
+            if opened[-1].pid > 0:
+                self._work_app = opened[-1]
 
         result = self._run(rid, work, f"opened {app.name}")
         self.snapshots.invalidate()

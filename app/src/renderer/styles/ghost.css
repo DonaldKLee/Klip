@@ -45,23 +45,13 @@
   opacity: 0.35;
 }
 
-/* Floating means "awake and ready". It stops while the ghost works or is asleep. */
+/* In the panel, floating means "awake and ready". The overlay has its own richer motion. */
 .ghost[data-float][data-status='idle'] .ghost__body {
-  animation: ghost-float 3.6s ease-in-out infinite;
+  animation: ghost-float 4s var(--ease-wave) infinite;
 }
 
 .ghost[data-status='offline'] .ghost__body {
   opacity: 0.55;
-}
-
-/* A short hop when a task finishes. */
-.ghost[data-float][data-status='done'] .ghost__body {
-  animation: ghost-hop 520ms var(--ease-out);
-}
-
-/* The click moment: a quick press-in while it acts. */
-.ghost[data-status='acting'] .ghost__body {
-  animation: ghost-press 220ms var(--ease-out);
 }
 
 .ghost[data-status='acting'] .ghost__badge {
@@ -76,19 +66,7 @@
 
 @keyframes ghost-float {
   50% {
-    transform: translateY(-3px);
-  }
-}
-
-@keyframes ghost-hop {
-  40% {
-    transform: translateY(-8px);
-  }
-}
-
-@keyframes ghost-press {
-  50% {
-    transform: scale(0.94);
+    transform: translateY(-5px);
   }
 }
 

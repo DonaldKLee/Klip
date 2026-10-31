@@ -15,8 +15,9 @@ class Desktop(Protocol):
 
     def display(self) -> DisplayGeometry: ...
 
-    def capture_jpeg(self, image: ImageGeometry, quality: int = 70) -> bytes:
-        """Screenshot of the primary display, resized to `image`."""
+    def capture_jpeg(self, image: ImageGeometry, exclude_pids: set[int], quality: int = 70) -> bytes:
+        """Screenshot of the primary display, resized to `image`, without the windows of
+        `exclude_pids` (KiroGo's ghosts and panel), so the model sees the user's apps."""
 
     def target_app(self, exclude_pids: set[int]) -> AppInfo | None:
         """App owning the front-most normal window, skipping KiroGo's own windows."""
@@ -26,7 +27,10 @@ class Desktop(Protocol):
 
     def element_at(self, x: float, y: float) -> tuple[RawElement | None, AppInfo | None]: ...
 
-    def focused_element(self) -> tuple[RawElement | None, AppInfo | None]: ...
+    def focused_element(self, pid: int | None) -> tuple[RawElement | None, AppInfo | None]:
+        """Focused element system-wide, or inside the app with `pid` (even if it is not frontmost)."""
+
+    def frontmost_pid(self) -> int: ...
 
     def cursor(self) -> tuple[float, float]: ...
 
@@ -45,4 +49,4 @@ class Desktop(Protocol):
 
     def open_app(self, app: AppInfo) -> AppInfo: ...
 
-    def activate(self, pid: int) -> None: ...
+    def activate(self, app: AppInfo) -> None: ...

@@ -10,7 +10,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { GHOST_BRIEF } from './types'
+import { ghostBrief } from './types'
 
 function toml(value: unknown): string {
   // JSON strings and arrays of strings are valid TOML.
@@ -59,7 +59,7 @@ export class CodexBackend implements Backend {
       `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
     ].flatMap((c) => ['-c', c])
     const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...config]
-    const args = this.threadId ? ['exec', 'resume', this.threadId, ...common, text] : ['exec', ...common, GHOST_BRIEF + text]
+    const args = this.threadId ? ['exec', 'resume', this.threadId, ...common, text] : ['exec', ...common, ghostBrief(ctx.ghostName) + text]
 
     this.cancelled = false
     const child = spawn(bin, args, { cwd: ctx.cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] })

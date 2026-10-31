@@ -1,4 +1,4 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { CH } from './channels'
 import { Controller } from './controller'
 
@@ -26,18 +26,22 @@ app.whenReady().then(async () => {
   const c = controller
 
   handle(CH.getSnapshot, () => c.snapshot())
-  handle(CH.sendPrompt, (_e, text) => c.sendPrompt(text))
-  handle(CH.stop, () => c.stop())
-  handle(CH.resolveApproval, (e, id, approved) => c.resolveApproval(id, approved, !e.senderFrame?.url.includes('overlay')))
-  handle(CH.selectBackend, (_e, id) => c.selectBackend(id as 'kiro' | 'codex'))
+  handle(CH.createGhost, () => void c.createGhost())
+  handle(CH.closeGhost, (_e, id) => c.closeGhost(id))
+  handle(CH.selectGhost, (_e, id) => c.selectGhost(id))
+  handle(CH.openGhost, (_e, id) => c.openGhost(id))
+  handle(CH.sendPrompt, (_e, id, text) => c.sendPrompt(id, text))
+  handle(CH.stop, (_e, id) => c.stop(id))
+  handle(CH.resolveApproval, (_e, id, approved) => c.resolveApproval(id, approved))
+  handle(CH.selectBackend, (_e, id) => (id === 'kiro' || id === 'codex' ? c.selectBackend(id) : undefined))
   handle(CH.recheckSetup, () => c.recheckSetup())
   handle(CH.openPermissionSettings, (_e, kind) => (kind === 'accessibility' || kind === 'screenRecording' ? c.openPermissionSettings(kind) : undefined))
   handle(CH.acceptDisclosure, () => c.acceptDisclosure())
-  handle(CH.equipCostume, (_e, id) => c.equip(id))
-  handle(CH.clearHistory, () => c.clearHistory())
-  handle(CH.togglePanel, () => c.togglePanel())
+  handle(CH.setApprovalMode, (_e, mode) => c.setApprovalMode(mode))
+  handle(CH.equipCostume, (_e, id, costumeId) => c.equip(id, costumeId))
+  handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
   ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(v))
-  ipcMain.on(CH.moveGhostHome, (e, x, y) => trusted(e) && c.setGhostHome(x, y))
+  ipcMain.on(CH.moveGhostHome, (e, id, x, y) => trusted(e) && c.setGhostHome(id, x, y))
 
   await c.start()
 
@@ -48,7 +52,15 @@ app.whenReady().then(async () => {
     const { writeFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const { BrowserWindow } = await import('electron')
+    // KIROGO_CAPTURE_GHOSTS=n makes sure at least n ghosts exist before the capture.
+    const wanted = Math.min(5, Number(process.env.KIROGO_CAPTURE_GHOSTS ?? 0))
+    for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
     setTimeout(async () => {
+      // KIROGO_CAPTURE_SYSTEM=1 also takes a system screenshot, to check the ghosts stay out of it.
+      if (process.env.KIROGO_CAPTURE_SYSTEM) {
+        const { execFile } = await import('node:child_process')
+        await new Promise((r) => execFile('/usr/sbin/screencapture', ['-x', '-m', join(captureDir, 'system.png')], () => r(null)))
+      }
       for (const win of BrowserWindow.getAllWindows()) {
         const name = win.webContents.getURL().includes('overlay') ? 'overlay' : 'panel'
         if (name === 'panel' && !win.isVisible()) win.showInactive()
@@ -76,6 +88,11 @@ app.on('window-all-closed', () => {})
 
 // Never let a renderer open new windows or navigate away from bundled pages.
 app.on('web-contents-created', (_e, contents) => {
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // Links in ghost replies open in the user's browser. Only web and mail links; the
+  // renderer's Markdown parser already drops anything else.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:\/\/|mailto:)/i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
   contents.on('will-navigate', (event) => event.preventDefault())
 })

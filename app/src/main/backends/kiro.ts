@@ -15,7 +15,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { GHOST_BRIEF, isGhostHandsTool } from './types'
+import { ghostBrief, isGhostHandsTool } from './types'
 
 type Json = Record<string, any>
 
@@ -71,7 +71,7 @@ export class KiroBackend implements Backend {
       this.sessionMcpKey = mcpKey
       first = true
     }
-    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: first ? GHOST_BRIEF + text : text }] })
+    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: first ? ghostBrief(ctx.ghostName) + text : text }] })
     return typeof result.stopReason === 'string' ? result.stopReason : undefined
   }
 

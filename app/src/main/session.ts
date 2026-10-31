@@ -1,0 +1,101 @@
+/** One ghost: its identity, its agent CLI conversation, and the task it is running. */
+
+import type { CostumeId } from '@shared/achievements'
+import { INITIAL_GHOST, reduceGhost, type GhostEvent, type GhostState } from '@shared/ghost-state'
+import type { LookId } from '@shared/ghosts'
+import type { ActivityItem, BackendId, ChatMessage, Point, SessionView } from '@shared/ipc'
+import { Approvals } from './approvals'
+import { CodexBackend } from './backends/codex'
+import { KiroBackend } from './backends/kiro'
+import type { Backend } from './backends/types'
+
+export interface Task {
+  id: string
+  startedAt: number
+  actions: number
+  consecutiveErrors: number
+  clicks: number
+  apps: Set<string>
+  declined: number
+  /** Requests KiroGo decided during this task. */
+  requests: Map<string, ActivityItem>
+  /** Esc presses the ghost itself sends must not count as the user's kill switch. */
+  ownEscapeUntil: number
+  aborted: boolean
+}
+
+/** What is persisted about a ghost between launches. */
+export interface SessionRecord {
+  id: string
+  name: string
+  look: LookId
+  costume: CostumeId | null
+  home: Point
+  createdAt: number
+}
+
+export function makeBackend(id: BackendId): Backend {
+  return id === 'codex' ? new CodexBackend() : new KiroBackend()
+}
+
+export class Session {
+  ghost: GhostState = INITIAL_GHOST
+  messages: ChatMessage[] = []
+  task: Task | null = null
+  unread = false
+  backend: Backend | null = null
+  backendId: BackendId | null = null
+  settleTimer: NodeJS.Timeout | null = null
+  readonly approvals: Approvals
+
+  constructor(
+    public record: SessionRecord,
+    onChange: () => void,
+  ) {
+    this.approvals = new Approvals(onChange)
+  }
+
+  get id(): string {
+    return this.record.id
+  }
+
+  get name(): string {
+    return this.record.name
+  }
+
+  /** The backend for this conversation; a new one if the user switched agent CLIs. */
+  backendFor(id: BackendId): Backend {
+    if (!this.backend || this.backendId !== id) {
+      this.backend?.dispose()
+      this.backend = makeBackend(id)
+      this.backendId = id
+    }
+    return this.backend
+  }
+
+  reduce(event: GhostEvent): void {
+    this.ghost = reduceGhost(this.ghost, event)
+  }
+
+  view(hasDesktop: boolean): SessionView {
+    return {
+      id: this.id,
+      name: this.record.name,
+      look: this.record.look,
+      costume: this.record.costume,
+      ghost: this.ghost,
+      messages: this.messages,
+      approval: this.approvals.current,
+      taskRunning: this.task !== null,
+      hasDesktop,
+      unread: this.unread,
+      home: this.record.home,
+    }
+  }
+
+  dispose(): void {
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.approvals.cancelAll()
+    this.backend?.dispose()
+  }
+}

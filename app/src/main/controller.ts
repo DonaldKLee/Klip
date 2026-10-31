@@ -1,26 +1,30 @@
 /**
- * The controller owns task state and connects the pieces:
- * agent CLI (backend) -> ghost-hands -> bridge -> policy / approvals -> ghost state -> windows.
+ * The controller owns every ghost session and connects the pieces:
+ * agent CLI (per ghost) -> ghost-hands -> bridge -> desktop lease, policy, approvals ->
+ * ghost state -> windows.
+ *
+ * Desktop lease: at most one ghost holds the desktop (screen, mouse, keyboard). A ghost
+ * takes it with its first desktop action when it is free, and gives it back when its task
+ * ends. The policy engine denies every desktop action from any other ghost.
  */
 
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, globalShortcut, shell } from 'electron'
-import { newlyUnlocked, costume, type CostumeId } from '@shared/achievements'
-import { INITIAL_GHOST, isPossessing, reduceGhost, type GhostEvent, type GhostState } from '@shared/ghost-state'
+import { costume, newlyUnlocked, type CostumeId } from '@shared/achievements'
+import { isPossessing, type GhostEvent } from '@shared/ghost-state'
+import { MAX_GHOSTS, isLook, pickIdentity } from '@shared/ghosts'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Permissions, Setup, WardrobeState } from '@shared/ipc'
-import { DEFAULT_POLICY, evaluate } from '@shared/policy'
+import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import type { Action, InboundMessage } from '@shared/protocol'
-import { Approvals } from './approvals'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
 import type { Backend } from './backends/types'
 import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
-import { childEnv } from './env'
 import { locateUv, probe, serverSpec } from './ghost-hands'
+import { Session, type SessionRecord, type Task } from './session'
 import { Store } from './store'
 import { Windows } from './windows'
 
@@ -28,21 +32,6 @@ const SETTLE_MS = 2600
 const SETUP_MESSAGE = 'Finish setup in the panel to wake the ghost.'
 const MAX_PROMPT_CHARS = 4000
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll'])
-
-interface Task {
-  id: string
-  startedAt: number
-  actions: number
-  consecutiveErrors: number
-  clicks: number
-  apps: Set<string>
-  declined: number
-  /** Request ids KiroGo approved or allowed during this task. */
-  requests: Map<string, ActivityItem>
-  /** Esc presses the ghost itself sends must not count as the user's kill switch. */
-  ownEscapeUntil: number
-  aborted: boolean
-}
 
 const PERMISSION_URLS: Record<keyof Permissions, string> = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -53,26 +42,26 @@ export class Controller {
   private store: Store
   private bridge: BridgeServer
   private windows: Windows
-  private approvals: Approvals
-  private backends: Record<BackendId, Backend> = { kiro: new KiroBackend(), codex: new CodexBackend() }
-  private ghost: GhostState = INITIAL_GHOST
+  /** Used only to check installation; each ghost has its own backend instance. */
+  private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), codex: new CodexBackend() }
+  private sessions = new Map<string, Session>()
+  private selectedId: string | null = null
+  private desktopHolderId: string | null = null
   private setup: Setup
-  private messages: ChatMessage[]
   private activity: ActivityItem[]
-  private task: Task | null = null
   private wardrobe: WardrobeState
   private uv: string | null = null
-  private settleTimer: NodeJS.Timeout | null = null
   private emitQueued = false
   private workDir: string
   private setupPoll: NodeJS.Timeout | null = null
+  private approvalMode: ApprovalMode
+  private escapeRegistered = false
 
   constructor() {
     const data = app.getPath('userData')
     this.store = new Store(join(data, 'kirogo.db'))
     this.workDir = join(data, 'workspace')
     mkdirSync(this.workDir, { recursive: true, mode: 0o700 })
-    this.messages = this.store.messages()
     this.activity = this.store.activity()
     this.setup = {
       checking: true,
@@ -83,17 +72,112 @@ export class Controller {
       disclosureAccepted: this.store.get('disclosureAccepted', false),
     }
     const unlocked = this.store.get<CostumeId[]>('unlocked', []).filter((id) => costume(id))
-    this.wardrobe = { unlocked, equipped: this.store.get<CostumeId | null>('equipped', null), fresh: null }
-    this.approvals = new Approvals(() => this.emit())
-    this.windows = new Windows(() => this.store.get<{ x: number; y: number } | null>('ghostHome', null))
+    this.wardrobe = { unlocked, fresh: null }
+    const savedMode = this.store.get<unknown>('approvalMode', 'ask_risky')
+    this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
+    this.windows = new Windows(() => (this.selected() ? this.selected()!.record.home : null))
     this.bridge = new BridgeServer(join(data, 'run'), {
-      onRequest: (msg) => this.onRequest(msg),
-      onProgress: (msg) => this.onProgress(msg),
-      onResult: (msg) => this.onResult(msg),
-      onAbort: (reason) => this.abort(reason),
+      onRequest: (sid, msg) => this.onRequest(sid, msg),
+      onProgress: (sid, msg) => this.onProgress(sid, msg),
+      onResult: (sid, msg) => this.onResult(sid, msg),
+      onAbort: (sid, reason) => this.abort(sid, reason),
       onInvalid: () => {},
     })
+    this.loadSessions()
   }
+
+  // ---- sessions --------------------------------------------------------------
+
+  private loadSessions(): void {
+    const records = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS)
+    for (const r of records) this.addSession(r)
+    if (this.sessions.size === 0) {
+      const first = this.createGhost(false)
+      // Messages from before multiple ghosts existed belong to the first ghost.
+      if (first) {
+        this.store.adoptOrphanMessages(first.id)
+        first.messages = this.store.messages(first.id)
+      }
+    }
+    const saved = this.store.get<string | null>('selectedSession', null)
+    this.selectedId = saved && this.sessions.has(saved) ? saved : ([...this.sessions.keys()][0] ?? null)
+  }
+
+  private addSession(record: SessionRecord): Session {
+    const s = new Session(record, () => this.emit())
+    s.messages = this.store.messages(record.id)
+    this.sessions.set(record.id, s)
+    return s
+  }
+
+  private saveSessions(): void {
+    this.store.set(
+      'sessions',
+      [...this.sessions.values()].map((s) => s.record),
+    )
+  }
+
+  private selected(): Session | null {
+    return this.selectedId ? (this.sessions.get(this.selectedId) ?? null) : null
+  }
+
+  createGhost(select = true): Session | null {
+    const taken = [...this.sessions.values()].map((s) => ({ name: s.record.name, look: s.record.look }))
+    const identity = pickIdentity(taken, Math.random)
+    if (!identity) return null
+    const used = new Set([...this.sessions.values()].map((s) => `${s.record.home.x},${s.record.home.y}`))
+    let index = 0
+    let home = this.windows.defaultHome(0)
+    while (used.has(`${home.x},${home.y}`) && index < MAX_GHOSTS) home = this.windows.defaultHome(++index)
+    const s = this.addSession({ id: randomUUID(), ...identity, costume: null, home, createdAt: Date.now() })
+    if (this.isReady()) s.reduce({ type: 'backend.ready' })
+    else s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
+    this.saveSessions()
+    if (select) {
+      this.selectGhost(s.id)
+      this.windows.showPanel(true)
+    }
+    this.emit()
+    return s
+  }
+
+  closeGhost(id: unknown): void {
+    if (typeof id !== 'string') return
+    const s = this.sessions.get(id)
+    if (!s || this.sessions.size <= 1) return
+    if (s.task) this.abort(id, 'stop_button')
+    this.releaseDesktop(id)
+    s.dispose()
+    this.bridge.revoke(id)
+    this.store.clearMessages(id)
+    this.sessions.delete(id)
+    if (this.selectedId === id) this.selectedId = [...this.sessions.keys()][0] ?? null
+    this.store.set('selectedSession', this.selectedId)
+    this.saveSessions()
+    this.emit()
+  }
+
+  selectGhost(id: unknown): void {
+    if (typeof id !== 'string' || !this.sessions.has(id)) return
+    this.selectedId = id
+    this.sessions.get(id)!.unread = false
+    this.store.set('selectedSession', id)
+    this.windows.followSelection()
+    this.emit()
+  }
+
+  /** Clicking a ghost on the desktop: show its chat, or hide the panel if it is already showing. */
+  openGhost(id: unknown): void {
+    if (typeof id !== 'string' || !this.sessions.has(id)) return
+    if (this.selectedId === id && this.windows.panelOpen()) {
+      this.windows.togglePanel()
+      return
+    }
+    this.selectGhost(id)
+    this.windows.showPanel(true)
+  }
+
+  // ---- lifecycle -------------------------------------------------------------
 
   async start(): Promise<void> {
     await this.bridge.listen()
@@ -101,18 +185,19 @@ export class Controller {
     this.windows.createPanel()
     globalShortcut.register('Alt+CommandOrControl+G', () => this.windows.togglePanel())
     await this.recheckSetup()
-    const s = this.setup
-    if (!this.isReady() || s.permissions === null) this.windows.showPanel(true)
+    if (!this.isReady() || this.setup.permissions === null) this.windows.showPanel(true)
     // Permissions granted in System Settings show up without pressing Check again.
     this.setupPoll = setInterval(() => {
-      if (!this.isReady() && !this.setup.checking && this.task === null && this.windows.panel?.isVisible()) void this.recheckSetup()
+      if (!this.isReady() && !this.setup.checking && this.windows.panel?.isVisible()) void this.recheckSetup()
     }, 5000)
   }
 
   shutdown(): void {
     if (this.setupPoll) clearInterval(this.setupPoll)
-    this.abort('quit')
-    for (const b of Object.values(this.backends)) b.dispose()
+    for (const s of this.sessions.values()) {
+      this.abort(s.id, 'quit')
+      s.dispose()
+    }
     this.bridge.close()
     this.store.close()
   }
@@ -121,14 +206,14 @@ export class Controller {
 
   snapshot(): AppSnapshot {
     return {
-      ghost: this.ghost,
+      sessions: [...this.sessions.values()].map((s) => s.view(s.id === this.desktopHolderId)),
+      selectedId: this.selectedId,
+      desktopHolderId: this.desktopHolderId,
       setup: this.setup,
-      messages: this.messages,
       activity: this.activity.slice(-200),
-      approval: this.approvals.current,
       wardrobe: this.wardrobe,
-      taskRunning: this.task !== null,
-      ghostHome: this.windows.home(),
+      approvalMode: this.approvalMode,
+      maxGhosts: MAX_GHOSTS,
     }
   }
 
@@ -137,16 +222,16 @@ export class Controller {
     this.emitQueued = true
     queueMicrotask(() => {
       this.emitQueued = false
+      this.windows.setForceClickThrough([...this.sessions.values()].some((s) => isPossessing(s.ghost)))
       this.windows.broadcast(CH.snapshot, this.snapshot())
     })
   }
 
-  private dispatch(event: GhostEvent): void {
-    this.ghost = reduceGhost(this.ghost, event)
-    this.windows.setForceClickThrough(isPossessing(this.ghost))
-    if (this.settleTimer) clearTimeout(this.settleTimer)
-    if (this.ghost.status === 'done' || this.ghost.status === 'error' || this.ghost.status === 'aborted') {
-      this.settleTimer = setTimeout(() => this.dispatch({ type: 'settle' }), SETTLE_MS)
+  private dispatch(s: Session, event: GhostEvent): void {
+    s.reduce(event)
+    if (s.settleTimer) clearTimeout(s.settleTimer)
+    if (s.ghost.status === 'done' || s.ghost.status === 'error' || s.ghost.status === 'aborted') {
+      s.settleTimer = setTimeout(() => this.dispatch(s, { type: 'settle' }), SETTLE_MS)
     }
     this.emit()
   }
@@ -162,7 +247,7 @@ export class Controller {
   async recheckSetup(promptForPermissions = false): Promise<void> {
     this.setup = { ...this.setup, checking: true }
     this.emit()
-    const backends = await Promise.all(Object.values(this.backends).map((b) => b.detect()))
+    const backends = await Promise.all(Object.values(this.probes).map((b) => b.detect()))
     let selected = this.setup.selected
     const usable = (id: BackendId | null) => backends.some((b) => b.id === id && b.installed && !b.problem)
     if (!usable(selected)) selected = backends.find((b) => b.installed && !b.problem)?.id ?? selected ?? backends.find((b) => b.installed)?.id ?? 'kiro'
@@ -187,11 +272,15 @@ export class Controller {
     this.emit()
   }
 
-  /** The ghost is awake only when every setup step is done. */
+  /** Ghosts are awake only when every setup step is done. */
   private syncReadiness(): void {
-    if (this.task !== null) return
-    if (this.isReady()) this.dispatch({ type: 'backend.ready' })
-    else if (this.ghost.status !== 'offline' || this.ghost.message !== SETUP_MESSAGE) this.dispatch({ type: 'backend.offline', message: SETUP_MESSAGE })
+    const ready = this.isReady()
+    for (const s of this.sessions.values()) {
+      if (s.task) continue
+      if (ready) s.reduce({ type: 'backend.ready' })
+      else if (s.ghost.status !== 'offline' || s.ghost.message !== SETUP_MESSAGE) s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
+    }
+    this.emit()
   }
 
   async openPermissionSettings(kind: keyof Permissions): Promise<void> {
@@ -201,7 +290,7 @@ export class Controller {
   }
 
   selectBackend(id: BackendId): void {
-    if (this.task || !(id in this.backends)) return
+    if ([...this.sessions.values()].some((s) => s.task) || !(id in this.probes)) return
     this.setup = { ...this.setup, selected: id }
     this.store.set('backend', id)
     this.emit()
@@ -212,44 +301,55 @@ export class Controller {
     this.setup = { ...this.setup, disclosureAccepted: true }
     this.store.set('disclosureAccepted', true)
     this.syncReadiness()
+  }
+
+  /** Takes effect from the next action. Only the user can change it, from the panel. */
+  setApprovalMode(mode: unknown): void {
+    if (!isApprovalMode(mode)) return
+    this.approvalMode = mode
+    this.store.set('approvalMode', mode)
+    // Switching to Run free answers waiting cards; stricter modes leave them.
+    if (mode === 'run_free') for (const s of this.sessions.values()) if (s.approvals.current) s.approvals.resolve(s.approvals.current.id, true)
     this.emit()
   }
 
   // ---- chat ------------------------------------------------------------------
 
-  private addMessage(role: ChatMessage['role'], text: string, id: string = randomUUID()): ChatMessage {
+  private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID()): ChatMessage {
     const m: ChatMessage = { id, role, text, at: Date.now() }
-    this.messages = [...this.messages, m].slice(-300)
-    this.store.saveMessage(m)
+    s.messages = [...s.messages, m].slice(-300)
+    this.store.saveMessage(s.id, m)
+    if (role !== 'user' && !(this.selectedId === s.id && this.windows.panelOpen())) s.unread = true
     this.emit()
     return m
   }
 
-  private agentText(taskId: string, segment: string, text: string, append: boolean): void {
+  private agentText(s: Session, taskId: string, segment: string, text: string, append: boolean): void {
     const id = `${taskId}:${segment}`
-    const i = this.messages.findIndex((m) => m.id === id)
+    const i = s.messages.findIndex((m) => m.id === id)
     if (i < 0) {
-      const m = this.addMessage('ghost', append ? text.replace(/^\s+/, '') : text, id)
+      const m = this.addMessage(s, 'ghost', append ? text.replace(/^\s+/, '') : text, id)
       m.streaming = append
       return
     }
-    const prev = this.messages[i]!
+    const prev = s.messages[i]!
     const next = { ...prev, text: append ? prev.text + text : text, streaming: append }
-    this.messages = [...this.messages.slice(0, i), next, ...this.messages.slice(i + 1)]
-    this.store.saveMessage(next)
+    s.messages = [...s.messages.slice(0, i), next, ...s.messages.slice(i + 1)]
+    this.store.saveMessage(s.id, next)
     this.emit()
   }
 
-  sendPrompt(raw: unknown): void {
-    if (typeof raw !== 'string') return
+  sendPrompt(sessionId: unknown, raw: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof raw !== 'string') return
     const text = raw.trim().slice(0, MAX_PROMPT_CHARS)
-    if (!text || this.task) return
+    if (!text || s.task) return
     if (!this.isReady() || !this.uv) {
-      this.addMessage('system', 'Finish setup first: the ghost needs an agent CLI and both macOS permissions.')
+      this.addMessage(s, 'system', 'Finish setup first: the ghost needs an agent CLI and both macOS permissions.')
       return
     }
-    const backend = this.backends[this.setup.selected!]
-    this.addMessage('user', text)
+    const backend = s.backendFor(this.setup.selected!)
+    this.addMessage(s, 'user', text)
     const task: Task = {
       id: randomUUID(),
       startedAt: Date.now(),
@@ -262,86 +362,118 @@ export class Controller {
       ownEscapeUntil: 0,
       aborted: false,
     }
-    this.task = task
-    this.bridge.broadcast({ type: 'abort.clear' })
-    globalShortcut.register('Escape', () => {
-      if (Date.now() < (this.task?.ownEscapeUntil ?? 0)) return
-      this.abort('user_key')
-    })
-    this.dispatch({ type: 'task.started' })
+    s.task = task
+    this.bridge.send(s.id, { type: 'abort.clear' })
+    this.dispatch(s, { type: 'task.started' })
 
-    const mcp = serverSpec(this.uv, this.bridge.endpoint, this.selfPids())
-    backend.prompt(text, { cwd: this.workDir, mcp }, {
-      onAgentText: (segment, chunk, append) => this.agentText(task.id, segment, chunk, append),
-      onNotice: (notice) => this.addMessage('system', notice),
-      onEnd: (result) => this.endTask(task, result),
+    const cwd = join(this.workDir, s.id)
+    mkdirSync(cwd, { recursive: true, mode: 0o700 })
+    const mcp = serverSpec(this.uv, this.bridge.endpointFor(s.id), this.selfPids())
+    backend.prompt(text, { cwd, mcp, ghostName: s.name }, {
+      onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
+      onNotice: (notice) => this.addMessage(s, 'system', notice),
+      onEnd: (result) => this.endTask(s, task, result),
     })
   }
 
-  private endTask(task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void {
-    if (this.task !== task) return
-    this.task = null
-    globalShortcut.unregister('Escape')
-    this.approvals.cancelAll()
-    this.messages = this.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+  private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void {
+    if (s.task !== task) return
+    s.task = null
+    this.releaseDesktop(s.id)
+    s.approvals.cancelAll()
+    s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
     const outcome = task.aborted ? 'cancelled' : result.outcome
-    if (outcome === 'error') this.addMessage('system', result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.')
+    if (outcome === 'error') this.addMessage(s, 'system', result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.')
 
     const completedTotal = this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0)
     this.store.set('completedTotal', completedTotal)
     const fresh = newlyUnlocked({ outcome, clicks: task.clicks, apps: [...task.apps], declined: task.declined, completedTotal }, new Set(this.wardrobe.unlocked))
     if (fresh.length) {
       const unlocked = [...this.wardrobe.unlocked, ...fresh]
-      this.wardrobe = { ...this.wardrobe, unlocked, fresh: fresh.at(-1)! }
+      this.wardrobe = { unlocked, fresh: fresh.at(-1)! }
       this.store.set('unlocked', unlocked)
-      for (const id of fresh) this.addMessage('system', `New costume: ${costume(id)!.name}. ${costume(id)!.unlocked} Find it in the Wardrobe.`)
+      for (const id of fresh) this.addMessage(s, 'system', `New costume: ${costume(id)!.name}. ${costume(id)!.unlocked} Find it in the Wardrobe.`)
     }
-    if (!task.aborted) this.dispatch({ type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
+    if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     this.emit()
   }
 
-  stop(): void {
-    this.abort('stop_button')
+  stop(sessionId: unknown): void {
+    if (typeof sessionId === 'string') this.abort(sessionId, 'stop_button')
   }
 
-  abort(reason: string): void {
-    const task = this.task
-    if (!task || task.aborted) return
+  abort(sessionId: string, reason: string): void {
+    const s = this.sessions.get(sessionId)
+    const task = s?.task
+    if (!s || !task || task.aborted) return
     task.aborted = true
-    this.bridge.broadcast({ type: 'abort', reason })
-    this.approvals.cancelAll()
-    this.backends[this.setup.selected!]?.cancel()
-    this.dispatch({ type: 'aborted', reason })
-    if (reason !== 'quit') this.addMessage('system', reason === 'user_mouse' ? 'You moved the mouse, so the ghost let go.' : reason === 'user_key' ? 'You pressed Esc, so the ghost let go.' : 'Stopped.')
+    this.bridge.send(s.id, { type: 'abort', reason })
+    s.approvals.cancelAll()
+    s.backend?.cancel()
+    this.releaseDesktop(s.id)
+    this.dispatch(s, { type: 'aborted', reason })
+    if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the ghost let go.' : reason === 'user_key' ? 'You pressed Esc, so the ghost let go.' : 'Stopped.')
   }
 
-  clearHistory(): void {
-    if (this.task) return
-    this.store.clearHistory()
-    this.messages = []
-    this.activity = []
-    for (const b of Object.values(this.backends)) b.reset()
+  clearHistory(sessionId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || s.task) return
+    this.store.clearMessages(s.id)
+    s.messages = []
+    s.backend?.reset()
+    this.emit()
+  }
+
+  // ---- desktop lease ---------------------------------------------------------
+
+  private takeDesktop(s: Session): boolean {
+    if (this.desktopHolderId && this.desktopHolderId !== s.id) return false
+    if (this.desktopHolderId !== s.id) {
+      this.desktopHolderId = s.id
+      // Esc is the kill switch for whichever ghost holds the desktop.
+      if (!this.escapeRegistered) {
+        this.escapeRegistered = globalShortcut.register('Escape', () => {
+          const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
+          if (!holder?.task || Date.now() < holder.task.ownEscapeUntil) return
+          this.abort(holder.id, 'user_key')
+        })
+      }
+      this.emit()
+    }
+    return true
+  }
+
+  private releaseDesktop(sessionId: string): void {
+    if (this.desktopHolderId !== sessionId) return
+    this.desktopHolderId = null
+    if (this.escapeRegistered) {
+      globalShortcut.unregister('Escape')
+      this.escapeRegistered = false
+    }
     this.emit()
   }
 
   // ---- wardrobe & ghost position ---------------------------------------------
 
-  equip(id: unknown): void {
+  equip(sessionId: unknown, id: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     const valid = id === null || (typeof id === 'string' && this.wardrobe.unlocked.includes(id as CostumeId))
-    if (!valid) return
-    this.wardrobe = { ...this.wardrobe, equipped: id as CostumeId | null, fresh: null }
-    this.store.set('equipped', id)
+    if (!s || !valid) return
+    s.record = { ...s.record, costume: id as CostumeId | null }
+    this.wardrobe = { ...this.wardrobe, fresh: null }
+    this.saveSessions()
     this.emit()
   }
 
-  setGhostHome(x: unknown, y: unknown): void {
-    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
-    this.store.set('ghostHome', { x: Math.round(x), y: Math.round(y) })
+  setGhostHome(sessionId: unknown, x: unknown, y: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
+    s.record = { ...s.record, home: this.windows.fitHome({ x: Math.round(x), y: Math.round(y) }, 0) }
+    this.saveSessions()
     this.emit()
   }
 
   togglePanel(): void {
-    if (this.wardrobe.fresh) this.emit()
     this.windows.togglePanel()
   }
 
@@ -349,17 +481,11 @@ export class Controller {
     this.windows.setInteractive(v === true)
   }
 
-  resolveApproval(id: unknown, approved: unknown, viaPanel: boolean): void {
+  resolveApproval(id: unknown, approved: unknown): void {
     if (typeof id !== 'string' || typeof approved !== 'boolean') return
-    const pending = this.approvals.current
-    if (!pending || pending.id !== id) return
-    // Approving from the panel moved focus into KiroGo. Hand focus back to the app the
-    // ghost is about to act in, or its keystrokes would land in KiroGo (and be denied).
-    if (approved && viaPanel && pending.action.app?.bundleId) {
-      execFile('open', ['-b', pending.action.app.bundleId], { env: childEnv() }, () => setTimeout(() => this.approvals.resolve(id, true), 250))
-      return
-    }
-    this.approvals.resolve(id, approved)
+    // ghost-hands brings the target app back to the front itself before it acts, and
+    // waits for the user's hand to leave the mouse after clicking Approve.
+    for (const s of this.sessions.values()) if (s.approvals.current?.id === id) s.approvals.resolve(id, approved)
   }
 
   // ---- bridge ----------------------------------------------------------------
@@ -375,18 +501,27 @@ export class Controller {
     this.emit()
   }
 
-  private async onRequest(msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }> {
-    const task = this.task
+  private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }> {
+    const s = this.sessions.get(sessionId)
+    const task = s?.task ?? null
+    const active = Boolean(s && task && !task.aborted)
+    // Claim the desktop if it is free; the policy then judges with the lease known.
+    const holds = active && s ? this.takeDesktop(s) : false
+    const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
     const verdict = evaluate(msg.action, DEFAULT_POLICY, {
-      taskActive: task !== null && !task.aborted,
+      taskActive: active,
       actionsThisTask: task?.actions ?? 0,
       taskStartedAt: task?.startedAt ?? 0,
       now: Date.now(),
       consecutiveErrors: task?.consecutiveErrors ?? 0,
       selfPids: this.selfPids(),
+      mode: this.approvalMode,
+      desktopBusy: active && !holds,
+      desktopHolder: holder?.name,
     })
     const item: ActivityItem = {
       id: msg.id,
+      sessionId,
       at: Date.now(),
       action: msg.action,
       decision: verdict.decision,
@@ -395,14 +530,15 @@ export class Controller {
       status: 'pending',
       summary: '',
     }
-    if (!task || task.aborted) {
+    if (!s || !task || task.aborted) {
       this.record({ ...item, status: 'denied' })
       return { decision: 'deny', reason: verdict.reason || 'No task is running.' }
     }
     task.actions += 1
     task.requests.set(msg.id, item)
-    this.dispatch({ type: 'action.requested', id: msg.id, kind: msg.action.kind })
-    this.dispatch({ type: 'action.decided', id: msg.id, decision: verdict.decision })
+    const detail = msg.action.kind === 'keys' ? formatKeys(msg.action.keys) : msg.action.kind === 'scroll' ? msg.action.direction : null
+    this.dispatch(s, { type: 'action.requested', id: msg.id, kind: msg.action.kind, detail })
+    this.dispatch(s, { type: 'action.decided', id: msg.id, decision: verdict.decision })
 
     if (verdict.decision === 'deny') {
       task.consecutiveErrors += 1
@@ -411,10 +547,9 @@ export class Controller {
     }
     if (verdict.decision === 'ask') {
       this.record(item)
-      this.windows.showPanel(false)
-      const outcome = await this.approvals.request(msg.id, msg.action, verdict.reason)
-      if (this.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
-      this.dispatch({ type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
+      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason)
+      if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
+      this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
       if (outcome !== 'approved') {
         task.declined += outcome === 'declined' ? 1 : 0
         task.consecutiveErrors += 1
@@ -427,15 +562,17 @@ export class Controller {
     return { decision: 'allow', reason: '' }
   }
 
-  private onProgress(msg: Extract<InboundMessage, { type: 'action.progress' }>): void {
-    if (!this.task?.requests.has(msg.id)) return
-    this.dispatch({ type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs })
+  private onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void {
+    const s = this.sessions.get(sessionId)
+    if (!s?.task?.requests.has(msg.id)) return
+    this.dispatch(s, { type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs })
   }
 
-  private onResult(msg: Extract<InboundMessage, { type: 'action.result' }>): void {
-    const task = this.task
-    const item = task?.requests.get(msg.id) ?? this.activity.find((a) => a.id === msg.id)
-    if (!item) return
+  private onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void {
+    const s = this.sessions.get(sessionId)
+    const task = s?.task
+    const item = task?.requests.get(msg.id) ?? this.activity.find((a) => a.id === msg.id && a.sessionId === sessionId)
+    if (!s || !item) return
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {
       if (msg.ok) {
@@ -445,8 +582,7 @@ export class Controller {
       } else {
         task.consecutiveErrors += 1
       }
-      this.dispatch({ type: 'action.finished', id: msg.id, ok: msg.ok })
+      this.dispatch(s, { type: 'action.finished', id: msg.id, ok: msg.ok })
     }
   }
 }
-

@@ -24,6 +24,12 @@ class FakeDesktop:
     pos: tuple[float, float] = (10.0, 10.0)
     inputs: list[tuple] = field(default_factory=list)
     on_move: Any = None  # hook to simulate the user grabbing the mouse
+    on_cursor: Any = None  # hook called on every cursor read, to simulate a moving hand
+    front: int = BROWSER.pid
+    activations: list[int] = field(default_factory=list)
+    # Simulates KiroGo's panel holding system focus (after the user clicked Approve).
+    focused_app: AppInfo | None = None
+    kirogo_focus: RawElement | None = None
 
     def permissions(self):
         return self.perms
@@ -31,7 +37,8 @@ class FakeDesktop:
     def display(self):
         return self.display_geo
 
-    def capture_jpeg(self, image: ImageGeometry, quality: int = 70) -> bytes:
+    def capture_jpeg(self, image: ImageGeometry, exclude_pids=frozenset(), quality: int = 70) -> bytes:
+        self.captured_excluding = set(exclude_pids)
         return b"\xff\xd8fake"
 
     def target_app(self, exclude_pids):
@@ -47,10 +54,18 @@ class FakeDesktop:
                 return r, BROWSER
         return None, BROWSER
 
-    def focused_element(self):
+    def focused_element(self, pid=None):
+        if pid is None and self.focused_app is not None:
+            return self.kirogo_focus, self.focused_app
         return self.focused, BROWSER
 
+    def frontmost_pid(self):
+        return self.front
+
+
     def cursor(self):
+        if self.on_cursor:
+            self.on_cursor(self)
         return self.pos
 
     def move_to(self, x, y):
@@ -78,8 +93,9 @@ class FakeDesktop:
         self.inputs.append(("open", app.bundle_id))
         return app
 
-    def activate(self, pid):
-        pass
+    def activate(self, app):
+        self.activations.append(app.pid)
+        self.front = app.pid
 
     @property
     def synthesized(self) -> list[tuple]:

@@ -28,6 +28,10 @@ export interface GhostState {
   target: Point | null
   /** How long the glide takes, so the ghost arrives with the cursor. */
   glideMs: number | null
+  /** Kind of the action in flight (click, type, keys...), for its animation. */
+  actionKind: string | null
+  /** Short public detail for the animation, such as "⌘A". Never typed text. */
+  actionDetail: string | null
   /** One line for the panel and for screen readers. */
   message: string
 }
@@ -37,7 +41,7 @@ export type GhostEvent =
   | { type: 'backend.offline'; message: string }
   | { type: 'task.started' }
   | { type: 'task.ended'; outcome: 'ok' | 'error' | 'cancelled'; message?: string }
-  | { type: 'action.requested'; id: string; kind: string }
+  | { type: 'action.requested'; id: string; kind: string; detail?: string | null }
   | { type: 'action.decided'; id: string; decision: 'allow' | 'ask' | 'deny' }
   | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null }
   | { type: 'action.finished'; id: string; ok: boolean }
@@ -51,6 +55,8 @@ export const INITIAL_GHOST: GhostState = {
   actionId: null,
   target: null,
   glideMs: null,
+  actionKind: null,
+  actionDetail: null,
   message: 'Looking for an agent CLI…',
 }
 
@@ -64,6 +70,15 @@ const KIND_MESSAGES: Record<string, string> = {
   wait: 'Waiting for the screen to settle',
 }
 
+const ACTING_MESSAGES: Record<string, string> = {
+  click: 'Clicking',
+  type: 'Typing',
+  keys: 'Pressing keys',
+  scroll: 'Scrolling',
+}
+
+const cleared = { actionId: null, target: null, actionKind: null, actionDetail: null } as const
+
 const ABORT_MESSAGES: Record<string, string> = {
   user_key: 'You pressed Esc, so the ghost let go.',
   user_mouse: 'You moved the mouse, so the ghost let go.',
@@ -72,7 +87,7 @@ const ABORT_MESSAGES: Record<string, string> = {
 }
 
 function idleState(message = 'Ready. Click the ghost to give it a task.'): GhostState {
-  return { status: 'idle', taskActive: false, actionId: null, target: null, glideMs: null, message }
+  return { status: 'idle', taskActive: false, actionId: null, target: null, glideMs: null, actionKind: null, actionDetail: null, message }
 }
 
 function working(state: GhostState, patch: Partial<GhostState>): GhostState {
@@ -87,7 +102,7 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
       return { ...INITIAL_GHOST, message: event.message }
     case 'task.started':
       if (state.status === 'offline') return state
-      return { status: 'thinking', taskActive: true, actionId: null, target: null, glideMs: null, message: 'Thinking' }
+      return { status: 'thinking', taskActive: true, actionId: null, target: null, glideMs: null, actionKind: null, actionDetail: null, message: 'Thinking' }
     case 'task.ended':
       if (!state.taskActive) return state
       if (event.outcome === 'ok') return { ...idleState(event.message ?? 'Done.'), status: 'done' }
@@ -111,26 +126,28 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
         status: event.kind === 'observe' ? 'observing' : 'thinking',
         actionId: event.id,
         target: null,
+        actionKind: event.kind,
+        actionDetail: event.detail ?? null,
         message: KIND_MESSAGES[event.kind] ?? 'Working',
       })
     case 'action.decided':
       if (event.id !== state.actionId) return state
       if (event.decision === 'ask') return working(state, { status: 'asking', message: 'Waiting for your approval' })
-      if (event.decision === 'deny') return working(state, { status: 'thinking', actionId: null, target: null, message: 'That action isn’t allowed. Rethinking.' })
+      if (event.decision === 'deny') return working(state, { status: 'thinking', ...cleared, message: 'That action isn’t allowed. Rethinking.' })
       return state
     case 'approval.resolved':
       if (event.id !== state.actionId) return state
       return event.approved
         ? working(state, { status: 'thinking', message: 'Approved' })
-        : working(state, { status: 'thinking', actionId: null, target: null, message: 'You declined. Rethinking.' })
+        : working(state, { status: 'thinking', ...cleared, message: 'You declined. Rethinking.' })
     case 'action.progress':
       if (event.id !== state.actionId) return state
       return event.phase === 'moving'
         ? working(state, { status: 'moving', target: event.to, glideMs: event.durationMs, message: 'Moving to the target' })
-        : working(state, { status: 'acting', target: event.to ?? state.target, message: 'Using your mouse and keyboard' })
+        : working(state, { status: 'acting', target: event.to ?? state.target, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
     case 'action.finished':
       if (event.id !== state.actionId) return state
-      return working(state, { status: 'thinking', actionId: null, target: null, message: event.ok ? 'Thinking' : 'That didn’t work. Rethinking.' })
+      return working(state, { status: 'thinking', ...cleared, message: event.ok ? 'Thinking' : 'That didn’t work. Rethinking.' })
     default:
       return state
   }
