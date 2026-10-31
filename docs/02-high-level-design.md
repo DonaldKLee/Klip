@@ -1,0 +1,420 @@
+# KiroGo: High-Level Design
+
+| Field | Value |
+|---|---|
+| Status | Draft v0.1, open for review |
+| Owner | Donald Lee |
+| Last updated | October 30, 2026 |
+| Related docs | [Project Overview (PR/FAQ)](01-project-overview.md), [Low-Level Design](03-low-level-design.md) |
+
+## 1. Introduction
+
+KiroGo is a macOS desktop app that shows an animated ghost on the user's desktop. The ghost is the face of an AI agent. The agent runs inside an existing agent CLI (Kiro CLI first) and gains desktop-control tools through an MCP server we build, called **ghost-hands**. The ghost's position and animation are driven by the actions ghost-hands performs, so the user can see where the agent is about to click before it clicks.
+
+This document describes the system's components, how they interact, the main design decisions and their alternatives, and how the design meets its security and operational requirements. Implementation detail lives in the Low-Level Design.
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| Agent CLI | A command-line AI agent: Kiro CLI, Claude Code or Codex |
+| Backend | The adapter KiroGo uses to drive one agent CLI |
+| ghost-hands | Our Python MCP server that observes the screen and controls mouse and keyboard |
+| Bridge | The authenticated local socket between ghost-hands and the Electron app |
+| Action | One ghost-hands tool call, such as `click` or `type_text` |
+| Policy engine | Code in the Electron main process that decides whether an action is allowed, needs approval, or is denied |
+| Possession | The period when ghost-hands is moving the real cursor or typing |
+| AX tree | The macOS accessibility hierarchy of UI elements with roles, titles and positions |
+| Snapshot | One screen observation (screenshot plus coordinate mapping) with an ID |
+| Ghost Gym | A local test page with known targets, used to measure click accuracy |
+| One-way / two-way door | Amazon terms for decisions that are hard or easy to reverse |
+
+## 3. Tenets
+
+1. **Visible over magical.** Every input action is shown by the ghost before it happens.
+2. **The user takes control back in under one second.**
+3. **The model proposes, the policy decides.** Enforcement never depends on model output or prompts.
+4. **Fail closed.** If the bridge, policy engine or approval UI is unavailable, input actions are denied.
+5. **Local by default, honest about the cloud.**
+6. **One great flow before many flows.**
+
+## 4. Goals and non-goals
+
+### Goals
+- G1. A user can complete the hero task (PDF totals into a web form, then file the PDF) by chatting with the ghost.
+- G2. The ghost visibly moves to each target before an input action, and follows the cursor while possessing it.
+- G3. Risky actions are paused for approval or blocked by a local policy that the model cannot change.
+- G4. Esc or user mouse movement aborts the current task in under one second.
+- G5. Kiro CLI is the first supported backend, with Codex CLI as the second; the backend interface allows adding Claude Code.
+- G6. Achievement-based costumes change the ghost's look.
+
+### Non-goals
+- Windows or Linux support.
+- Monitors other than the primary display.
+- Running while the screen is locked or the Mac is asleep.
+- More than one ghost or more than one concurrent task.
+- Our own model hosting or model API integration.
+- Mobile companion, costume store, or currency.
+
+## 5. Requirements
+
+### 5.1 Functional
+
+| ID | Requirement |
+|---|---|
+| FR-1 | The app shows a ghost in a transparent, always-on-top overlay that stays visible over full-screen apps. |
+| FR-2 | Clicking the ghost opens a chat panel. The user can send prompts, see streamed replies, and stop the task. |
+| FR-3 | The app starts the selected agent CLI with ghost-hands as its only MCP server for the session (see decision D1). |
+| FR-4 | ghost-hands provides tools to observe the screen, list UI elements, click, type, press keys, scroll, open apps and wait. |
+| FR-5 | Every ghost-hands action is sent to the policy engine before execution and is executed only on an `allow` decision. |
+| FR-6 | Actions that need approval show an approval card with the action, target app and target element. Unanswered approvals expire after 60 seconds and count as denied. |
+| FR-7 | Esc, user mouse movement during possession, the Stop button, or the menu bar Quit aborts the task. |
+| FR-8 | The app records every action, decision and result in a local audit log viewable in the chat panel. |
+| FR-9 | Completing milestones unlocks costumes, which the user can equip. |
+| FR-10 | On first launch, the app checks Accessibility and Screen Recording permissions, explains why each is needed, and links to the right System Settings pane. |
+
+### 5.2 Non-functional
+
+| ID | Category | Requirement |
+|---|---|---|
+| NFR-1 | Safety | 0 input actions execute without an `allow` decision. |
+| NFR-2 | Safety | Abort stops further input within 1 second. |
+| NFR-3 | Accuracy | 90% or more of clicks land on the intended Ghost Gym element. |
+| NFR-4 | Performance | Overlay animation stays smooth while the agent runs; model and tool work never runs in a renderer. |
+| NFR-5 | Privacy | No data leaves the Mac except what the agent CLI sends to its provider. The app never reads or types into secure text fields. |
+| NFR-6 | Resource use | Idle overlay uses under 5% of one CPU core on the demo Mac. |
+| NFR-7 | Setup | A judge can install and run the hero task in under 10 minutes with the README. |
+| NFR-8 | Portability | All macOS-specific input and screen code sits behind one Python module boundary. |
+
+## 6. Architecture overview
+
+### 6.1 System context
+
+```mermaid
+flowchart LR
+    user(["User"])
+    subgraph mac["User's Mac"]
+        kg["KiroGo desktop app<br/>Electron + React"]
+        cli["Agent CLI<br/>Kiro CLI first"]
+        gh["ghost-hands MCP server<br/>Python"]
+        mcps["User's other MCP servers"]
+        apps["Other Mac apps<br/>browser, Finder, Preview"]
+        store[("Local SQLite<br/>audit log, costumes")]
+    end
+    llm["Model provider<br/>used by the CLI"]
+
+    user -- "chat, approvals, Esc" --> kg
+    kg -- "spawn, prompt, cancel" --> cli
+    cli -- "MCP over stdio" --> gh
+    cli -- "MCP" --> mcps
+    cli -- "HTTPS: prompts and screenshots" --> llm
+    gh -- "bridge: action requests and results" --> kg
+    gh -- "mouse, keyboard, screen capture, AX" --> apps
+    kg --- store
+```
+
+### 6.2 Containers and processes
+
+```mermaid
+flowchart TB
+    subgraph electron["KiroGo.app (Electron)"]
+        subgraph main["Main process (Node.js, TypeScript)"]
+            wm["Window manager"]
+            ba["Backend adapter<br/>Kiro CLI / Claude Code / Codex"]
+            br["Bridge server<br/>Unix socket + token"]
+            pe["Policy engine"]
+            ap["Approval service"]
+            sm["Ghost state machine"]
+            ach["Achievement service"]
+            db["Store<br/>node:sqlite"]
+        end
+        subgraph r1["Overlay renderer (React)"]
+            ghost["Ghost character<br/>animation states, costumes"]
+        end
+        subgraph r2["Panel renderer (React)"]
+            chat["Chat, approvals,<br/>activity log, settings"]
+        end
+    end
+    subgraph cliproc["Agent CLI process"]
+        agent["Agent loop + MCP client"]
+    end
+    subgraph pyproc["ghost-hands process (Python)"]
+        tools["MCP tools"]
+        coords["Coordinate mapper"]
+        mac["macOS layer<br/>mss, PyAutoGUI, pynput, pyobjc"]
+        ks["Kill switch listener"]
+        bc["Bridge client"]
+    end
+
+    r1 <-- "typed IPC via preload" --> main
+    r2 <-- "typed IPC via preload" --> main
+    ba -- "stdin/stdout JSON stream" --> agent
+    agent -- "MCP stdio" --> tools
+    tools --> coords --> mac
+    tools --> bc
+    bc <-- "NDJSON over Unix socket" --> br
+    br --> pe --> ap
+    br --> sm
+    sm --> wm
+    ach --> db
+    br --> db
+    ks --> tools
+```
+
+### 6.3 Why the bridge exists
+
+The agent CLI launches ghost-hands as a child process over MCP stdio. That channel belongs to the CLI, so the Electron app cannot see tool calls on it directly. ghost-hands therefore opens a second channel back to the Electron app, the bridge. It uses the bridge to ask for a policy decision before each action and to report results. This one channel gives us three things: enforcement outside the model, real-time animation driven by real actions, and a complete audit log, without parsing CLI-specific output for safety-critical decisions.
+
+## 7. Components
+
+| Component | Process | Responsibility | Key technology |
+|---|---|---|---|
+| Window manager | Electron main | Creates the overlay and panel windows; switches overlay click-through; keeps the overlay visible on all Spaces and over full-screen apps | Electron `BrowserWindow`, `setIgnoreMouseEvents`, `setVisibleOnAllWorkspaces` |
+| Backend adapter | Electron main | Detects installed CLIs, writes a per-session MCP config, spawns the CLI in headless mode, normalizes its output stream into `AgentEvent`s, cancels turns | Node `child_process`; ACP if the CLI supports it |
+| Bridge server | Electron main | Listens on a per-launch Unix socket with mode 0600; authenticates ghost-hands with a random token; routes messages | Node `net` |
+| Policy engine | Electron main | Pure function from action request, config and session counters to `allow`, `ask` or `deny` with a reason | TypeScript, no I/O |
+| Approval service | Electron main | Shows approval cards, enforces the 60-second expiry, returns decisions | IPC to panel |
+| Ghost state machine | Electron main | Single source of truth for the ghost's visual state, derived from agent and bridge events | Finite state machine |
+| Achievement service | Electron main | Evaluates milestone rules at session end; unlocks are idempotent | TypeScript |
+| Store | Electron main | SQLite for messages, the action audit log, achievements and settings | `node:sqlite` (built into Electron's Node) |
+| Overlay renderer | Renderer | Draws the ghost and plays animation for the current state and costume | React, PNG sprites cut from the sticker sheet, SVG costumes, CSS transitions |
+| Panel renderer | Renderer | Chat, approval cards, activity log, permissions onboarding, settings, wardrobe | React |
+| ghost-hands | Python | MCP tools; maps model coordinates to screen points; checks secure fields; executes input only after `allow`; runs the kill switch | `mcp` (FastMCP), mss, Pillow, PyAutoGUI, pynput, pyobjc |
+
+## 8. Key flows
+
+### 8.1 Chat to click
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant P as Panel
+    participant M as Electron main
+    participant C as Agent CLI
+    participant G as ghost-hands
+    participant OS as macOS
+    U->>P: Type task and send
+    P->>M: chat.send
+    M->>C: Prompt over headless stream
+    C->>G: observe_screen
+    G->>M: action.request observe
+    M-->>G: action.decision allow
+    G->>OS: Capture screen and read AX tree
+    G-->>C: Screenshot, elements, snapshot_id
+    C->>G: click_element snapshot_id, element_id
+    G->>M: action.request click with target point and app
+    M->>M: Policy evaluates to allow
+    M-->>P: Ghost state Moving to target
+    M-->>G: action.decision allow
+    G->>OS: Tweened mouse move, then click
+    G->>M: action.result ok
+    G-->>C: Tool result ok
+    C-->>M: Reply text, turn end
+    M-->>P: Show reply, ghost celebrates
+```
+
+### 8.2 Approval
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Agent CLI
+    participant G as ghost-hands
+    participant M as Electron main
+    participant P as Panel
+    actor U as User
+    C->>G: click_element "Submit"
+    G->>M: action.request
+    M->>M: Policy evaluates to ask, reason risky label
+    M->>P: Show approval card
+    M-->>M: Ghost state AwaitingApproval
+    alt User approves within 60 s
+        U->>P: Approve
+        P->>M: approval.resolve approved
+        M-->>G: action.decision allow
+        G->>G: Execute click
+    else User denies or 60 s pass
+        M-->>G: action.decision deny
+        G-->>C: Tool error POLICY_DENIED with reason
+    end
+```
+
+### 8.3 Abort
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant G as ghost-hands
+    participant M as Electron main
+    participant C as Agent CLI
+    U->>G: Press Esc or move mouse during possession
+    G->>G: Set abort flag, stop in-flight tween
+    G->>M: abort reason user_key or user_mouse
+    M->>C: Cancel turn
+    M-->>M: Ghost state Aborted, session cancelled
+    C->>G: Any further tool call
+    G-->>C: Tool error ABORTED
+```
+
+### 8.4 First launch and permissions
+
+```mermaid
+flowchart TD
+    A["App starts"] --> B{"Agent CLI installed<br/>and signed in?"}
+    B -- "No" --> B1["Show install and sign-in steps"]
+    B -- "Yes" --> C["Start a probe of ghost-hands"]
+    C --> D{"Accessibility granted?"}
+    D -- "No" --> D1["Explain why, open System Settings pane"]
+    D -- "Yes" --> E{"Screen Recording granted?"}
+    E -- "No" --> E1["Explain why, open System Settings pane"]
+    E -- "Yes" --> F["Show data disclosure once"]
+    F --> G["Ghost appears, ready"]
+    D1 --> C
+    E1 --> C
+```
+
+## 9. Data
+
+All data stays in `~/Library/Application Support/KiroGo/`. The store holds sessions, chat messages, actions with their decisions and results, approvals, achievements, and settings. Screenshots are kept in memory only and are not written to disk, except when the user turns on a debug setting. The audit log stores action arguments with typed text redacted to its length. The schema is in the LLD.
+
+## 10. Alternatives considered
+
+| Decision | Chosen | Alternatives | Why chosen | Door |
+|---|---|---|---|---|
+| Agent runtime | Wrap an existing agent CLI | Call model APIs directly; build our own orchestrator | Least code; reuses the user's auth and MCP servers; shows Kiro usage. Cost: less prompt control, dependency on headless interfaces | Two-way, behind adapter interface |
+| First backend | Kiro CLI | Claude Code, Codex | Sponsor's tool; judges use it. Claude Code is the fallback if the spike fails | Two-way |
+| Desktop control language | Python | Node (nut.js, robotjs) | nut.js prebuilt packages moved to a paid license; robotjs is unmaintained; Python has PyAutoGUI, pynput, mss and full pyobjc | Two-way |
+| UI shell | Electron + React | PySide6; native Swift | Fastest path to a polished, animated UI; overlay APIs cover our needs. Cost: app size | One-way for the hackathon |
+| Policy location | Electron main | Inside ghost-hands; in the model's system prompt | Approval UI lives in Electron; keeps ghost-hands simple; prompts are not enforcement | Two-way |
+| Targeting | AX tree first, screenshot coordinates as fallback | Screenshot only | Element frames are exact; pixel guesses miss, especially on Retina | Two-way |
+| Ghost art | One PNG sprite per state, cut from the sticker sheet, plus SVG costume layers and CSS motion | SVG redraw + Framer Motion; Rive; React Three Fiber 3D | Uses the reference art as-is; no animation library; each sprite's color names a state | Two-way |
+| Store | SQLite (`node:sqlite`) | better-sqlite3; JSON files | Atomic writes with no native module to rebuild for Electron | Two-way |
+| Bridge transport | Unix domain socket, NDJSON, token | Localhost TCP; HTTP | Not reachable from the network; file permissions add a second check | Two-way |
+
+### 10.1 Decisions recorded during the build
+
+| ID | Decision | Why | Door |
+|---|---|---|---|
+| D1 | Ghost tasks connect **only** ghost-hands. Codex runs with `--ignore-user-config`; Kiro gets ghost-hands in `session/new`. | Any other MCP tool would act outside the policy engine and the bridge, which breaks tenet 3. Supersedes the earlier pass-through plan. | Two-way: an allowlist of vetted servers can come later |
+| D2 | The agent CLI's own shell and file tools are restricted: Codex runs in its read-only sandbox; Kiro permission requests are granted only for ghost-hands and read-only tools. | The model must not reach the desktop through a side door. | Two-way |
+| D3 | ghost-hands asks the policy engine before **observation** too, not only input. | Blocked apps stay unseen, and the audit log shows every look. | Two-way |
+| D4 | Snapshots: only the latest can be acted on, it expires after 2 minutes, and any input action invalidates it. | The model must look again after the screen changes. | Two-way |
+| D5 | User mouse movement is detected inside ghost-hands by comparing the cursor with where it last put it (6-point tolerance), checked before every step. Esc is a global shortcut in the app while a task runs. | No extra input-monitoring permission is needed. | Two-way |
+| D6 | The overlay never takes focus, and approving from the panel re-activates the target app before the action runs. | Otherwise the ghost's keystrokes land in KiroGo, which the policy denies. | Two-way |
+
+## 11. Security and privacy
+
+### 11.1 Trust boundaries
+
+```mermaid
+flowchart LR
+    subgraph trusted["Trusted: our code, enforces policy"]
+        main["Electron main<br/>policy, approvals, audit"]
+        gh["ghost-hands<br/>executes only on allow"]
+    end
+    subgraph semi["Semi-trusted: user-installed"]
+        cli["Agent CLI"]
+        mcps["Other MCP servers"]
+    end
+    subgraph untrusted["Untrusted data"]
+        model["Model output"]
+        screen["On-screen text,<br/>web pages, documents"]
+        renderer["Renderer content"]
+    end
+    model --> cli --> gh
+    screen --> gh
+    gh <-- "authenticated bridge" --> main
+    renderer -- "narrow preload API" --> main
+```
+
+### 11.2 Threat model (STRIDE)
+
+| Threat | Example | Mitigation |
+|---|---|---|
+| Spoofing | Another local process connects to the bridge and approves its own actions | Socket in a per-user directory with mode 0600; 32-byte random token per launch; only ghost-hands sends action requests and only main sends decisions |
+| Tampering | Model output asks ghost-hands to skip the policy check | ghost-hands has no code path that executes input without an `allow` decision; tool arguments are schema-validated |
+| Repudiation | Unclear whether the user or the ghost clicked Submit | Every action, decision, approval and result is logged with timestamps and the approving user action |
+| Information disclosure | Screenshots of private content go to the model provider | First-run disclosure; ghost-hands never reads secure text fields; screenshots are not stored |
+| Denial of service | Agent loops forever clicking | Limits per task on action count, duration and consecutive errors; kill switch |
+| Elevation of privilege | Prompt injection on a web page tells the agent to open Terminal and run a command | Terminal, iTerm, Keychain Access and System Settings are blocked by default; risky labels and key combos need approval |
+
+### 11.3 Electron hardening
+Renderers run with `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true`. The preload script exposes a small typed API. Renderers load only bundled files, with a strict Content Security Policy.
+
+## 12. Operational considerations
+
+### 12.1 Failure modes
+
+| Failure | Detection | Behavior |
+|---|---|---|
+| Agent CLI not installed or signed out | `detect()` at launch and before each session | Panel shows setup steps; ghost shows an error state |
+| CLI process crashes | Child process exit event | Session marked failed; ghost shows error; user can retry |
+| ghost-hands cannot connect to bridge | Connection or auth failure | All input tools return `BRIDGE_UNAVAILABLE` (fail closed); observation tools also refuse |
+| Permission revoked mid-session | macOS API returns permission error | Tool returns permission error; panel shows the fix |
+| Display configuration changes | Snapshot mapping no longer matches the display | Input tools reject `STALE_SNAPSHOT`; agent must observe again |
+| Approval card ignored | 60-second timer | Decision becomes deny with reason `APPROVAL_TIMEOUT` |
+| Renderer hangs | Main process unaffected | Policy and kill switch continue; overlay can be reloaded |
+
+### 12.2 Observability
+The app keeps a local structured log (JSON lines, rotated at 10 MB) and the audit log. A debug view in the panel shows per-session metrics: steps, time per step, click hit rate on Ghost Gym, approvals asked and denied, and abort latency. There is no remote telemetry.
+
+## 13. Testing strategy
+
+| Level | What | Tools |
+|---|---|---|
+| Property-based | Coordinate mapping, key-combo parsing (Python); policy engine, ghost state machine, bridge message schemas, achievement rules (TypeScript) | Hypothesis, fast-check |
+| Unit | Backend stream parsers with recorded CLI output; window manager decisions | pytest, Vitest |
+| Integration | ghost-hands against Ghost Gym in a real browser window; end-to-end bridge handshake and decisions | pytest, Playwright to open the page |
+| Manual | Hero task from a clean start, 5 runs; first-run setup in a fresh macOS user account | Checklist |
+
+## 14. Development approach with Kiro
+
+| Kiro feature | Planned use |
+|---|---|
+| Steering | `product.md` (tenets, scope), `tech.md` (stack, conventions), `security.md` (fail closed, policy rules), `testing.md` (when to write properties) |
+| Specs | One spec per component: ghost-hands, overlay and ghost, backend adapter, policy and approvals, costumes |
+| Hooks | Run pytest on `.py` save and `vitest --run` on `.ts` save; remind the agent to update property tests when policy files change |
+| MCP | ghost-hands itself, used from Kiro to drive and check the app's UI during development |
+| Property-based testing | Properties listed in the LLD, linked to requirements |
+| Kiro CLI | The product's first backend, and used headless in the test harness |
+
+## 15. Milestones
+
+```mermaid
+gantt
+    title KiroGo build plan
+    dateFormat YYYY-MM-DD
+    axisFormat %b %d
+    section Prove the risks
+    Spikes S1 to S5                 :s1, 2026-10-30, 7d
+    section Core
+    ghost-hands MCP server          :c1, after s1, 7d
+    Overlay, panel, backend adapter :c2, after s1, 7d
+    section Safety
+    Policy, approvals, kill switch  :c3, after c1, 7d
+    section Polish
+    Art, costumes, onboarding       :p1, after c3, 7d
+    section Ship
+    Video, write-up, blog           :d1, 2026-11-28, 6d
+    Submission deadline             :milestone, m1, 2026-12-04, 0d
+```
+
+Exit criteria for each phase are in the LLD's spike list and the Project Overview's key dates.
+
+## 16. Risks
+
+| Risk | Mitigation | Owner |
+|---|---|---|
+| Kiro CLI headless mode or MCP config differs from assumptions | Spike S1; switch first backend to Claude Code if blocked by November 6 | Donald |
+| Click accuracy under 90% | Spike S2; AX-first targeting; tune screenshot size | Donald |
+| Permissions attributed to the wrong process | Spike S4; fallback launches ghost-hands from Electron and connects the CLI to it another way | Donald |
+| Scope creep into extra backends and costumes | Feature freeze November 27; tenet 6 | Donald |
+
+## 17. Open questions
+
+1. ~~Does Kiro CLI support ACP?~~ Yes: `kiro-cli acp` (2.34). The KiroGo adapter passes ghost-hands in `session/new`. Still to verify with a signed-in account: that session-level MCP servers load and that the user's global servers stay off. (Spike S1)
+2. Does the product name need to change under the Official Rules' trademark terms?
+3. Should the default policy allow clicks in the browser without approval, or only on pages the user has opened in this session?
+4. ~~Rive or SVG for the ghost art?~~ Decided: sprites from the sticker sheet (see Alternatives).

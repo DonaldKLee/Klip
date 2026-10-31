@@ -1,0 +1,80 @@
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+import { INITIAL_GHOST, WORKING, reduceGhost, type GhostEvent, type GhostState } from './ghost-state'
+
+const ids = fc.constantFrom('r1', 'r2', 'r3')
+const point = fc.option(fc.record({ x: fc.integer({ min: 0, max: 2000 }), y: fc.integer({ min: 0, max: 1200 }) }))
+
+const eventArb: fc.Arbitrary<GhostEvent> = fc.oneof(
+  fc.constant({ type: 'backend.ready' as const }),
+  fc.constant({ type: 'backend.offline' as const, message: 'gone' }),
+  fc.constant({ type: 'task.started' as const }),
+  fc.constantFrom('ok' as const, 'error' as const, 'cancelled' as const).map((outcome) => ({ type: 'task.ended' as const, outcome })),
+  fc.record({ type: fc.constant('action.requested' as const), id: ids, kind: fc.constantFrom('observe', 'click', 'type') }),
+  fc.record({ type: fc.constant('action.decided' as const), id: ids, decision: fc.constantFrom('allow' as const, 'ask' as const, 'deny' as const) }),
+  fc.record({ type: fc.constant('action.progress' as const), id: ids, phase: fc.constantFrom('moving' as const, 'acting' as const), to: point, durationMs: fc.option(fc.integer({ min: 0, max: 1000 })) }),
+  fc.record({ type: fc.constant('action.finished' as const), id: ids, ok: fc.boolean() }),
+  fc.record({ type: fc.constant('approval.resolved' as const), id: ids, approved: fc.boolean() }),
+  fc.constantFrom('user_key', 'user_mouse', 'stop_button').map((reason) => ({ type: 'aborted' as const, reason })),
+  fc.constant({ type: 'settle' as const }),
+)
+
+const run = (events: GhostEvent[], start: GhostState = INITIAL_GHOST): GhostState[] => {
+  const states = [start]
+  for (const e of events) states.push(reduceGhost(states[states.length - 1]!, e))
+  return states
+}
+
+describe('ghost state machine properties', () => {
+  it('never shows a working state without an active task', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 60 }), (events) => {
+        for (const s of run(events)) {
+          if (WORKING.has(s.status)) expect(s.taskActive).toBe(true)
+          if (!s.taskActive) expect(WORKING.has(s.status)).toBe(false)
+        }
+      }),
+    )
+  })
+
+  it('abort always lands in aborted with no task', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 40 }), fc.constantFrom('user_key', 'user_mouse'), (events, reason) => {
+        const before = run(events).at(-1)!
+        const after = reduceGhost(before, { type: 'aborted', reason })
+        expect(after.status).toBe('aborted')
+        expect(after.taskActive).toBe(false)
+        expect(after.target).toBeNull()
+      }),
+    )
+  })
+
+  it('only targets the screen while moving or acting', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 60 }), (events) => {
+        for (const s of run(events)) if (s.target !== null) expect(['moving', 'acting', 'asking', 'thinking']).toContain(s.status)
+      }),
+    )
+  })
+})
+
+describe('ghost state machine examples', () => {
+  it('follows a click from request to result', () => {
+    const states = run([
+      { type: 'backend.ready' },
+      { type: 'task.started' },
+      { type: 'action.requested', id: 'r1', kind: 'click' },
+      { type: 'action.decided', id: 'r1', decision: 'allow' },
+      { type: 'action.progress', id: 'r1', phase: 'moving', to: { x: 10, y: 20 }, durationMs: 400 },
+      { type: 'action.progress', id: 'r1', phase: 'acting', to: { x: 10, y: 20 }, durationMs: null },
+      { type: 'action.finished', id: 'r1', ok: true },
+      { type: 'task.ended', outcome: 'ok' },
+    ])
+    expect(states.map((s) => s.status)).toEqual(['offline', 'idle', 'thinking', 'thinking', 'thinking', 'moving', 'acting', 'thinking', 'done'])
+  })
+
+  it('ignores progress for a different request', () => {
+    const states = run([{ type: 'backend.ready' }, { type: 'task.started' }, { type: 'action.requested', id: 'r1', kind: 'click' }, { type: 'action.progress', id: 'r2', phase: 'moving', to: null, durationMs: null }])
+    expect(states.at(-1)!.status).toBe('thinking')
+  })
+})

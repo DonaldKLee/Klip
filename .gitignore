@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+.venv/
+
+# Build output
+app/out/
+app/dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+
+# Local data and logs
+*.log
+.DS_Store
+
+# Never ignore .kiro: judges review specs, steering and hooks there.
+!.kiro/

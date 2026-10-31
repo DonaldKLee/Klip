@@ -1,0 +1,157 @@
+.overlay-body {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.overlay__ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 72px;
+  height: 72px;
+  will-change: transform;
+}
+
+.overlay__button {
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  pointer-events: auto;
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.overlay__button:hover {
+  transform: translateY(-2px);
+}
+
+.overlay__button[data-dragging] {
+  cursor: grabbing;
+  transform: scale(1.04);
+}
+
+/* What the ghost is doing, in words. Always on a solid chip so it reads on any desktop. */
+.overlay__caption {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 50%;
+  translate: -50% 0;
+  max-width: 240px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-1);
+  color: var(--text-1);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.overlay__caption::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-2);
+  border-radius: var(--radius-full);
+  vertical-align: 1px;
+  background: var(--hue-observe);
+}
+
+.overlay__caption[data-status='moving']::before,
+.overlay__caption[data-status='acting']::before {
+  background: var(--hue-possess);
+}
+
+.overlay__caption[data-status='done']::before {
+  background: var(--hue-done);
+}
+
+.overlay__caption[data-status='aborted']::before,
+.overlay__caption[data-status='error']::before {
+  background: var(--text-3);
+}
+
+/* Approval bubble: the purple ghost's speech bubble from the sticker sheet. */
+.bubble {
+  position: absolute;
+  top: 50%;
+  width: 280px;
+  margin-top: -64px;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+  user-select: text;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.bubble[data-side='right'] {
+  left: calc(100% + var(--space-3));
+}
+
+.bubble[data-side='left'] {
+  right: calc(100% + var(--space-3));
+}
+
+.bubble__title {
+  font-family: var(--font-heading);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+.bubble__reason {
+  color: var(--text-2);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.bubble__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.bubble__timer {
+  margin-right: auto;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay__ghost {
+    transition-duration: 0ms !important;
+  }
+  .overlay__caption,
+  .bubble {
+    animation: none;
+  }
+}

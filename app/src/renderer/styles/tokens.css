@@ -1,0 +1,116 @@
+/*
+ * KiroGo design tokens. Every color, space, radius, type size and motion value in the UI
+ * comes from here. Palette sampled from docs/assets/ghost-sticker-sheet.png.
+ *
+ * Radii: exactly three (--radius-s, --radius-m, --radius-full).
+ * Spacing: 4px grid.
+ * Contrast (checked, WCAG AA 4.5:1): every text token passes on surface-0, -1 and -2 in
+ * both themes. surface-3 is for selected states and only carries --text-1 or --text-2.
+ */
+
+:root {
+  color-scheme: dark light;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* Radii */
+  --radius-s: 8px;
+  --radius-m: 14px;
+  --radius-full: 999px;
+
+  /* Type: SF Pro Rounded for headings (matches the soft ghosts), SF Pro for everything else. */
+  --font-heading: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --text-caption: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-title: 17px;
+  --text-display: 22px;
+  --leading-tight: 1.25;
+  --leading-body: 1.45;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Matches ghost-hands' ease-out cubic glide, so the ghost arrives with the cursor. */
+  --ease-glide: cubic-bezier(0.33, 1, 0.68, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 280ms;
+
+  /* Ghost state hues (from the sticker sheet) */
+  --hue-observe: #66d5fc;
+  --hue-possess: #fd925f;
+  --hue-done: #53c17b;
+  --hue-ask: #a670fa;
+
+  /* Dark theme (default) */
+  --surface-0: #15131d;
+  --surface-1: #1d1a28;
+  --surface-2: #272336;
+  --surface-3: #332e46;
+  --line: #2e2a3e;
+  --line-strong: #433d5a;
+  --text-1: #f3f0fb;
+  --text-2: #b7b0cc;
+  --text-3: #9891b0;
+  --accent: #6c55e0;
+  --accent-hover: #7a64ea;
+  --accent-pressed: #5f49d1;
+  --on-accent: #ffffff;
+  --accent-text: #b8a9ff;
+  --accent-soft: rgb(122 99 240 / 0.18);
+  --observe-text: #7fdcfc;
+  --possess-text: #fda57d;
+  --done-text: #6fd193;
+  --ask-text: #c2a2fc;
+  --danger-text: #ff8f86;
+  --danger-soft: rgb(242 109 109 / 0.14);
+  --focus-ring: #b8a9ff;
+  --shadow-1: 0 1px 2px rgb(6 4 14 / 0.3), 0 4px 12px rgb(6 4 14 / 0.22);
+  --shadow-2: 0 2px 6px rgb(6 4 14 / 0.3), 0 12px 32px rgb(6 4 14 / 0.36);
+  --skeleton: #262235;
+  --skeleton-shine: #2f2a41;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-0: #f5f3fa;
+    --surface-1: #ffffff;
+    --surface-2: #eeebf6;
+    --surface-3: #e2ddf0;
+    --line: #e4e0ee;
+    --line-strong: #cfc8e2;
+    --text-1: #1c1928;
+    --text-2: #534c6a;
+    --text-3: #6a6383;
+    --accent: #6248d8;
+    --accent-hover: #6e55e2;
+    --accent-pressed: #553cc8;
+    --on-accent: #ffffff;
+    --accent-text: #5236c9;
+    --accent-soft: rgb(98 72 216 / 0.1);
+    --observe-text: #08698f;
+    --possess-text: #b54a14;
+    --done-text: #1f7a44;
+    --ask-text: #6a3cd2;
+    --danger-text: #c0342f;
+    --danger-soft: rgb(192 52 47 / 0.08);
+    --focus-ring: #6248d8;
+    --shadow-1: 0 1px 2px rgb(40 30 80 / 0.08), 0 4px 12px rgb(40 30 80 / 0.08);
+    --shadow-2: 0 2px 6px rgb(40 30 80 / 0.1), 0 12px 32px rgb(40 30 80 / 0.16);
+    --skeleton: #ebe8f3;
+    --skeleton-shine: #f4f2f9;
+  }
+}

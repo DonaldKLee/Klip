@@ -1,0 +1,31 @@
+[project]
+name = "ghost-hands"
+version = "0.1.0"
+description = "KiroGo's MCP server: observes the macOS screen and performs policy-approved mouse and keyboard actions."
+license = "MIT"
+authors = [{ name = "Donald Lee" }]
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.20",
+    "mss>=10.0",
+    "pillow>=11.0",
+    "pyobjc-framework-Quartz>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-ApplicationServices>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=11.0; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+ghost-hands = "ghost_hands.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "hypothesis>=6.120"]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Some macOS setups mark the venv's editable-install .pth file as hidden, and Python
+# 3.12+ skips hidden .pth files. Putting src on the path directly avoids depending on it.
+pythonpath = ["src"]

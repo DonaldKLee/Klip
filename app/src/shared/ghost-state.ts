@@ -1,0 +1,142 @@
+/**
+ * The ghost's visual state, derived only from real runtime events.
+ * Tenet 1: the ghost never looks busy unless the agent is actually doing something.
+ */
+
+import type { Point } from './protocol'
+
+export type GhostStatus =
+  | 'offline' // no agent CLI available
+  | 'idle'
+  | 'thinking' // a task is running, the model is working, no action in flight
+  | 'observing' // looking at the screen
+  | 'moving' // gliding to a target
+  | 'acting' // possessing the cursor or keyboard
+  | 'asking' // waiting for the user's approval
+  | 'done'
+  | 'error'
+  | 'aborted'
+
+export const WORKING: ReadonlySet<GhostStatus> = new Set(['thinking', 'observing', 'moving', 'acting', 'asking'])
+
+export interface GhostState {
+  status: GhostStatus
+  taskActive: boolean
+  /** Request id of the action in flight, if any. */
+  actionId: string | null
+  /** Where the ghost should fly to (screen points), while moving or acting. */
+  target: Point | null
+  /** How long the glide takes, so the ghost arrives with the cursor. */
+  glideMs: number | null
+  /** One line for the panel and for screen readers. */
+  message: string
+}
+
+export type GhostEvent =
+  | { type: 'backend.ready' }
+  | { type: 'backend.offline'; message: string }
+  | { type: 'task.started' }
+  | { type: 'task.ended'; outcome: 'ok' | 'error' | 'cancelled'; message?: string }
+  | { type: 'action.requested'; id: string; kind: string }
+  | { type: 'action.decided'; id: string; decision: 'allow' | 'ask' | 'deny' }
+  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null }
+  | { type: 'action.finished'; id: string; ok: boolean }
+  | { type: 'approval.resolved'; id: string; approved: boolean }
+  | { type: 'aborted'; reason: string }
+  | { type: 'settle' }
+
+export const INITIAL_GHOST: GhostState = {
+  status: 'offline',
+  taskActive: false,
+  actionId: null,
+  target: null,
+  glideMs: null,
+  message: 'Looking for an agent CLI…',
+}
+
+const KIND_MESSAGES: Record<string, string> = {
+  observe: 'Looking at your screen',
+  click: 'Getting ready to click',
+  type: 'Getting ready to type',
+  keys: 'Getting ready to press keys',
+  scroll: 'Scrolling',
+  open_app: 'Opening an app',
+  wait: 'Waiting for the screen to settle',
+}
+
+const ABORT_MESSAGES: Record<string, string> = {
+  user_key: 'You pressed Esc, so the ghost let go.',
+  user_mouse: 'You moved the mouse, so the ghost let go.',
+  stop_button: 'Stopped.',
+  quit: 'Stopped.',
+}
+
+function idleState(message = 'Ready. Click the ghost to give it a task.'): GhostState {
+  return { status: 'idle', taskActive: false, actionId: null, target: null, glideMs: null, message }
+}
+
+function working(state: GhostState, patch: Partial<GhostState>): GhostState {
+  return { ...state, glideMs: null, ...patch, taskActive: true }
+}
+
+export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
+  switch (event.type) {
+    case 'backend.ready':
+      return state.status === 'offline' ? idleState() : state
+    case 'backend.offline':
+      return { ...INITIAL_GHOST, message: event.message }
+    case 'task.started':
+      if (state.status === 'offline') return state
+      return { status: 'thinking', taskActive: true, actionId: null, target: null, glideMs: null, message: 'Thinking' }
+    case 'task.ended':
+      if (!state.taskActive) return state
+      if (event.outcome === 'ok') return { ...idleState(event.message ?? 'Done.'), status: 'done' }
+      if (event.outcome === 'cancelled') return { ...idleState(event.message ?? 'Stopped.'), status: 'aborted' }
+      return { ...idleState(event.message ?? 'Something went wrong.'), status: 'error' }
+    case 'aborted':
+      return { ...idleState(ABORT_MESSAGES[event.reason] ?? 'Stopped.'), status: 'aborted' }
+    case 'settle':
+      return state.status === 'done' || state.status === 'error' || state.status === 'aborted' ? idleState() : state
+    default:
+      break
+  }
+
+  // Everything below describes work. Without an active task it is ignored, which is
+  // what keeps a stray or replayed event from making an idle ghost look busy.
+  if (!state.taskActive) return state
+
+  switch (event.type) {
+    case 'action.requested':
+      return working(state, {
+        status: event.kind === 'observe' ? 'observing' : 'thinking',
+        actionId: event.id,
+        target: null,
+        message: KIND_MESSAGES[event.kind] ?? 'Working',
+      })
+    case 'action.decided':
+      if (event.id !== state.actionId) return state
+      if (event.decision === 'ask') return working(state, { status: 'asking', message: 'Waiting for your approval' })
+      if (event.decision === 'deny') return working(state, { status: 'thinking', actionId: null, target: null, message: 'That action isn’t allowed. Rethinking.' })
+      return state
+    case 'approval.resolved':
+      if (event.id !== state.actionId) return state
+      return event.approved
+        ? working(state, { status: 'thinking', message: 'Approved' })
+        : working(state, { status: 'thinking', actionId: null, target: null, message: 'You declined. Rethinking.' })
+    case 'action.progress':
+      if (event.id !== state.actionId) return state
+      return event.phase === 'moving'
+        ? working(state, { status: 'moving', target: event.to, glideMs: event.durationMs, message: 'Moving to the target' })
+        : working(state, { status: 'acting', target: event.to ?? state.target, message: 'Using your mouse and keyboard' })
+    case 'action.finished':
+      if (event.id !== state.actionId) return state
+      return working(state, { status: 'thinking', actionId: null, target: null, message: event.ok ? 'Thinking' : 'That didn’t work. Rethinking.' })
+    default:
+      return state
+  }
+}
+
+/** True while the ghost holds the real cursor or keyboard. */
+export function isPossessing(state: GhostState): boolean {
+  return state.status === 'moving' || state.status === 'acting'
+}

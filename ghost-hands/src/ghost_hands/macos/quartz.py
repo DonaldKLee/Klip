@@ -1,0 +1,311 @@
+"""Real macOS implementation of `Desktop`, using Quartz events, the AX API and mss.
+
+Coordinates are global display points with the origin at the top-left of the primary
+display, which is what both Quartz events and the AX API use.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import tempfile
+import time
+from collections import deque
+from pathlib import Path
+
+import ApplicationServices as AX
+import Quartz
+from AppKit import NSRunningApplication, NSWorkspace
+from Foundation import NSBundle
+from PIL import Image
+
+from ..core.coords import DisplayGeometry, ImageGeometry, Rect
+from ..core.keys import KeyCombo
+from ..core.snapshot import ACTIONABLE_ROLES, AppInfo, RawElement
+
+AX_TIMEOUT_S = 1.0
+MAX_AX_NODES = 4000
+MAX_AX_DEPTH = 40
+ELEMENT_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXPosition", "AXSize", "AXEnabled", "AXChildren"]
+# Chromium and Electron apps only build their AX tree when asked to.
+CHROMIUM_FLAGS = ("AXManualAccessibility", "AXEnhancedUserInterface")
+APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", str(Path.home() / "Applications"))
+FLAG_MASKS = {
+    "cmd": Quartz.kCGEventFlagMaskCommand,
+    "ctrl": Quartz.kCGEventFlagMaskControl,
+    "alt": Quartz.kCGEventFlagMaskAlternate,
+    "shift": Quartz.kCGEventFlagMaskShift,
+}
+RETURN_KEY, TAB_KEY = 36, 48
+
+
+def _ax_value(element, attribute):
+    err, value = AX.AXUIElementCopyAttributeValue(element, attribute, None)
+    return value if err == AX.kAXErrorSuccess else None
+
+
+def _is_ax_error(value) -> bool:
+    try:
+        return AX.AXValueGetType(value) == AX.kAXValueAXErrorType
+    except Exception:
+        return False
+
+
+def _text(value) -> str:
+    if value is None or _is_ax_error(value):
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return ""
+
+
+def _point(value):
+    if value is None or _is_ax_error(value):
+        return None
+    ok, p = AX.AXValueGetValue(value, AX.kAXValueCGPointType, None)
+    return (p.x, p.y) if ok else None
+
+
+def _size(value):
+    if value is None or _is_ax_error(value):
+        return None
+    ok, s = AX.AXValueGetValue(value, AX.kAXValueCGSizeType, None)
+    return (s.width, s.height) if ok else None
+
+
+def _app_info(pid: int) -> AppInfo | None:
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    if app is None:
+        return None
+    return AppInfo(name=str(app.localizedName() or ""), bundle_id=str(app.bundleIdentifier() or ""), pid=pid)
+
+
+def _raw_from_values(values) -> tuple[RawElement | None, list]:
+    role, subrole, title, desc, value, placeholder, pos, size, enabled, children = values
+    role_s, subrole_s = _text(role), _text(subrole)
+    children_list = list(children) if children is not None and not _is_ax_error(children) else []
+    p, s = _point(pos), _size(size)
+    if not role_s or p is None or s is None:
+        return None, children_list
+    secure = subrole_s == "AXSecureTextField"
+    label = _text(title) or _text(desc) or _text(placeholder)
+    return (
+        RawElement(
+            role=role_s,
+            subrole=subrole_s,
+            label=label,
+            value="" if secure else _text(value),
+            frame=Rect(p[0], p[1], s[0], s[1]),
+            enabled=enabled is not False,
+        ),
+        children_list,
+    )
+
+
+def _raw_element(element) -> RawElement | None:
+    err, values = AX.AXUIElementCopyMultipleAttributeValues(element, ELEMENT_ATTRS[:-1] + ["AXChildren"], 0, None)
+    if err != AX.kAXErrorSuccess or values is None:
+        return None
+    raw, _ = _raw_from_values(list(values))
+    return raw
+
+
+class QuartzDesktop:
+    def permissions(self) -> dict[str, bool]:
+        return {
+            "accessibility": bool(AX.AXIsProcessTrusted()),
+            "screenRecording": bool(Quartz.CGPreflightScreenCaptureAccess()),
+        }
+
+    def display(self) -> DisplayGeometry:
+        did = Quartz.CGMainDisplayID()
+        bounds = Quartz.CGDisplayBounds(did)
+        mode = Quartz.CGDisplayCopyDisplayMode(did)
+        scale = 1.0
+        if mode is not None and Quartz.CGDisplayModeGetWidth(mode):
+            scale = Quartz.CGDisplayModeGetPixelWidth(mode) / Quartz.CGDisplayModeGetWidth(mode)
+        return DisplayGeometry(
+            width_pt=float(bounds.size.width),
+            height_pt=float(bounds.size.height),
+            origin_x=float(bounds.origin.x),
+            origin_y=float(bounds.origin.y),
+            backing_scale=float(scale),
+        )
+
+    def capture_jpeg(self, image: ImageGeometry, quality: int = 70) -> bytes:
+        try:
+            import mss
+
+            with mss.mss() as sct:
+                shot = sct.grab(sct.monitors[1])
+                frame = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        except Exception:
+            frame = self._capture_with_screencapture()
+        frame = frame.resize((image.width_px, image.height_px), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        frame.save(out, format="JPEG", quality=quality, optimize=True)
+        return out.getvalue()
+
+    @staticmethod
+    def _capture_with_screencapture() -> Image.Image:
+        # Fallback when CoreGraphics capture is unavailable. The file is private to this
+        # user and deleted immediately after it is read.
+        fd, path = tempfile.mkstemp(prefix="kirogo-", suffix=".png")
+        os.close(fd)
+        try:
+            os.chmod(path, 0o600)
+            subprocess.run(["screencapture", "-x", "-m", "-t", "png", path], check=True, timeout=10)
+            with Image.open(path) as img:
+                return img.convert("RGB")
+        finally:
+            os.unlink(path)
+
+    def target_app(self, exclude_pids: set[int]) -> AppInfo | None:
+        options = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+        windows = Quartz.CGWindowListCopyWindowInfo(options, Quartz.kCGNullWindowID) or []
+        own = {os.getpid(), *exclude_pids}
+        for w in windows:  # front to back
+            pid = int(w.get(Quartz.kCGWindowOwnerPID, 0))
+            if pid in own or w.get(Quartz.kCGWindowLayer, 1) != 0 or w.get(Quartz.kCGWindowAlpha, 1) == 0:
+                continue
+            bounds = w.get(Quartz.kCGWindowBounds) or {}
+            if bounds.get("Width", 0) < 80 or bounds.get("Height", 0) < 60:
+                continue
+            info = _app_info(pid)
+            if info is not None:
+                return info
+        return None
+
+    def elements(self, app: AppInfo, limit: int) -> list[RawElement]:
+        root = AX.AXUIElementCreateApplication(app.pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        for flag in CHROMIUM_FLAGS:
+            AX.AXUIElementSetAttributeValue(root, flag, True)
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        starts = [w for w in (window, _ax_value(root, "AXMenuBar")) if w is not None]
+        found: list[RawElement] = []
+        queue = deque((s, 0) for s in starts)
+        visited = 0
+        while queue and visited < MAX_AX_NODES and len(found) < limit:
+            node, depth = queue.popleft()
+            visited += 1
+            err, values = AX.AXUIElementCopyMultipleAttributeValues(node, ELEMENT_ATTRS, 0, None)
+            if err != AX.kAXErrorSuccess or values is None:
+                continue
+            raw, children = _raw_from_values(list(values))
+            if raw is not None and raw.role in ACTIONABLE_ROLES:
+                found.append(raw)
+            # Do not descend into closed menus: their items are not on screen.
+            if depth < MAX_AX_DEPTH and not (raw is not None and raw.role == "AXMenuBarItem"):
+                queue.extend((c, depth + 1) for c in children)
+        return found
+
+    def element_at(self, x: float, y: float):
+        system = AX.AXUIElementCreateSystemWide()
+        AX.AXUIElementSetMessagingTimeout(system, AX_TIMEOUT_S)
+        err, element = AX.AXUIElementCopyElementAtPosition(system, x, y, None)
+        if err != AX.kAXErrorSuccess or element is None:
+            return None, None
+        return _raw_element(element), self._pid_app(element)
+
+    def focused_element(self):
+        system = AX.AXUIElementCreateSystemWide()
+        AX.AXUIElementSetMessagingTimeout(system, AX_TIMEOUT_S)
+        element = _ax_value(system, "AXFocusedUIElement")
+        if element is None:
+            return None, None
+        return _raw_element(element), self._pid_app(element)
+
+    @staticmethod
+    def _pid_app(element) -> AppInfo | None:
+        err, pid = AX.AXUIElementGetPid(element, None)
+        return _app_info(pid) if err == AX.kAXErrorSuccess else None
+
+    def cursor(self) -> tuple[float, float]:
+        loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        return float(loc.x), float(loc.y)
+
+    @staticmethod
+    def _post(event) -> None:
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    def move_to(self, x: float, y: float) -> None:
+        self._post(Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (x, y), Quartz.kCGMouseButtonLeft))
+
+    def click(self, x: float, y: float, button: str = "left", count: int = 1) -> None:
+        if button == "right":
+            down, up, btn = Quartz.kCGEventRightMouseDown, Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight
+        else:
+            down, up, btn = Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp, Quartz.kCGMouseButtonLeft
+        for n in range(1, count + 1):
+            for kind in (down, up):
+                ev = Quartz.CGEventCreateMouseEvent(None, kind, (x, y), btn)
+                Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, n)
+                self._post(ev)
+            time.sleep(0.03)
+
+    def _key(self, code: int, flags: int = 0) -> None:
+        for down in (True, False):
+            ev = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+            Quartz.CGEventSetFlags(ev, flags)
+            self._post(ev)
+
+    def type_char(self, ch: str) -> None:
+        if ch == "\n":
+            self._key(RETURN_KEY)
+            return
+        if ch == "\t":
+            self._key(TAB_KEY)
+            return
+        units = len(ch.encode("utf-16-le")) // 2
+        for down in (True, False):
+            ev = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+            Quartz.CGEventSetFlags(ev, 0)
+            Quartz.CGEventKeyboardSetUnicodeString(ev, units, ch)
+            self._post(ev)
+
+    def press(self, combo: KeyCombo) -> None:
+        flags = 0
+        for m in combo.modifiers:
+            flags |= FLAG_MASKS[m]
+        self._key(combo.key_code, flags)
+
+    def scroll(self, dx: int, dy: int) -> None:
+        self._post(Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitLine, 2, dy, dx))
+
+    def resolve_app(self, name: str) -> AppInfo | None:
+        lowered = name.lower().removesuffix(".app")
+        for running in NSWorkspace.sharedWorkspace().runningApplications():
+            if str(running.localizedName() or "").lower() == lowered and running.bundleIdentifier():
+                return AppInfo(str(running.localizedName()), str(running.bundleIdentifier()), int(running.processIdentifier()))
+        for directory in APP_DIRS:
+            try:
+                entries = os.listdir(directory)
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.lower() == f"{lowered}.app":
+                    bundle = NSBundle.bundleWithPath_(os.path.join(directory, entry))
+                    if bundle is not None and bundle.bundleIdentifier():
+                        return AppInfo(entry.removesuffix(".app"), str(bundle.bundleIdentifier()), 0)
+        return None
+
+    def open_app(self, app: AppInfo) -> AppInfo:
+        subprocess.run(["open", "-b", app.bundle_id], check=True, timeout=10)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            running = NSRunningApplication.runningApplicationsWithBundleIdentifier_(app.bundle_id)
+            if running and len(running) > 0:
+                pid = int(running[0].processIdentifier())
+                self.activate(pid)
+                return AppInfo(app.name, app.bundle_id, pid)
+            time.sleep(0.1)
+        return app
+
+    def activate(self, pid: int) -> None:
+        running = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if running is not None:
+            running.activateWithOptions_(0)

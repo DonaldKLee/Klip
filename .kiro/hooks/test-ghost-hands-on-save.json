@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Test ghost-hands on save",
+      "trigger": "PostFileSave",
+      "description": "Runs the ghost-hands pytest suite (including Hypothesis properties) when a Python file in ghost-hands is saved.",
+      "matcher": "ghost-hands/.*\\.py$",
+      "action": {
+        "type": "command",
+        "command": "cd ghost-hands && uv run python -m pytest -q -x 2>&1 | tail -15",
+        "timeout": 120
+      }
+    }
+  ]
+}

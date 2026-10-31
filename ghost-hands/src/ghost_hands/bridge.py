@@ -1,0 +1,229 @@
+"""Client side of the bridge: an authenticated NDJSON channel to the KiroGo main process.
+
+ghost-hands asks the main process for a policy decision before every action, reports
+progress so the ghost can animate, and receives abort signals. The agent CLI owns our
+stdio, so this second channel is the only way the app can see and gate our actions.
+
+Fail closed: if the bridge is not connected, `request()` raises BRIDGE_UNAVAILABLE.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import threading
+import uuid
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from . import PROTOCOL_VERSION
+from .core.errors import ErrorCode, ToolError
+
+ENV_SOCKET = "KIROGO_BRIDGE_SOCKET"
+ENV_TOKEN = "KIROGO_BRIDGE_TOKEN"
+
+# The app's approval card expires at 60 s. Waiting a little longer means the app's
+# timeout always decides first, and we only time out if the app is gone.
+DECISION_TIMEOUT_S = 75.0
+CONNECT_TIMEOUT_S = 3.0
+MAX_LINE_BYTES = 64 * 1024
+
+
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    reason: str
+
+
+class Bridge(Protocol):
+    def ensure_connected(self) -> None: ...
+    def request(self, action: dict[str, Any]) -> tuple[str, Decision]: ...
+    def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None: ...
+    def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None: ...
+    def report_abort(self, reason: str) -> None: ...
+    def check_abort(self) -> None: ...
+    @property
+    def abort_event(self) -> threading.Event: ...
+
+
+class _Pending:
+    __slots__ = ("event", "decision")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.decision: Decision | None = None
+
+
+class BridgeClient:
+    def __init__(self, socket_path: str | None, token: str | None) -> None:
+        self._socket_path = socket_path
+        self._token = token
+        self._sock: socket.socket | None = None
+        self._write_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._pending: dict[str, _Pending] = {}
+        self._abort = threading.Event()
+        self._abort_reason = ""
+
+    @classmethod
+    def from_env(cls) -> "BridgeClient":
+        return cls(os.environ.get(ENV_SOCKET), os.environ.get(ENV_TOKEN))
+
+    # ---- connection -------------------------------------------------------------
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None
+
+    def ensure_connected(self) -> None:
+        self._ensure_connected()
+
+    def _ensure_connected(self) -> None:
+        if self._sock is not None:
+            return
+        if not self._socket_path or not self._token:
+            raise ToolError(
+                ErrorCode.BRIDGE_UNAVAILABLE,
+                "ghost-hands is not running inside KiroGo, so actions are disabled",
+            )
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(CONNECT_TIMEOUT_S)
+        try:
+            sock.connect(self._socket_path)
+            sock.sendall(self._encode({"type": "hello", "token": self._token, "version": PROTOCOL_VERSION, "pid": os.getpid()}))
+            reader = sock.makefile("rb")
+            line = reader.readline(MAX_LINE_BYTES)
+            ack = json.loads(line) if line else None
+        except (OSError, ValueError) as exc:
+            sock.close()
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, f"cannot reach KiroGo: {exc}") from exc
+        if not isinstance(ack, dict) or ack.get("type") != "hello.ack":
+            sock.close()
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, "KiroGo rejected the bridge handshake")
+        sock.settimeout(None)
+        self._sock = sock
+        threading.Thread(target=self._read_loop, args=(sock, reader), name="bridge-reader", daemon=True).start()
+
+    def _disconnect(self, sock: socket.socket) -> None:
+        with self._state_lock:
+            if self._sock is sock:
+                self._sock = None
+            pending = list(self._pending.values())
+            self._pending.clear()
+        try:
+            sock.close()
+        except OSError:
+            pass
+        # Anyone still waiting for a decision gets a denial: fail closed.
+        for p in pending:
+            p.decision = Decision(False, "bridge disconnected")
+            p.event.set()
+
+    def _read_loop(self, sock: socket.socket, reader) -> None:
+        try:
+            while True:
+                line = reader.readline(MAX_LINE_BYTES)
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    self._handle(msg)
+        except OSError:
+            pass
+        finally:
+            self._disconnect(sock)
+
+    def _handle(self, msg: dict[str, Any]) -> None:
+        kind = msg.get("type")
+        if kind == "action.decision":
+            rid, decision = msg.get("id"), msg.get("decision")
+            if not isinstance(rid, str) or decision not in ("allow", "deny"):
+                return
+            with self._state_lock:
+                pending = self._pending.get(rid)
+            if pending is not None:
+                reason = msg.get("reason")
+                pending.decision = Decision(decision == "allow", reason if isinstance(reason, str) else "")
+                pending.event.set()
+        elif kind == "abort":
+            reason = msg.get("reason")
+            self._abort_reason = reason if isinstance(reason, str) else "aborted"
+            self._abort.set()
+            with self._state_lock:
+                pending = list(self._pending.values())
+            for p in pending:
+                p.decision = Decision(False, "aborted")
+                p.event.set()
+        elif kind == "abort.clear":
+            self._abort.clear()
+            self._abort_reason = ""
+
+    # ---- messaging ----------------------------------------------------------------
+
+    @staticmethod
+    def _encode(msg: dict[str, Any]) -> bytes:
+        return (json.dumps(msg, separators=(",", ":")) + "\n").encode()
+
+    def _send(self, msg: dict[str, Any]) -> None:
+        sock = self._sock
+        if sock is None:
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, "bridge is not connected")
+        try:
+            with self._write_lock:
+                sock.sendall(self._encode(msg))
+        except OSError as exc:
+            self._disconnect(sock)
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, f"bridge write failed: {exc}") from exc
+
+    @property
+    def abort_event(self) -> threading.Event:
+        return self._abort
+
+    def check_abort(self) -> None:
+        if self._abort.is_set():
+            raise ToolError(ErrorCode.ABORTED, f"the user stopped the ghost ({self._abort_reason or 'aborted'})")
+
+    def request(self, action: dict[str, Any]) -> tuple[str, Decision]:
+        """Ask the app whether `action` may run. Blocks until a decision arrives."""
+        self._ensure_connected()
+        self.check_abort()
+        rid = uuid.uuid4().hex
+        pending = _Pending()
+        with self._state_lock:
+            self._pending[rid] = pending
+        try:
+            self._send({"type": "action.request", "id": rid, "action": action})
+            if not pending.event.wait(DECISION_TIMEOUT_S):
+                return rid, Decision(False, "no decision from KiroGo in time")
+            assert pending.decision is not None
+            return rid, pending.decision
+        finally:
+            with self._state_lock:
+                self._pending.pop(rid, None)
+
+    def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None:
+        try:
+            self._send({"type": "action.progress", "id": request_id, "phase": phase, **({"data": data} if data else {})})
+        except ToolError:
+            pass  # Progress is cosmetic; the next request() will fail closed if the bridge is gone.
+
+    def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None:
+        msg: dict[str, Any] = {"type": "action.result", "id": request_id, "ok": ok, "summary": summary}
+        if error:
+            msg["error"] = error
+        try:
+            self._send(msg)
+        except ToolError:
+            pass
+
+    def report_abort(self, reason: str) -> None:
+        self._abort_reason = reason
+        self._abort.set()
+        try:
+            self._send({"type": "abort", "reason": reason})
+        except ToolError:
+            pass

@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Test shared app logic on save",
+      "trigger": "PostFileSave",
+      "description": "Runs Vitest (fast-check properties for policy, protocol, ghost state, achievements) and the TypeScript typecheck when app source is saved.",
+      "matcher": "app/src/.*\\.(ts|tsx)$",
+      "action": {
+        "type": "command",
+        "command": "cd app && npx vitest --run 2>&1 | tail -15 && npm run -s typecheck 2>&1 | tail -15",
+        "timeout": 180
+      }
+    }
+  ]
+}
