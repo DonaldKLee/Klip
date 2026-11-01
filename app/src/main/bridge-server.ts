@@ -20,6 +20,7 @@ export interface BridgeHandlers {
   onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void
   onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void
   onAbort(sessionId: string, reason: string): void
+  onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }>
   onInvalid(error: string): void
 }
 
@@ -167,6 +168,12 @@ export class BridgeServer {
         return
       case 'abort':
         this.handlers.onAbort(sessionId, msg.reason)
+        return
+      case 'crew.request':
+        this.handlers
+          .onCrew(sessionId, msg)
+          .then((r) => this.write(peer, { type: 'crew.response', id: msg.id, ...r }))
+          .catch(() => this.write(peer, { type: 'crew.response', id: msg.id, ok: false, data: null, error: 'KiroGo could not handle this crew request.' }))
         return
     }
   }

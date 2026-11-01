@@ -1,0 +1,358 @@
+/**
+ * The quick bar: ⌥Space from anywhere, type or say what you want, Return. The ghost's
+ * answer streams in right here, approvals included, so short tasks never need the panel.
+ *
+ * Modes, picked by the user here and enforced in main and the policy engine:
+ * - Glance: the ghost looks at the screen once and answers. It can't act.
+ * - Crew: the ghost leads, and may hand parts of the task to other ghosts.
+ */
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
+import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
+import { Markdown } from '../panel/Markdown'
+import { describeAction, formatAccelerator } from '../shared/describe'
+import { CrewIcon, ExpandIcon, EyeIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
+import { isReady } from '../shared/setup'
+import { useAutoGrow } from '../shared/useAutoGrow'
+import { useDictation, withTranscript } from '../shared/useDictation'
+import { useTint } from '../shared/useTint'
+import { useCountdown, useSnapshot } from '../shared/useSnapshot'
+
+type Mode = 'task' | 'glance' | 'crew'
+
+/** The ghost a new prompt goes to: the selected one if it is free, else any free one. */
+function defaultTarget(snap: AppSnapshot): SessionView | null {
+  const selected = snap.sessions.find((s) => s.id === snap.selectedId) ?? snap.sessions[0] ?? null
+  if (selected && !selected.taskRunning) return selected
+  return snap.sessions.find((s) => !s.taskRunning) ?? selected
+}
+
+export function QuickBar() {
+  const snap = useSnapshot()
+  const [draft, setDraft] = useState('')
+  const [targetId, setTargetId] = useState<string | null>(null)
+  const [mode, setMode] = useState<Mode>('task')
+  const [sent, setSent] = useState<{ id: string; at: number } | null>(null)
+  const [sending, setSending] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  // Dictation appends to whatever was typed before the mic went on.
+  const baseRef = useRef('')
+  // Opened with the dictation shortcut: send as soon as the transcript is final.
+  const autoSend = useRef(false)
+
+  const sessions = snap?.sessions ?? []
+  const target = (targetId ? sessions.find((s) => s.id === targetId) : null) ?? (snap ? defaultTarget(snap) : null)
+  const watched = sent ? sessions.find((s) => s.id === sent.id) ?? null : target && (target.taskRunning || target.approval) ? target : null
+  const ready = snap ? isReady(snap) : false
+
+  const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
+  sendRef.current = async (text: string) => {
+    const t = text.trim()
+    if (!t || !target || target.taskRunning || sending || !ready) return
+    setSending(true)
+    try {
+      const at = Date.now() - 50
+      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew' })
+      setSent({ id: target.id, at })
+      setDraft('')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const dictation = useDictation((text) => {
+    const full = withTranscript(baseRef.current, text)
+    setDraft(full)
+    if (autoSend.current) {
+      autoSend.current = false
+      void sendRef.current(full)
+    }
+  })
+
+  const dictationRef = useRef(dictation)
+  dictationRef.current = dictation
+  const snapRef = useRef(snap)
+  snapRef.current = snap
+
+  const startListening = useCallback((send: boolean) => {
+    autoSend.current = send
+    baseRef.current = inputRef.current?.value ?? ''
+    dictationRef.current.start()
+  }, [])
+
+  // Each time the bar opens: fresh input, unless the last exchange is still going.
+  useEffect(
+    () =>
+      window.kirogo.onQuickBarShown(({ listen }) => {
+        setSent((prev) => {
+          const s = prev ? snapRef.current?.sessions.find((x) => x.id === prev.id) : null
+          return s && (s.taskRunning || s.approval) ? prev : null
+        })
+        setTargetId(null)
+        setMode('task')
+        dictationRef.current.clearError()
+        requestAnimationFrame(() => inputRef.current?.focus())
+        if (listen) startListening(true)
+      }),
+    [startListening],
+  )
+
+  // The window is exactly as tall as its content. The root element is replaced once the
+  // first snapshot arrives, so observe again then.
+  const loaded = snap !== null
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => window.kirogo.resizeQuickBar(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [loaded])
+
+
+  const shown = dictation.listening ? withTranscript(baseRef.current, dictation.event.text) : draft
+  // Grow the input line by line, up to six lines, then scroll inside it.
+  useAutoGrow(inputRef, shown, 6)
+  useTint(target?.look, target ? (target.backend ?? snap?.setup.selected) : null)
+  const busy = Boolean(target?.taskRunning)
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const meta = e.metaKey && !e.altKey && !e.ctrlKey
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      if (dictation.listening) dictation.cancel()
+      else window.kirogo.hideQuickBar()
+    } else if (meta && /^[1-5]$/.test(e.key)) {
+      e.preventDefault()
+      const s = sessions[Number(e.key) - 1]
+      if (s) setTargetId(s.id)
+    } else if (meta && e.key.toLowerCase() === 'g') {
+      e.preventDefault()
+      setMode((m) => (m === 'glance' ? 'task' : 'glance'))
+    } else if (meta && e.key.toLowerCase() === 'e') {
+      e.preventDefault()
+      setMode((m) => (m === 'crew' ? 'task' : 'crew'))
+    } else if (meta && e.key.toLowerCase() === 'd') {
+      e.preventDefault()
+      if (dictation.listening) dictation.stop()
+      else startListening(false)
+    } else if (meta && e.key === '.' && watched?.taskRunning) {
+      e.preventDefault()
+      void window.kirogo.stop(watched.id)
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.target === inputRef.current) {
+      e.preventDefault()
+      if (dictation.listening) {
+        autoSend.current = true
+        dictation.stop()
+      } else void sendRef.current(draft)
+    }
+  }
+
+  if (!snap) return <div ref={rootRef} className="qb" aria-busy="true" />
+  const name = target?.name ?? 'your ghost'
+  const placeholder = !ready
+    ? 'Finish setup in the KiroGo panel first'
+    : dictation.listening
+      ? 'Listening…'
+      : busy
+        ? `${name} is busy. Pick another ghost with ⌘1–⌘5`
+        : mode === 'glance'
+          ? `Ask ${name} about your screen`
+          : mode === 'crew'
+            ? `Give ${name}’s crew a task`
+            : `Ask ${name}, or give it a task`
+  const otherAsking = sessions.find((s) => s.approval && s.id !== watched?.id)
+
+  return (
+    <MascotContext.Provider value={snap.setup.selected}>
+      <div ref={rootRef} className="qb" data-mode={mode} data-listening={dictation.listening || undefined} onKeyDown={onKeyDown}>
+        <div className="qb__main">
+          {target && (
+            <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}`}>
+              <Ghost look={target.look} status={target.ghost.status} costume={target.costume} hair={target.hair} agent={target.backend} size={36} />
+            </span>
+          )}
+          <label htmlFor="qb-input" className="sr-only">
+            Message for {name}
+          </label>
+          <textarea
+            id="qb-input"
+            ref={inputRef}
+            className="qb__input"
+            rows={1}
+            maxLength={4000}
+            autoFocus
+            placeholder={placeholder}
+            value={shown}
+            readOnly={dictation.listening}
+            disabled={!ready}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button
+            type="button"
+            className="qb__mic"
+            style={{ '--level': dictation.event.level } as React.CSSProperties}
+            data-state={dictation.listening ? dictation.event.state : undefined}
+            aria-pressed={dictation.listening}
+            aria-label={dictation.listening ? 'Stop listening' : 'Dictate'}
+            title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D)'}
+            disabled={!ready}
+            onClick={() => (dictation.listening ? dictation.stop() : startListening(false))}
+          >
+            <span className="qb__mic-ring" aria-hidden="true" />
+            <MicIcon />
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--icon qb__send"
+            aria-label={`Send to ${name}`}
+            disabled={!ready || busy || sending || (!shown.trim() && !dictation.listening)}
+            onClick={() => {
+              if (dictation.listening) {
+                autoSend.current = true
+                dictation.stop()
+              } else void sendRef.current(draft)
+            }}
+          >
+            {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
+          </button>
+        </div>
+
+        <div className="qb__tools">
+          <div className="qb__ghosts" role="radiogroup" aria-label="Ghost">
+            {sessions.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={s.id === target?.id}
+                className="qb__ghost"
+                title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
+                onClick={() => {
+                  setTargetId(s.id)
+                  inputRef.current?.focus()
+                }}
+              >
+                <Ghost look={s.look} status={s.ghost.status} costume={null} agent={s.backend} size={22} badge={false} />
+                <span className="qb__ghost-name">{s.name}</span>
+                {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+          <div className="qb__modes" role="group" aria-label="Mode">
+            <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} title="Glance: look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
+              <EyeIcon /> Glance
+            </button>
+            <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Crew: this ghost leads and can hand parts to other ghosts (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
+              <CrewIcon /> Crew
+            </button>
+          </div>
+        </div>
+
+        {dictation.event.error && (
+          <p className="qb__error" role="alert">
+            {dictation.event.error}
+          </p>
+        )}
+        {otherAsking && (
+          <button type="button" className="qb__nudge" onClick={() => setTargetId(otherAsking.id)}>
+            <span className="qb__ghost-dot" data-ask aria-hidden="true" />
+            {otherAsking.name} needs your OK
+          </button>
+        )}
+        {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
+
+        <p className="qb__hint">
+          <span>
+            <kbd>Return</kbd> send
+          </span>
+          {snap.shortcuts.dictate && (
+            <span>
+              <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> talk, again to send
+            </span>
+          )}
+          <span>
+            <kbd>esc</kbd> close
+          </span>
+        </p>
+      </div>
+    </MascotContext.Provider>
+  )
+}
+
+/** What the watched ghost is doing and saying, since the prompt sent from here. */
+function Feed({ session: s, since }: { session: SessionView; since: number | null }) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const items = since === null ? s.messages.filter((m) => m.role === 'ghost').slice(-1) : s.messages.filter((m) => m.at >= since && m.role !== 'user')
+  const last = items.at(-1)
+  const working = s.taskRunning && !(last?.role === 'ghost' && last.streaming)
+
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [items.length, last?.text])
+
+  return (
+    <section className="qb__feed" aria-label={`${s.name}’s reply`} aria-live="polite">
+      <div ref={listRef} className="qb__list">
+        {items.map((m) =>
+          m.role === 'system' ? (
+            <p key={m.id} className="qb__note">
+              {m.text}
+            </p>
+          ) : (
+            <div key={m.id} className="qb__reply message__prose" data-streaming={m.streaming || undefined}>
+              <Markdown text={m.text} />
+            </div>
+          ),
+        )}
+      </div>
+      {s.approval && <QuickApproval approval={s.approval} />}
+      <div className="qb__status">
+        {working ? (
+          <>
+            <Ghost look={s.look} status={s.ghost.status} costume={null} agent={s.backend} size={20} badge={false} />
+            <span className="qb__status-text">{s.ghost.message}</span>
+            <button type="button" className="btn btn--danger btn--small" onClick={() => void window.kirogo.stop(s.id)} title="Stop (⌘.)">
+              <StopIcon /> Stop
+            </button>
+          </>
+        ) : (
+          <span className="qb__status-text">{s.taskRunning ? s.ghost.message : `${s.name} · ${STATUS_LABELS[s.ghost.status]}`}</span>
+        )}
+        <button type="button" className="qb__open" onClick={() => void window.kirogo.openPanel(s.id)}>
+          <ExpandIcon /> Open chat
+        </button>
+      </div>
+    </section>
+  )
+}
+
+function QuickApproval({ approval }: { approval: ApprovalRequest }) {
+  const seconds = useCountdown(approval.expiresAt)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setBusy(false), [approval.id])
+  const answer = (approved: boolean) => {
+    setBusy(true)
+    void window.kirogo.resolveApproval(approval.id, approved)
+  }
+  return (
+    <div className="qb__approval" role="alertdialog" aria-labelledby="qb-approval-title" aria-describedby="qb-approval-reason">
+      <div className="qb__approval-text">
+        <p className="qb__approval-title" id="qb-approval-title">
+          {describeAction(approval.action)}?
+        </p>
+        <p className="qb__approval-reason" id="qb-approval-reason">
+          {approval.reason} Declines in {seconds} s.
+        </p>
+      </div>
+      <button type="button" className="btn btn--secondary btn--small" disabled={busy} onClick={() => answer(false)}>
+        Decline
+      </button>
+      <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => answer(true)}>
+        Approve
+      </button>
+    </div>
+  )
+}

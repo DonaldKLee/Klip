@@ -1,0 +1,228 @@
+/* Ghost replies rendered from Markdown (panel/Markdown.tsx). Shared by the panel and the quick bar. */
+
+.md {
+  color: var(--text-1);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.md > * + * {
+  margin-top: var(--space-3);
+}
+
+.md p {
+  margin: 0;
+}
+
+.md strong {
+  font-weight: var(--weight-bold);
+}
+
+.md em {
+  font-style: italic;
+}
+
+.md del {
+  color: var(--text-2);
+  text-decoration-thickness: 1.5px;
+}
+
+.md a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.md a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.md-h {
+  margin: var(--space-4) 0 0;
+  font-family: var(--font-heading);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.md > .md-h:first-child {
+  margin-top: 0;
+}
+
+h3.md-h {
+  font-size: var(--text-title);
+}
+
+h4.md-h {
+  font-size: var(--text-body);
+}
+
+h5.md-h {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.md ul,
+.md ol {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.md li + li {
+  margin-top: var(--space-1);
+}
+
+.md li > * + * {
+  margin-top: var(--space-1);
+}
+
+.md li::marker {
+  color: var(--text-2);
+}
+
+.md li[data-task] {
+  position: relative;
+  list-style: none;
+}
+
+.md-task {
+  position: absolute;
+  left: calc(-1 * var(--space-5));
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+
+.md li[data-task='done'] .md-task {
+  border-color: transparent;
+  background: var(--hue-done);
+  color: #0f2a19;
+}
+
+.md li[data-task='done'] > p {
+  color: var(--text-2);
+}
+
+.md-task svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.5;
+}
+
+.md blockquote {
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 1px solid var(--line-strong);
+  color: var(--text-2);
+}
+
+.md hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+}
+
+.md-code {
+  padding: 1px 6px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.88em;
+}
+
+.md-pre {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+}
+
+.md > .md-pre + *,
+.md > * + .md-pre {
+  margin-top: var(--space-3);
+}
+
+.md-pre__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.md-pre__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.md-pre__copy:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.md-pre__copy svg {
+  width: 13px;
+  height: 13px;
+}
+
+.md-pre pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  tab-size: 2;
+}
+
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+}
+
+.md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.md th,
+.md td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md th {
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-weight: var(--weight-semibold);
+}
+
+.md tr:last-child td {
+  border-bottom: 0;
+}

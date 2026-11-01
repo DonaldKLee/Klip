@@ -19,6 +19,7 @@ export default defineConfig({
         input: {
           overlay: resolve(__dirname, 'src/renderer/overlay.html'),
           panel: resolve(__dirname, 'src/renderer/panel.html'),
+          quickbar: resolve(__dirname, 'src/renderer/quickbar.html'),
         },
       },
     },

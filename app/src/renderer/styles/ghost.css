@@ -22,6 +22,11 @@
   height: 100%;
 }
 
+/* Claude Code's crab is pixel art: keep its edges crisp at every size. */
+.ghost[data-mascot='claude'] .ghost__sprite {
+  image-rendering: pixelated;
+}
+
 .ghost__layer > svg {
   overflow: visible;
 }

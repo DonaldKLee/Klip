@@ -8,6 +8,7 @@
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
+import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
 import { ghostBrief } from './types'
@@ -57,6 +58,7 @@ export class CodexBackend implements Backend {
       `mcp_servers.${m.name}.tool_timeout_sec=150`,
       // KiroGo's own policy engine decides; Codex should not ask a second time.
       `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
+      ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
     ].flatMap((c) => ['-c', c])
     const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...config]
     const args = this.threadId ? ['exec', 'resume', this.threadId, ...common, text] : ['exec', ...common, ghostBrief(ctx.ghostName) + text]
@@ -101,9 +103,14 @@ export class CodexBackend implements Backend {
             }
             break
           }
-          case 'turn.completed':
+          case 'turn.completed': {
+            const u = ev.usage ?? {}
+            const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+            // Codex counts cached input inside input_tokens.
+            handlers.onUsage(Math.max(0, n(u.input_tokens) - n(u.cached_input_tokens)) + n(u.output_tokens))
             end({ outcome: 'ok' })
             break
+          }
           case 'turn.failed':
             end({ outcome: 'error', message: friendlyError(ev.error?.message ?? lastError) })
             break

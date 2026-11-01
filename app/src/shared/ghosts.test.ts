@@ -43,7 +43,7 @@ describe('ghost identity properties', () => {
         const { history } = play(ops as never)
         for (const { ghost, before } of history) {
           const known = before[ghost.look]
-          if (known) expect({ name: ghost.name, costume: ghost.costume }).toEqual(known)
+          if (known) expect({ name: ghost.name, costume: ghost.costume }).toEqual({ name: known.name, costume: known.costume })
         }
       }),
     )

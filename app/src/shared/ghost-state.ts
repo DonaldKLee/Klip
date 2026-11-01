@@ -66,6 +66,7 @@ const KIND_MESSAGES: Record<string, string> = {
   type: 'Getting ready to type',
   keys: 'Getting ready to press keys',
   scroll: 'Scrolling',
+  drag: 'Getting ready to drag',
   open_app: 'Opening an app',
   wait: 'Waiting for the screen to settle',
 }
@@ -75,6 +76,7 @@ const ACTING_MESSAGES: Record<string, string> = {
   type: 'Typing',
   keys: 'Pressing keys',
   scroll: 'Scrolling',
+  drag: 'Dragging',
 }
 
 const cleared = { actionId: null, target: null, actionKind: null, actionDetail: null } as const
@@ -144,7 +146,7 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
       if (event.id !== state.actionId) return state
       return event.phase === 'moving'
         ? working(state, { status: 'moving', target: event.to, glideMs: event.durationMs, message: 'Moving to the target' })
-        : working(state, { status: 'acting', target: event.to ?? state.target, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
+        : working(state, { status: 'acting', target: event.to ?? state.target, glideMs: event.durationMs, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
     case 'action.finished':
       if (event.id !== state.actionId) return state
       return working(state, { status: 'thinking', ...cleared, message: event.ok ? 'Thinking' : 'That didn’t work. Rethinking.' })

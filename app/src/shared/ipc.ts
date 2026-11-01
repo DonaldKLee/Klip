@@ -1,12 +1,13 @@
 /** Types shared by main, preload and renderers. No runtime imports. */
 
-import type { CostumeId } from './achievements'
+import type { CostumeId, HairId, ItemId } from './achievements'
 import type { GhostState } from './ghost-state'
 import type { LookId } from './ghosts'
 import type { ApprovalMode } from './policy'
 import type { Action } from './protocol'
+import type { Personality } from './traits'
 
-export type BackendId = 'kiro' | 'codex'
+export type BackendId = 'kiro' | 'claude' | 'codex'
 
 export interface BackendInfo {
   id: BackendId
@@ -72,6 +73,11 @@ export interface SessionView {
   name: string
   look: LookId
   costume: CostumeId | null
+  hair: HairId | null
+  /** Pace and traits; General when empty. */
+  personality: Personality
+  /** The ghost's own agent CLI, or null for the default (setup.selected). */
+  backend: BackendId | null
   ghost: GhostState
   messages: ChatMessage[]
   approval: ApprovalRequest | null
@@ -84,12 +90,52 @@ export interface SessionView {
   home: Point
   /** The user hid this ghost from the desktop. It still shows while using the mouse or asking. */
   hidden: boolean
+  /** In a crew task: leading it, or helping another ghost (named in crewLead). */
+  crewRole: 'lead' | 'helper' | null
+  crewLead: string | null
+}
+
+/** One part of a crew task, handed from the lead ghost to a helper. */
+export interface CrewJobView {
+  id: string
+  leadId: string
+  helperId: string
+  task: string
+  status: 'running' | 'done' | 'failed'
+  startedAt: number
+}
+
+/** How a prompt should run, chosen by the user where they typed it. */
+export interface PromptOptions {
+  /** Lead the task as a crew: the ghost may hand parts to other ghosts. */
+  crew?: boolean
+  /** Glance: look at the screen once and answer, without acting. */
+  glance?: boolean
+}
+
+export type DictationState = 'idle' | 'starting' | 'listening' | 'finishing'
+
+/** Live dictation, pushed to the panel and the quick bar while the mic is on. */
+export interface DictationEvent {
+  state: DictationState
+  /** The transcript so far for this utterance. */
+  text: string
+  /** Input level from 0 to 1, for the meter. */
+  level: number
+  /** Set once, when the utterance ends. */
+  final: boolean
+  error: string | null
 }
 
 export interface WardrobeState {
-  unlocked: CostumeId[]
-  /** Costume unlocked most recently and not yet seen in the wardrobe. */
-  fresh: CostumeId | null
+  /** Costumes and hairstyles bought (or unlocked before tokens were the currency). */
+  owned: ItemId[]
+  /** Tokens ghosts have used, as reported by the agent CLIs, and tokens spent here. */
+  earned: number
+  spent: number
+  balance: number
+  /** Tokens added by the most recent turn, for a moment of "+12.5k" in the wardrobe. */
+  lastEarned: number
 }
 
 export interface AppSnapshot {
@@ -105,6 +151,9 @@ export interface AppSnapshot {
   maxGhosts: number
   /** Every ghost hidden from the desktop at once. */
   allHidden: boolean
+  crew: CrewJobView[]
+  /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
+  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null }
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
@@ -114,7 +163,7 @@ export interface KiroGoApi {
   createGhost(): Promise<void>
   closeGhost(sessionId: string): Promise<void>
   selectGhost(sessionId: string): Promise<void>
-  sendPrompt(sessionId: string, text: string): Promise<void>
+  sendPrompt(sessionId: string, text: string, options?: PromptOptions): Promise<void>
   stop(sessionId: string): Promise<void>
   resolveApproval(approvalId: string, approved: boolean): Promise<void>
   selectBackend(id: BackendId): Promise<void>
@@ -123,11 +172,27 @@ export interface KiroGoApi {
   acceptDisclosure(): Promise<void>
   setApprovalMode(mode: ApprovalMode): Promise<void>
   equipCostume(sessionId: string, id: CostumeId | null): Promise<void>
+  equipHair(sessionId: string, id: HairId | null): Promise<void>
+  /** Resolves with an error message if the item can't be bought. */
+  buyItem(id: ItemId): Promise<{ ok: true } | { ok: false; error: string }>
+  setPersonality(sessionId: string, personality: Personality): Promise<void>
+  setGhostBackend(sessionId: string, id: BackendId | null): Promise<void>
   clearHistory(sessionId: string): Promise<void>
   /** Resolves with an error message if the name was rejected. */
   renameGhost(sessionId: string, name: string): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>
+  /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */
+  startDictation(): Promise<void>
+  stopDictation(): Promise<void>
+  cancelDictation(): Promise<void>
+  onDictation(listener: (event: DictationEvent) => void): () => void
+  // Quick bar only
+  hideQuickBar(): void
+  resizeQuickBar(height: number): void
+  openPanel(sessionId: string): Promise<void>
+  /** Fires each time the quick bar opens; `listen` is true when opened by the dictation shortcut. */
+  onQuickBarShown(listener: (info: { listen: boolean }) => void): () => void
   // Overlay only
   openGhost(sessionId: string): Promise<void>
   setOverlayInteractive(interactive: boolean): void

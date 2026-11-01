@@ -12,17 +12,21 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, globalShortcut, shell } from 'electron'
-import { costume, newlyUnlocked, type CostumeId } from '@shared/achievements'
+import { addUsage, balance, buy, costume, hairstyle, item, parseBank, type ItemId, type TokenBank } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { MAX_GHOSTS, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
-import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Permissions, Setup, WardrobeState } from '@shared/ipc'
+import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
+import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import type { Action, InboundMessage } from '@shared/protocol'
+import { parsePersonality, personalityPrompt } from '@shared/traits'
+import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
 import type { Backend } from './backends/types'
 import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
+import { DictationHost } from './dictation'
 import { locateUv, probe, serverSpec } from './ghost-hands'
 import { Session, type SessionRecord, type Task } from './session'
 import { Store } from './store'
@@ -31,7 +35,22 @@ import { Windows } from './windows'
 const SETTLE_MS = 2600
 const SETUP_MESSAGE = 'Finish setup in the panel to wake the ghost.'
 const MAX_PROMPT_CHARS = 4000
-const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll'])
+const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
+/** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
+const CREW_DESKTOP_WAIT_MS = 90_000
+
+interface CrewJob extends CrewJobView {
+  /** The lead's task that handed out this job. */
+  leadTaskId: string
+  /** The helper's task doing it. */
+  taskId: string
+  result: string
+}
+
+function clip(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+}
 
 const PERMISSION_URLS: Record<keyof Permissions, string> = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -43,13 +62,16 @@ export class Controller {
   private bridge: BridgeServer
   private windows: Windows
   /** Used only to check installation; each ghost has its own backend instance. */
-  private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), codex: new CodexBackend() }
+  private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), claude: new ClaudeBackend(), codex: new CodexBackend() }
   private sessions = new Map<string, Session>()
   private selectedId: string | null = null
   private desktopHolderId: string | null = null
   private setup: Setup
   private activity: ActivityItem[]
-  private wardrobe: WardrobeState
+  /** Costumes and hairstyles bought, and the token bank that pays for them. */
+  private owned: ItemId[]
+  private bank: TokenBank
+  private lastEarned = 0
   private uv: string | null = null
   private emitQueued = false
   private workDir: string
@@ -59,6 +81,12 @@ export class Controller {
   /** Name and costume per color, kept after a ghost closes. */
   private looks: RememberedLooks
   private allHidden: boolean
+  private jobs = new Map<string, CrewJob>()
+  /** Called whenever a crew job finishes or a lead stops, to wake crew_wait calls. */
+  private jobListeners = new Set<() => void>()
+  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null }
+  private dictation: DictationHost
+  private dictationListening = false
 
   constructor() {
     const data = app.getPath('userData')
@@ -74,8 +102,9 @@ export class Controller {
       ghostHandsProblem: null,
       disclosureAccepted: this.store.get('disclosureAccepted', false),
     }
-    const unlocked = this.store.get<CostumeId[]>('unlocked', []).filter((id) => costume(id))
-    this.wardrobe = { unlocked, fresh: null }
+    // 'unlocked' predates tokens: costumes earned from milestones stay owned.
+    this.owned = this.store.get<unknown[]>('unlocked', []).filter((id): id is ItemId => item(id) !== undefined)
+    this.bank = parseBank(this.store.get('tokens', null))
     const savedMode = this.store.get<unknown>('approvalMode', 'ask_risky')
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
     this.looks = this.store.get<RememberedLooks>('looks', {})
@@ -86,8 +115,16 @@ export class Controller {
       onProgress: (sid, msg) => this.onProgress(sid, msg),
       onResult: (sid, msg) => this.onResult(sid, msg),
       onAbort: (sid, reason) => this.abort(sid, reason),
+      onCrew: (sid, msg) => this.onCrew(sid, msg),
       onInvalid: () => {},
     })
+    this.dictation = new DictationHost(
+      () => this.uv,
+      (event) => {
+        this.dictationListening = event.state === 'listening' || event.state === 'starting'
+        this.windows.broadcast(CH.dictation, event)
+      },
+    )
     this.loadSessions()
   }
 
@@ -190,7 +227,15 @@ export class Controller {
     await this.bridge.listen()
     this.windows.createOverlay()
     this.windows.createPanel()
-    globalShortcut.register('Alt+CommandOrControl+G', () => this.windows.togglePanel())
+    this.windows.createQuickBar()
+    // First free combination wins; the panel shows which ones work.
+    const register = (keys: string[], fn: () => void) => keys.find((k) => globalShortcut.register(k, fn)) ?? null
+    this.shortcuts = {
+      panel: register(['Alt+CommandOrControl+G'], () => this.windows.togglePanel()),
+      quickBar: register(['Alt+Space', 'Control+Alt+Space'], () => this.toggleQuickBar()),
+      dictate: register(['Alt+Shift+Space', 'Control+Alt+Shift+Space'], () => this.dictateShortcut()),
+      hideAll: register(['Control+Alt+H', 'Control+Alt+CommandOrControl+H'], () => this.setAllHidden(!this.allHidden)),
+    }
     await this.recheckSetup()
     if (!this.isReady() || this.setup.permissions === null) this.windows.showPanel(true)
     // Permissions granted in System Settings show up without pressing Check again.
@@ -201,6 +246,7 @@ export class Controller {
 
   shutdown(): void {
     if (this.setupPoll) clearInterval(this.setupPoll)
+    this.dictation.dispose()
     for (const s of this.sessions.values()) {
       this.abort(s.id, 'quit')
       s.dispose()
@@ -213,15 +259,22 @@ export class Controller {
 
   snapshot(): AppSnapshot {
     return {
-      sessions: [...this.sessions.values()].map((s) => s.view(s.id === this.desktopHolderId)),
+      sessions: [...this.sessions.values()].map((s) => {
+        const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
+        const lead = job ? this.sessions.get(job.leadId) : undefined
+        const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
+        return s.view(s.id === this.desktopHolderId, lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+      }),
       selectedId: this.selectedId,
       desktopHolderId: this.desktopHolderId,
       setup: this.setup,
       activity: this.activity.slice(-200),
-      wardrobe: this.wardrobe,
+      wardrobe: this.wardrobeState(),
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
       allHidden: this.allHidden,
+      crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
+      shortcuts: this.shortcuts,
     }
   }
 
@@ -347,17 +400,46 @@ export class Controller {
     this.emit()
   }
 
-  sendPrompt(sessionId: unknown, raw: unknown): void {
+  sendPrompt(sessionId: unknown, raw: unknown, rawOptions?: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof raw !== 'string') return
     const text = raw.trim().slice(0, MAX_PROMPT_CHARS)
     if (!text || s.task) return
-    if (!this.isReady() || !this.uv) {
-      this.addMessage(s, 'system', 'Finish setup first: the ghost needs an agent CLI and both macOS permissions.')
+    const o = (rawOptions && typeof rawOptions === 'object' ? rawOptions : {}) as Record<string, unknown>
+    const options: PromptOptions = { crew: o.crew === true, glance: o.glance === true }
+    if (options.glance) {
+      // Code enforces look-only (policy observeOnly); the prompt just explains it.
+      this.startTask(
+        s,
+        `Glance: ${text}`,
+        `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
+        { glance: true },
+      )
       return
     }
-    const backend = s.backendFor(this.setup.selected!)
-    this.addMessage(s, 'user', text)
+    if (options.crew) {
+      const free = [...this.sessions.values()].filter((m) => m.id !== s.id && !m.task).map((m) => m.name)
+      this.startTask(s, text, leadPrompt(text, free), { crew: true })
+      return
+    }
+    this.startTask(s, text, text)
+  }
+
+  /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string } = {}): Task | null {
+    if (s.task) return null
+    if (!this.isReady() || !this.uv) {
+      this.addMessage(s, 'system', 'Finish setup first: the ghost needs an agent CLI and both macOS permissions.')
+      return null
+    }
+    const agent = s.record.backend ?? this.setup.selected!
+    const info = this.setup.backends.find((b) => b.id === agent)
+    if (!info?.installed || info.problem) {
+      this.addMessage(s, 'system', `${s.name} uses ${info?.name ?? 'an agent CLI'}, which isn’t ready: ${info?.problem ?? 'it isn’t installed.'} Pick another agent for ${s.name}, or fix it and check again in Settings.`)
+      return null
+    }
+    const backend = s.backendFor(agent)
+    this.addMessage(s, 'user', display)
     const task: Task = {
       id: randomUUID(),
       startedAt: Date.now(),
@@ -369,6 +451,10 @@ export class Controller {
       requests: new Map(),
       ownEscapeUntil: 0,
       aborted: false,
+      crew: kind.crew === true,
+      glance: kind.glance === true,
+      delegated: 0,
+      jobId: kind.jobId ?? null,
     }
     s.task = task
     this.bridge.send(s.id, { type: 'abort.clear' })
@@ -378,13 +464,18 @@ export class Controller {
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
     const mcp = serverSpec(this.uv, this.bridge.endpointFor(s.id), this.selfPids())
     // A renamed ghost is told once, in the same turn, so it answers to its new name.
-    const prompt = s.renamedFrom ? `(The user renamed you from ${s.renamedFrom} to ${s.name}. Answer to ${s.name} from now on.)\n\n${text}` : text
+    const renamed = s.renamedFrom ? `(The user renamed you from ${s.renamedFrom} to ${s.name}. Answer to ${s.name} from now on.)\n` : ''
     s.renamedFrom = null
-    backend.prompt(prompt, { cwd, mcp, ghostName: s.name }, {
+    // The personality goes with every turn, so a change applies from the next message.
+    const personality = parsePersonality(s.record.personality)
+    const full = `${renamed}${personalityPrompt(personality)}${renamed || personalityPrompt(personality) ? '\n' : ''}${prompt}`
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace }, {
       onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
       onNotice: (notice) => this.addMessage(s, 'system', notice),
+      onUsage: (tokens) => this.addTokens(tokens),
       onEnd: (result) => this.endTask(s, task, result),
     })
+    return task
   }
 
   private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void {
@@ -395,16 +486,9 @@ export class Controller {
     s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
     const outcome = task.aborted ? 'cancelled' : result.outcome
     if (outcome === 'error') this.addMessage(s, 'system', result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.')
+    this.finishCrewWork(s, task, outcome)
 
-    const completedTotal = this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0)
-    this.store.set('completedTotal', completedTotal)
-    const fresh = newlyUnlocked({ outcome, clicks: task.clicks, apps: [...task.apps], declined: task.declined, completedTotal }, new Set(this.wardrobe.unlocked))
-    if (fresh.length) {
-      const unlocked = [...this.wardrobe.unlocked, ...fresh]
-      this.wardrobe = { unlocked, fresh: fresh.at(-1)! }
-      this.store.set('unlocked', unlocked)
-      for (const id of fresh) this.addMessage(s, 'system', `New costume: ${costume(id)!.name}. ${costume(id)!.unlocked} Find it in the Wardrobe.`)
-    }
+    this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     this.emit()
   }
@@ -422,6 +506,7 @@ export class Controller {
     s.approvals.cancelAll()
     s.backend?.cancel()
     this.releaseDesktop(s.id)
+    this.notifyJobs()
     this.dispatch(s, { type: 'aborted', reason })
     if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the ghost let go.' : reason === 'user_key' ? 'You pressed Esc, so the ghost let go.' : 'Stopped.')
   }
@@ -464,6 +549,113 @@ export class Controller {
     this.emit()
   }
 
+  // ---- crew ------------------------------------------------------------------
+
+  private async onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }> {
+    const fail = (error: string) => ({ ok: false, data: null, error })
+    const s = this.sessions.get(sessionId)
+    const task = s?.task
+    if (!s || !task || task.aborted) return fail('No task is running.')
+    const r = msg.request
+
+    if (r.op === 'delegate') {
+      if (task.glance) return fail('Glance only looks; it never hands out work.')
+      const running = [...this.jobs.values()].filter((j) => j.leadTaskId === task.id && j.status === 'running').length
+      const refusal = delegationRefusal({ crewMode: task.crew, isHelper: task.jobId !== null, running, delegated: task.delegated })
+      if (refusal) return fail(refusal)
+      const members = [...this.sessions.values()].map((m) => ({ id: m.id, name: m.name, busy: m.task !== null }))
+      const pick = pickHelper(s.id, members, r.helper, this.sessions.size < MAX_GHOSTS)
+      if (pick.kind === 'error') return fail(pick.message)
+      const helper = pick.kind === 'new' ? this.createGhost(false) : (this.sessions.get(pick.id) ?? null)
+      if (!helper) return fail('KiroGo could not open a helper ghost.')
+      const job: CrewJob = { id: `j${randomUUID().slice(0, 8)}`, leadId: s.id, helperId: helper.id, leadTaskId: task.id, taskId: '', task: r.task, status: 'running', result: '', startedAt: Date.now() }
+      this.jobs.set(job.id, job)
+      task.delegated += 1
+      const started = this.startTask(helper, `From ${s.name}: ${r.task}`, helperPrompt(s.name, r.task), { jobId: job.id })
+      if (!started) {
+        this.jobs.delete(job.id)
+        task.delegated -= 1
+        return fail(`${helper.name} could not start.`)
+      }
+      job.taskId = started.id
+      this.addMessage(s, 'system', `Handed to ${helper.name}: ${clip(r.task, 140)}`)
+      return { ok: true, data: { job_id: job.id, helper: helper.name }, error: null }
+    }
+
+    const mine = [...this.jobs.values()].filter((j) => j.leadTaskId === task.id && (r.jobs === null || r.jobs.includes(j.id)))
+    if (r.jobs && mine.length !== r.jobs.length) return fail('One of those job ids is not from this task.')
+    if (mine.length === 0) return fail('There are no jobs to wait for. Hand some out with crew_delegate first.')
+    // The lead lets go of the desktop while it waits, so its helpers can take turns on it.
+    this.releaseDesktop(s.id)
+    await this.waitForJobs(mine, r.timeoutS * 1000, task)
+    if (task.aborted) return fail('The user stopped the task.')
+    return {
+      ok: true,
+      data: {
+        all_done: mine.every((j) => j.status !== 'running'),
+        jobs: mine.map((j) => ({ job_id: j.id, helper: this.sessions.get(j.helperId)?.name ?? 'a closed ghost', status: j.status, result: j.status === 'running' ? null : j.result })),
+      },
+      error: null,
+    }
+  }
+
+  private waitForJobs(jobs: CrewJob[], ms: number, task: Task): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        this.jobListeners.delete(check)
+        resolve()
+      }
+      const check = () => {
+        if (task.aborted || jobs.every((j) => j.status !== 'running')) done()
+      }
+      const timer = setTimeout(done, ms)
+      this.jobListeners.add(check)
+      check()
+    })
+  }
+
+  private notifyJobs(): void {
+    for (const listener of [...this.jobListeners]) listener()
+  }
+
+  /** When a helper's task ends, report back to its lead; when a lead's ends, stop its helpers. */
+  private finishCrewWork(s: Session, task: Task, outcome: 'ok' | 'error' | 'cancelled'): void {
+    const job = task.jobId ? this.jobs.get(task.jobId) : undefined
+    if (job && job.status === 'running') {
+      job.status = outcome === 'ok' ? 'done' : 'failed'
+      job.result = jobResult(s.messages.filter((m) => m.role === 'ghost' && m.at >= job.startedAt).map((m) => m.text))
+      const lead = this.sessions.get(job.leadId)
+      if (lead) this.addMessage(lead, 'system', `${s.name} ${job.status === 'done' ? 'finished' : 'stopped'}: ${clip(job.result, 160)}`)
+    }
+    for (const j of this.jobs.values()) {
+      if (j.leadTaskId === task.id && j.status === 'running') this.abort(j.helperId, 'stop_button')
+    }
+    const ids = [...this.jobs.keys()]
+    for (const id of ids.slice(0, Math.max(0, ids.length - 30))) this.jobs.delete(id)
+    this.notifyJobs()
+  }
+
+  /** The lead of the crew this ghost works in right now, or null. */
+  private crewLeadOf(sessionId: string): string | null {
+    for (const j of this.jobs.values()) {
+      if (j.status !== 'running') continue
+      if (j.helperId === sessionId || j.leadId === sessionId) return j.leadId
+    }
+    return null
+  }
+
+  /** Crewmates take turns on the desktop instead of being turned away. */
+  private async waitForCrewDesktop(s: Session, task: Task): Promise<void> {
+    const crew = this.crewLeadOf(s.id)
+    if (!crew) return
+    const deadline = Date.now() + CREW_DESKTOP_WAIT_MS
+    while (this.desktopHolderId && this.desktopHolderId !== s.id && this.crewLeadOf(this.desktopHolderId) === crew && Date.now() < deadline) {
+      if (s.task !== task || task.aborted) return
+      await new Promise((r) => setTimeout(r, 200))
+    }
+  }
+
   // ---- desktop lease ---------------------------------------------------------
 
   private takeDesktop(s: Session): boolean {
@@ -495,12 +687,61 @@ export class Controller {
 
   // ---- wardrobe & ghost position ---------------------------------------------
 
+  private wardrobeState(): WardrobeState {
+    return { owned: this.owned, earned: this.bank.earned, spent: this.bank.spent, balance: balance(this.bank), lastEarned: this.lastEarned }
+  }
+
+  private addTokens(tokens: number): void {
+    const before = this.bank.earned
+    this.bank = addUsage(this.bank, tokens)
+    if (this.bank.earned === before) return
+    this.lastEarned = this.bank.earned - before
+    this.store.set('tokens', this.bank)
+    this.emit()
+  }
+
+  buyItem(id: unknown): { ok: true } | { ok: false; error: string } {
+    const r = buy(this.bank, this.owned, id)
+    if (!r.ok) return r
+    this.bank = r.bank
+    this.owned = r.owned
+    this.store.set('tokens', this.bank)
+    this.store.set('unlocked', this.owned)
+    this.emit()
+    return { ok: true }
+  }
+
   equip(sessionId: unknown, id: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const valid = id === null || (typeof id === 'string' && this.wardrobe.unlocked.includes(id as CostumeId))
-    if (!s || !valid) return
-    s.record = { ...s.record, costume: id as CostumeId | null }
-    this.wardrobe = { ...this.wardrobe, fresh: null }
+    const c = costume(id)
+    if (!s || (id !== null && !(c && this.owned.includes(c.id)))) return
+    s.record = { ...s.record, costume: c?.id ?? null }
+    this.saveSessions()
+    this.emit()
+  }
+
+  equipHair(sessionId: unknown, id: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    const h = hairstyle(id)
+    if (!s || (id !== null && !(h && this.owned.includes(h.id)))) return
+    s.record = { ...s.record, hair: h?.id ?? null }
+    this.saveSessions()
+    this.emit()
+  }
+
+  /** A ghost's own agent CLI, or null to use the default from Settings. */
+  setGhostBackend(sessionId: unknown, id: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || s.task || (id !== null && id !== 'kiro' && id !== 'claude' && id !== 'codex')) return
+    s.record = { ...s.record, backend: id as BackendId | null }
+    this.saveSessions()
+    this.emit()
+  }
+
+  setPersonality(sessionId: unknown, raw: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s) return
+    s.record = { ...s.record, personality: parsePersonality(raw) }
     this.saveSessions()
     this.emit()
   }
@@ -515,6 +756,46 @@ export class Controller {
 
   togglePanel(): void {
     this.windows.togglePanel()
+  }
+
+  // ---- quick bar & dictation --------------------------------------------------
+
+  private toggleQuickBar(): void {
+    if (this.windows.quickBarVisible()) this.hideQuickBar()
+    else this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
+  }
+
+  /** Press to talk, press again to send: the quick bar sends when the transcript is final. */
+  private dictateShortcut(): void {
+    if (this.windows.quickBarVisible() && this.dictationListening) this.dictation.stop()
+    else this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: true }))
+  }
+
+  hideQuickBar(): void {
+    this.dictation.cancel()
+    this.windows.hideQuickBar()
+  }
+
+  resizeQuickBar(height: number): void {
+    this.windows.resizeQuickBar(height)
+  }
+
+  openPanel(id: unknown): void {
+    this.hideQuickBar()
+    if (typeof id === 'string' && this.sessions.has(id)) this.selectGhost(id)
+    this.windows.showPanel(true)
+  }
+
+  startDictation(): Promise<void> {
+    return this.dictation.start()
+  }
+
+  stopDictation(): void {
+    this.dictation.stop()
+  }
+
+  cancelDictation(): void {
+    this.dictation.cancel()
   }
 
   setOverlayInteractive(v: unknown): void {
@@ -544,6 +825,7 @@ export class Controller {
   private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }> {
     const s = this.sessions.get(sessionId)
     const task = s?.task ?? null
+    if (s && task && !task.aborted) await this.waitForCrewDesktop(s, task)
     const active = Boolean(s && task && !task.aborted)
     // Claim the desktop if it is free; the policy then judges with the lease known.
     const holds = active && s ? this.takeDesktop(s) : false
@@ -558,6 +840,7 @@ export class Controller {
       mode: this.approvalMode,
       desktopBusy: active && !holds,
       desktopHolder: holder?.name,
+      observeOnly: task?.glance === true,
     })
     const item: ActivityItem = {
       id: msg.id,

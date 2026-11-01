@@ -1,10 +1,12 @@
 /** One ghost: its identity, its agent CLI conversation, and the task it is running. */
 
-import type { CostumeId } from '@shared/achievements'
+import type { CostumeId, HairId } from '@shared/achievements'
 import { INITIAL_GHOST, reduceGhost, type GhostEvent, type GhostState } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
 import type { ActivityItem, BackendId, ChatMessage, Point, SessionView } from '@shared/ipc'
+import { parsePersonality, type Personality } from '@shared/traits'
 import { Approvals } from './approvals'
+import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
 import type { Backend } from './backends/types'
@@ -22,6 +24,14 @@ export interface Task {
   /** Esc presses the ghost itself sends must not count as the user's kill switch. */
   ownEscapeUntil: number
   aborted: boolean
+  /** The user started this task in crew mode, so this ghost may hand out jobs. */
+  crew: boolean
+  /** Glance: the task may only look at the screen. */
+  glance: boolean
+  /** Jobs this task handed out. */
+  delegated: number
+  /** Set when this task is a crew job for another ghost. */
+  jobId: string | null
 }
 
 /** What is persisted about a ghost between launches. */
@@ -30,13 +40,17 @@ export interface SessionRecord {
   name: string
   look: LookId
   costume: CostumeId | null
+  hair?: HairId | null
+  personality?: Personality
   home: Point
   createdAt: number
   hidden?: boolean
+  /** This ghost's own agent CLI; unset follows the default in Settings. */
+  backend?: BackendId | null
 }
 
 export function makeBackend(id: BackendId): Backend {
-  return id === 'codex' ? new CodexBackend() : new KiroBackend()
+  return id === 'codex' ? new CodexBackend() : id === 'claude' ? new ClaudeBackend() : new KiroBackend()
 }
 
 export class Session {
@@ -80,12 +94,15 @@ export class Session {
     this.ghost = reduceGhost(this.ghost, event)
   }
 
-  view(hasDesktop: boolean): SessionView {
+  view(hasDesktop: boolean, crewRole: SessionView['crewRole'] = null, crewLead: string | null = null): SessionView {
     return {
       id: this.id,
       name: this.record.name,
       look: this.record.look,
       costume: this.record.costume,
+      hair: this.record.hair ?? null,
+      personality: parsePersonality(this.record.personality),
+      backend: this.record.backend ?? null,
       ghost: this.ghost,
       messages: this.messages,
       approval: this.approvals.current,
@@ -94,6 +111,8 @@ export class Session {
       unread: this.unread,
       home: this.record.home,
       hidden: this.record.hidden === true,
+      crewRole,
+      crewLead,
     }
   }
 

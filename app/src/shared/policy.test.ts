@@ -27,6 +27,18 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant('type' as const), app: fc.option(appArb), target: targetArb, textLength: fc.integer({ min: 1, max: 2000 }), hasNewline: fc.boolean() }),
   fc.record({ kind: fc.constant('keys' as const), app: fc.option(appArb), target: targetArb, keys: fc.constantFrom('return', 'cmd+a', 'tab', 'cmd+q', 'cmd+shift+n') }),
   fc.record({ kind: fc.constant('scroll' as const), app: fc.option(appArb), point: pointArb, direction: fc.constantFrom('up' as const, 'down' as const), amount: fc.integer({ min: 1, max: 25 }) }),
+  fc.record({
+    kind: fc.constant('drag' as const),
+    app: fc.option(appArb),
+    target: targetArb,
+    dropApp: fc.option(appArb),
+    dropTarget: targetArb,
+    from: pointArb,
+    to: pointArb,
+    holdMs: fc.integer({ min: 0, max: 5000 }),
+    durationMs: fc.integer({ min: 50, max: 5000 }),
+    endHoldMs: fc.integer({ min: 0, max: 5000 }),
+  }),
   fc.record({ kind: fc.constant('open_app' as const), app: appArb }),
   fc.record({ kind: fc.constant('wait' as const), app: fc.constant(null), seconds: fc.double({ min: 0.01, max: 10, noNaN: true }) }),
 )
@@ -131,6 +143,15 @@ describe('approval mode properties', () => {
     )
   })
 
+  it('a glance task can only look, in every mode', () => {
+    fc.assert(
+      fc.property(actionArb, modeArb, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true }))
+        if (action.kind !== 'observe' && action.kind !== 'wait') expect(v.decision).toBe('deny')
+      }),
+    )
+  })
+
   it('run free never asks, and ask every time never allows input', () => {
     fc.assert(
       fc.property(actionArb, (action) => {
@@ -180,5 +201,29 @@ describe('policy engine examples', () => {
     expect(evaluate({ kind: 'keys', app: safari, target: null, keys: 'return' }, DEFAULT_POLICY, okCtx()).decision).toBe('ask')
     expect(evaluate({ kind: 'type', app: safari, target: null, textLength: 3, hasNewline: true }, DEFAULT_POLICY, okCtx()).decision).toBe('ask')
     expect(evaluate({ kind: 'type', app: safari, target: null, textLength: 3, hasNewline: false }, DEFAULT_POLICY, okCtx()).decision).toBe('allow')
+  })
+
+  const mirroring: AppRef = { name: 'iPhone Mirroring', bundleId: 'com.apple.ScreenContinuity', pid: 510 }
+  const drag = (over: Partial<Extract<Action, { kind: 'drag' }>> = {}): Action => ({
+    kind: 'drag',
+    app: mirroring,
+    target: null,
+    dropApp: mirroring,
+    dropTarget: null,
+    from: { x: 100, y: 200 },
+    to: { x: 300, y: 200 },
+    holdMs: 1200,
+    durationMs: 900,
+    endHoldMs: 600,
+    ...over,
+  })
+
+  it('allows rearranging iPhone Home Screen icons and judges both ends of a drag', () => {
+    expect(evaluate(drag(), DEFAULT_POLICY, okCtx()).decision).toBe('allow')
+    expect(evaluate(drag({ dropTarget: { role: 'AXButton', label: 'Trash', secure: false } }), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
+    expect(evaluate(drag({ dropApp: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 520 } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
+    expect(evaluate(drag({ dropApp: { name: 'KiroGo', bundleId: 'x', pid: SELF_PID } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
+    expect(evaluate(drag({ dropTarget: { role: 'AXTextField', label: 'Password', secure: true } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
+    expect(evaluate(drag({ dropApp: { name: 'Mail', bundleId: 'com.apple.mail', pid: 530 } }), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
   })
 })

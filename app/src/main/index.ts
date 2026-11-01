@@ -30,19 +30,29 @@ app.whenReady().then(async () => {
   handle(CH.closeGhost, (_e, id) => c.closeGhost(id))
   handle(CH.selectGhost, (_e, id) => c.selectGhost(id))
   handle(CH.openGhost, (_e, id) => c.openGhost(id))
-  handle(CH.sendPrompt, (_e, id, text) => c.sendPrompt(id, text))
+  handle(CH.sendPrompt, (_e, id, text, options) => c.sendPrompt(id, text, options))
   handle(CH.stop, (_e, id) => c.stop(id))
   handle(CH.resolveApproval, (_e, id, approved) => c.resolveApproval(id, approved))
-  handle(CH.selectBackend, (_e, id) => (id === 'kiro' || id === 'codex' ? c.selectBackend(id) : undefined))
+  handle(CH.selectBackend, (_e, id) => (id === 'kiro' || id === 'claude' || id === 'codex' ? c.selectBackend(id) : undefined))
   handle(CH.recheckSetup, () => c.recheckSetup())
   handle(CH.openPermissionSettings, (_e, kind) => (kind === 'accessibility' || kind === 'screenRecording' ? c.openPermissionSettings(kind) : undefined))
   handle(CH.acceptDisclosure, () => c.acceptDisclosure())
   handle(CH.setApprovalMode, (_e, mode) => c.setApprovalMode(mode))
   handle(CH.equipCostume, (_e, id, costumeId) => c.equip(id, costumeId))
+  handle(CH.equipHair, (_e, id, hairId) => c.equipHair(id, hairId))
+  handle(CH.buyItem, (_e, itemId) => c.buyItem(itemId))
+  handle(CH.setPersonality, (_e, id, personality) => c.setPersonality(id, personality))
+  handle(CH.setGhostBackend, (_e, id, backendId) => c.setGhostBackend(id, backendId))
   handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
   handle(CH.renameGhost, (_e, id, name) => c.renameGhost(id, name))
   handle(CH.setGhostHidden, (_e, id, hidden) => c.setGhostHidden(id, hidden))
   handle(CH.setAllHidden, (_e, hidden) => c.setAllHidden(hidden))
+  handle(CH.startDictation, () => c.startDictation())
+  handle(CH.stopDictation, () => c.stopDictation())
+  handle(CH.cancelDictation, () => c.cancelDictation())
+  handle(CH.openPanel, (_e, id) => c.openPanel(id))
+  ipcMain.on(CH.hideQuickBar, (e) => trusted(e) && c.hideQuickBar())
+  ipcMain.on(CH.resizeQuickBar, (e, h) => trusted(e) && typeof h === 'number' && Number.isFinite(h) && c.resizeQuickBar(h))
   ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(v))
   ipcMain.on(CH.moveGhostHome, (e, id, x, y) => trusted(e) && c.setGhostHome(id, x, y))
 
@@ -65,8 +75,9 @@ app.whenReady().then(async () => {
         await new Promise((r) => execFile('/usr/sbin/screencapture', ['-x', '-m', join(captureDir, 'system.png')], () => r(null)))
       }
       for (const win of BrowserWindow.getAllWindows()) {
-        const name = win.webContents.getURL().includes('overlay') ? 'overlay' : 'panel'
-        if (name === 'panel' && !win.isVisible()) win.showInactive()
+        const url = win.webContents.getURL()
+        const name = url.includes('overlay') ? 'overlay' : url.includes('quickbar') ? 'quickbar' : 'panel'
+        if (name !== 'overlay' && !win.isVisible()) win.showInactive()
         const image = await win.webContents.capturePage()
         writeFileSync(join(captureDir, `${name}.png`), image.toPNG())
         if (name === 'overlay') {

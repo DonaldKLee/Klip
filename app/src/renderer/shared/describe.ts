@@ -28,6 +28,12 @@ export function describeAction(action: Action): string {
       return `Press ${formatKeys(action.keys)}${where}`
     case 'scroll':
       return `Scroll ${action.direction}${where}`
+    case 'drag': {
+      const from = quoted(action.target?.label) || 'a spot on screen'
+      if (action.from.x === action.to.x && action.from.y === action.to.y) return `Press and hold ${from}${where}`
+      const onto = quoted(action.dropTarget?.label) || 'another spot'
+      return `Drag ${from} to ${onto}${where}`
+    }
     case 'open_app':
       return `Open ${action.app.name}`
     case 'wait':
@@ -39,4 +45,14 @@ const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-di
 
 export function formatTime(at: number): string {
   return TIME.format(at)
+}
+
+const ACCELERATOR_KEYS: Record<string, string> = { Alt: '⌥', Option: '⌥', Shift: '⇧', Control: '⌃', Ctrl: '⌃', Command: '⌘', Cmd: '⌘', CommandOrControl: '⌘', CmdOrCtrl: '⌘', Space: 'Space' }
+
+/** "Alt+Shift+Space" as macOS writes it: "⌥⇧Space". */
+export function formatAccelerator(accelerator: string): string {
+  return accelerator
+    .split('+')
+    .map((k) => ACCELERATOR_KEYS[k] ?? k)
+    .join('')
 }

@@ -1,9 +1,11 @@
 /**
- * Two windows:
+ * Three windows:
  * - overlay: transparent, click-through, covers the primary display, sits above
  *   full-screen apps on every Space. It never takes focus, so clicking the ghost or its
  *   approval bubble leaves the app the ghost is working in focused.
  * - panel: an ordinary window for chat, activity, wardrobe and settings.
+ * - quick bar: a floating, non-activating bar summoned by a global shortcut, for asking
+ *   a ghost something (typed or spoken) without leaving the app the user is in.
  */
 
 import { join } from 'node:path'
@@ -12,6 +14,9 @@ import type { AppSnapshot } from '@shared/ipc'
 
 const PANEL_WIDTH = 400
 const PANEL_HEIGHT = 640
+const QUICK_WIDTH = 640
+const QUICK_MIN_HEIGHT = 64
+const QUICK_MAX_HEIGHT = 520
 const GHOST_SIZE = 72
 const EDGE = 24
 
@@ -19,7 +24,7 @@ function preloadPath(): string {
   return join(__dirname, '../preload/index.js')
 }
 
-function load(win: BrowserWindow, page: 'overlay' | 'panel'): void {
+function load(win: BrowserWindow, page: 'overlay' | 'panel' | 'quickbar'): void {
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (devUrl) void win.loadURL(`${devUrl}/${page}.html`)
   else void win.loadFile(join(__dirname, `../renderer/${page}.html`))
@@ -37,6 +42,8 @@ const webPreferences = {
 export class Windows {
   overlay: BrowserWindow | null = null
   panel: BrowserWindow | null = null
+  quickBar: BrowserWindow | null = null
+  private quickBarLoaded = false
   private interactive = false
   private forceClickThrough = false
 
@@ -118,7 +125,11 @@ export class Windows {
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 16, y: 18 },
       fullscreenable: false,
-      backgroundColor: '#17151f',
+      // Glass: the native sidebar blur, tinted by the renderer with the selected ghost's color.
+      transparent: true,
+      backgroundColor: '#00000000',
+      vibrancy: 'under-window',
+      visualEffectState: 'active',
       webPreferences,
     })
     win.on('close', (e) => {
@@ -131,6 +142,69 @@ export class Windows {
     load(win, 'panel')
     this.panel = win
     return win
+  }
+
+  createQuickBar(): BrowserWindow {
+    const win = new BrowserWindow({
+      width: QUICK_WIDTH,
+      height: QUICK_MIN_HEIGHT,
+      show: false,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      vibrancy: 'popover',
+      visualEffectState: 'active',
+      roundedCorners: true,
+      hasShadow: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      // NSPanel, non-activating: typing works while the user's app stays the active one.
+      type: 'panel',
+      webPreferences,
+    })
+    win.setAlwaysOnTop(true, 'pop-up-menu')
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    // Same as the other windows: KiroGo stays out of screenshots, including Glance's.
+    win.setContentProtection(true)
+    // Like Spotlight: clicking anywhere else puts it away.
+    win.on('blur', () => win.hide())
+    win.webContents.once('did-finish-load', () => {
+      this.quickBarLoaded = true
+    })
+    load(win, 'quickbar')
+    this.quickBar = win
+    return win
+  }
+
+  showQuickBar(onShown: () => void): void {
+    const win = this.quickBar ?? this.createQuickBar()
+    const wa = screen.getPrimaryDisplay().workArea
+    const [w] = win.getSize() as [number, number]
+    win.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.round(wa.y + wa.height * 0.18))
+    win.show()
+    win.focus()
+    if (this.quickBarLoaded) onShown()
+    else win.webContents.once('did-finish-load', onShown)
+  }
+
+  hideQuickBar(): void {
+    if (this.quickBar?.isVisible()) this.quickBar.hide()
+  }
+
+  quickBarVisible(): boolean {
+    return Boolean(this.quickBar?.isVisible())
+  }
+
+  /** The quick bar grows with its reply. */
+  resizeQuickBar(height: number): void {
+    const win = this.quickBar
+    if (!win || win.isDestroyed()) return
+    const h = Math.round(Math.min(QUICK_MAX_HEIGHT, Math.max(QUICK_MIN_HEIGHT, height)))
+    const [w, current] = win.getContentSize() as [number, number]
+    if (current !== h) win.setContentSize(w, h)
   }
 
   private placePanel(): void {
@@ -189,8 +263,8 @@ export class Windows {
     else win.setIgnoreMouseEvents(true, { forward: true })
   }
 
-  broadcast(channel: string, payload: AppSnapshot): void {
-    for (const win of [this.overlay, this.panel]) {
+  broadcast(channel: string, payload: AppSnapshot | unknown): void {
+    for (const win of [this.overlay, this.panel, this.quickBar]) {
       if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
     }
   }

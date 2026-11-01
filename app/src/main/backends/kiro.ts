@@ -20,6 +20,25 @@ import { ghostBrief, isGhostHandsTool } from './types'
 type Json = Record<string, any>
 
 const READ_ONLY_KINDS = new Set(['read', 'search', 'think', 'fetch'])
+/** Kiro CLI may not report token counts; then KiroGo estimates them from the text. */
+const CHARS_PER_TOKEN = 4
+
+interface KiroTurn {
+  handlers: TurnHandlers
+  segment: string
+  ended: boolean
+  /** Characters sent and received, for the estimate. 0 until the prompt is sent. */
+  chars: number
+  /** Tokens Kiro CLI reported, if it did. */
+  usage: number | null
+}
+
+function reportedTokens(usage: unknown): number | null {
+  const u = (usage && typeof usage === 'object' ? usage : {}) as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+  const total = n(u.totalTokens) || n(u.inputTokens) - n(u.cachedReadTokens) + n(u.outputTokens)
+  return total > 0 ? total : null
+}
 
 export class KiroBackend implements Backend {
   readonly id = 'kiro' as const
@@ -29,7 +48,7 @@ export class KiroBackend implements Backend {
   private sessionMcpKey = ''
   private nextId = 1
   private waiting = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
-  private turn: { handlers: TurnHandlers; segment: string; ended: boolean } | null = null
+  private turn: KiroTurn | null = null
   private buffer = ''
 
   async detect(): Promise<BackendInfo> {
@@ -44,20 +63,21 @@ export class KiroBackend implements Backend {
   }
 
   prompt(text: string, ctx: TurnContext, handlers: TurnHandlers): void {
-    const turn = { handlers, segment: `kiro-${Date.now()}`, ended: false }
+    const turn: KiroTurn = { handlers, segment: `kiro-${Date.now()}`, ended: false, chars: 0, usage: null }
     this.turn = turn
     const end = (result: Parameters<TurnHandlers['onEnd']>[0]) => {
       if (turn.ended) return
       turn.ended = true
       if (this.turn === turn) this.turn = null
+      if (turn.chars > 0) handlers.onUsage(turn.usage ?? Math.ceil(turn.chars / CHARS_PER_TOKEN))
       handlers.onEnd(result)
     }
-    this.run(text, ctx)
+    this.run(text, ctx, turn)
       .then((stop) => end({ outcome: stop === 'cancelled' ? 'cancelled' : stop === 'end_turn' || !stop ? 'ok' : 'error', message: stop === 'refusal' ? 'The agent declined this task.' : undefined }))
       .catch((err: Error) => end({ outcome: 'error', message: err.message }))
   }
 
-  private async run(text: string, ctx: TurnContext): Promise<string | undefined> {
+  private async run(text: string, ctx: TurnContext, turn: KiroTurn): Promise<string | undefined> {
     const mcpKey = JSON.stringify(ctx.mcp)
     let first = false
     if (!this.child || !this.sessionId || mcpKey !== this.sessionMcpKey) {
@@ -71,7 +91,10 @@ export class KiroBackend implements Backend {
       this.sessionMcpKey = mcpKey
       first = true
     }
-    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: first ? ghostBrief(ctx.ghostName) + text : text }] })
+    const brief = first ? ghostBrief(ctx.ghostName) : ''
+    turn.chars += brief.length + text.length
+    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: brief + text }] })
+    turn.usage = reportedTokens(result.usage)
     return typeof result.stopReason === 'string' ? result.stopReason : undefined
   }
 
@@ -153,6 +176,7 @@ export class KiroBackend implements Backend {
       case 'agent_message_chunk': {
         const text = update.content?.type === 'text' ? String(update.content.text ?? '') : ''
         if (text) turn.handlers.onAgentText(turn.segment, text, true)
+        turn.chars += text.length
         break
       }
       case 'tool_call':

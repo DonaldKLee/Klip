@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
 import { Ghost } from '../ghost/Ghost'
-import { describeAction } from '../shared/describe'
-import { SendIcon, StopIcon } from '../shared/icons'
+import { describeAction, formatAccelerator } from '../shared/describe'
+import { CrewIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
+import { useAutoGrow } from '../shared/useAutoGrow'
+import { useDictation, withTranscript } from '../shared/useDictation'
 import { useCountdown } from '../shared/useSnapshot'
 import { isReady } from '../shared/setup'
 import { Markdown } from './Markdown'
@@ -32,6 +34,19 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   }
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
+  const [crew, setCrew] = useState(false)
+  // Dictation appends to whatever was typed before the mic went on.
+  const baseRef = useRef('')
+  const dictation = useDictation((text) => {
+    setDraft(withTranscript(baseRef.current, text))
+    inputRef.current?.focus()
+  })
+  const shown = dictation.listening ? withTranscript(baseRef.current, dictation.event.text) : draft
+  const toggleMic = () => {
+    if (dictation.listening) return dictation.stop()
+    baseRef.current = draft
+    dictation.start()
+  }
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const running = session.taskRunning
@@ -48,29 +63,15 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
     if (!running) setStopping(false)
   }, [running])
 
-  // Grow the composer with its content, up to 45% of the panel, then scroll inside it.
-  const [tall, setTall] = useState(false)
-  const fit = useCallback(() => {
-    const el = inputRef.current
-    if (!el) return
-    const max = Math.round(window.innerHeight * 0.45)
-    el.style.height = 'auto'
-    const h = Math.min(el.scrollHeight, max)
-    el.style.height = `${h}px`
-    setTall(el.scrollHeight > max)
-  }, [])
-  useLayoutEffect(fit, [draft, fit])
-  useEffect(() => {
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [fit])
+  // Grow the composer line by line, up to eight lines, then scroll inside it.
+  const tall = useAutoGrow(inputRef, shown, 8)
 
   const send = async (text: string) => {
     const t = text.trim()
     if (!t || running || sending) return
     setSending(true)
     try {
-      await window.kirogo.sendPrompt(session.id, t)
+      await window.kirogo.sendPrompt(session.id, t, { crew })
       setDraft('')
     } finally {
       setSending(false)
@@ -86,6 +87,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void send(draft)
+    } else if (e.key === 'd' && e.metaKey) {
+      e.preventDefault()
+      toggleMic()
+    } else if (e.key === 'Escape' && dictation.listening) {
+      e.preventDefault()
+      dictation.cancel()
     }
   }
 
@@ -101,7 +108,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
         {session.messages.length === 0 ? (
           <div className="empty">
-            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} size={88} float />
+            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={88} float />
             <h2 className="empty__title">What should {session.name} do?</h2>
             <p className="empty__text">Ask a question, or give it a task in your apps. Only one ghost uses the desktop at a time. Press Esc or move the mouse to take over.</p>
             <ul className="examples" aria-label="Example tasks">
@@ -128,7 +135,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                   <>
                     {firstOfRun && (
                       <p className="message__who">
-                        <Ghost look={session.look} status="idle" costume={null} size={20} badge={false} />
+                        <Ghost look={session.look} status="idle" costume={null} agent={session.backend} size={20} badge={false} />
                         {session.name}
                       </p>
                     )}
@@ -143,7 +150,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         )}
         {showWorking && (
           <div className="working" role="status">
-            <Ghost look={session.look} status={session.ghost.status} costume={null} size={24} badge={false} />
+            <Ghost look={session.look} status={session.ghost.status} costume={null} agent={session.backend} size={24} badge={false} />
             <span>{session.ghost.message}</span>
           </div>
         )}
@@ -162,21 +169,52 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? `${session.name} is working…` : `Message ${session.name}`}
-          value={draft}
+          placeholder={running ? `${session.name} is working…` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s crew a task` : `Message ${session.name}`}
+          value={shown}
+          readOnly={dictation.listening}
           disabled={running}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
         />
+        {dictation.event.error && (
+          <p className="composer__error" role="alert">
+            {dictation.event.error}
+          </p>
+        )}
         <div className="composer__bar">
           <ModePicker mode={snap.approvalMode} />
+          <button
+            type="button"
+            className="composer__toggle"
+            aria-pressed={crew}
+            disabled={running}
+            title="Crew: this ghost leads and can hand parts of the task to other ghosts"
+            onClick={() => setCrew((c) => !c)}
+          >
+            <CrewIcon /> Crew
+          </button>
+          <span className="composer__spacer" />
+          {!running && (
+            <button
+              type="button"
+              className="composer__mic"
+              style={{ '--level': dictation.event.level } as React.CSSProperties}
+              aria-pressed={dictation.listening}
+              aria-label={dictation.listening ? 'Stop listening' : 'Dictate'}
+              title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D)'}
+              onClick={toggleMic}
+            >
+              <span className="composer__mic-ring" aria-hidden="true" />
+              <MicIcon />
+            </button>
+          )}
         {running ? (
           <button type="button" className="btn btn--danger" onClick={stop} disabled={stopping}>
             {stopping ? <span className="spinner" aria-hidden="true" /> : <StopIcon />}
             Stop
           </button>
         ) : (
-          <button type="submit" className="btn btn--primary btn--icon" disabled={!draft.trim() || sending} aria-label="Send task">
+          <button type="submit" className="btn btn--primary btn--icon" disabled={!draft.trim() || sending || dictation.listening} aria-label="Send task">
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}
@@ -187,7 +225,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           session.hasDesktop ? 'Esc or moving the mouse also stops the ghost.' : 'Stop ends this ghost’s task.'
         ) : (
           <>
-            <kbd>Return</kbd> sends · <kbd>Shift</kbd> <kbd>Return</kbd> new line
+            <kbd>Return</kbd> sends · <kbd>⇧</kbd> <kbd>Return</kbd> new line
+            {snap.shortcuts.quickBar && (
+              <>
+                {' '}· <kbd>{formatAccelerator(snap.shortcuts.quickBar)}</kbd> anywhere
+              </>
+            )}
             {draft.length > 3500 && <span className="composer__count">{4000 - draft.length} left</span>}
           </>
         )}
@@ -215,7 +258,7 @@ function ApprovalCard({ approval, session }: { approval: ApprovalRequest; sessio
   return (
     <div ref={ref} className="approval" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-reason" tabIndex={-1}>
       <div className="approval__head">
-        <Ghost look={session.look} status="asking" costume={session.costume} size={40} />
+        <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} agent={session.backend} size={40} />
         <div>
           <h2 className="approval__title" id="approval-title">
             {describeAction(approval.action)}?

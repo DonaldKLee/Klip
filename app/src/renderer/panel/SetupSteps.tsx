@@ -46,7 +46,7 @@ export function SetupSteps({ snap, onOpenSettings }: { snap: AppSnapshot; onOpen
         <Step n={1} state={checking && !backend ? 'checking' : backendOk ? 'done' : 'todo'} title={backendOk ? `${backend!.name} is ready` : 'Connect an agent CLI'}>
           {!backendOk && (
             <>
-              <p className="step__text">{backend?.problem ?? 'Install Kiro CLI or Codex CLI and sign in.'}</p>
+              <p className="step__text">{backend?.problem ?? 'Install Kiro CLI, Claude Code or Codex CLI and sign in.'}</p>
               <button type="button" className="btn btn--secondary btn--small" onClick={onOpenSettings}>
                 Choose a different CLI
               </button>

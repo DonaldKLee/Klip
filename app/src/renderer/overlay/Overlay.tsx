@@ -10,10 +10,11 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { WORKING, type GhostState } from '@shared/ghost-state'
+import { WORKING, isPossessing, type GhostState } from '@shared/ghost-state'
+import { visibleOnDesktop } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView } from '@shared/ipc'
-import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
+import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
 import { describeAction } from '../shared/describe'
 import { CursorIcon, HeartIcon } from '../shared/icons'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
@@ -42,7 +43,8 @@ function destination(ghost: GhostState, home: Pos, play: PlayState): { to: Pos; 
   const following = ghost.target && (ghost.status === 'moving' || ghost.status === 'acting' || ghost.status === 'asking')
   if (following) {
     const to = clamp({ x: ghost.target!.x + TARGET_OFFSET.x, y: ghost.target!.y + TARGET_OFFSET.y })
-    return { to, ms: ghost.status === 'moving' ? ghost.glideMs : null, stroll: false }
+    // A held drag reports its travel time while acting, so the ghost moves with the cursor.
+    return { to, ms: ghost.status === 'moving' || ghost.status === 'acting' ? ghost.glideMs : null, stroll: false }
   }
   return { to: clamp({ x: home.x + play.offset.x, y: home.y + play.offset.y }), ms: null, stroll: ghost.status === 'idle' }
 }
@@ -186,20 +188,22 @@ export function Overlay() {
 
   if (!snap) return null
   return (
-    <div className="overlay">
-      {snap.sessions.map((s) => (
-        <GhostActor
-          key={s.id}
-          session={s}
-          play={play[s.id] ?? REST}
-          mode={snap.approvalMode}
-          selected={snap.selectedId === s.id}
-          onDragging={(d) => {
-            dragging.current = d
-          }}
-        />
-      ))}
-    </div>
+    <MascotContext.Provider value={snap.setup.selected}>
+      <div className="overlay">
+        {snap.sessions.filter((s) => visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost) }, snap.allHidden)).map((s) => (
+          <GhostActor
+            key={s.id}
+            session={s}
+            play={play[s.id] ?? REST}
+            mode={snap.approvalMode}
+            selected={snap.selectedId === s.id}
+            onDragging={(d) => {
+              dragging.current = d
+            }}
+          />
+        ))}
+      </div>
+    </MascotContext.Provider>
   )
 }
 
@@ -297,7 +301,7 @@ function GhostActor({ session, play, mode, selected, onDragging }: { session: Se
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} size={SIZE} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={SIZE} />
             </button>
           </div>
         </div>

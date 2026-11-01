@@ -17,7 +17,7 @@ export type Decision = 'allow' | 'ask' | 'deny'
 export type ApprovalMode = 'ask_every' | 'ask_risky' | 'run_free'
 
 export const APPROVAL_MODES: readonly { id: ApprovalMode; name: string; help: string }[] = [
-  { id: 'ask_every', name: 'Ask every time', help: 'Approve each click, keystroke and scroll.' },
+  { id: 'ask_every', name: 'Ask every time', help: 'Approve each click, drag, keystroke and scroll.' },
   { id: 'ask_risky', name: 'Ask when risky', help: 'Approve Send, Submit, Delete, Return and similar.' },
   { id: 'run_free', name: 'Run free', help: 'No approvals. Blocked apps and password fields stay off-limits.' },
 ]
@@ -64,6 +64,8 @@ export interface PolicyContext {
   desktopBusy: boolean
   /** Name of the ghost holding the desktop, for the denial message. */
   desktopHolder?: string
+  /** A Glance task: it may look at the screen, never act. */
+  observeOnly?: boolean
 }
 
 export const DEFAULT_POLICY: PolicyConfig = {
@@ -89,7 +91,7 @@ export const DEFAULT_POLICY: PolicyConfig = {
   limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5 },
 }
 
-const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll'])
+const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -126,10 +128,14 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
   }
 }
 
-/** The ask-when-risky verdict, which the approval mode then relaxes or tightens. */
+/**
+ * The ask-when-risky verdict, which the approval mode then relaxes or tightens.
+ * An ask's reason says why it is risky; the approval card already names the action.
+ */
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in KiroGo.')
+  if (ctx.observeOnly && action.kind !== 'observe' && action.kind !== 'wait') return deny('observe_only', 'Glance only looks at the screen; it never clicks or types.')
   if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another ghost'} is using the desktop right now. Only one ghost can use it at a time.`)
 
   // 2. Limits.
@@ -139,44 +145,55 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   if (ctx.consecutiveErrors >= limits.maxConsecutiveErrors) return deny('limit_errors', `${limits.maxConsecutiveErrors} actions in a row failed, so KiroGo stopped this task.`)
 
   const app = action.app
+  // A drag touches two places; both ends are judged.
+  const apps = action.kind === 'drag' ? [app, action.dropApp] : [app]
   // 3. KiroGo itself: the ghost must never click its own approval buttons.
-  if (app && ctx.selfPids.includes(app.pid)) return deny('self', 'The ghost can’t operate KiroGo itself.')
+  if (apps.some((a) => a && ctx.selfPids.includes(a.pid))) return deny('self', 'The ghost can’t operate KiroGo itself.')
 
   // 4. Blocked apps, for every kind of action including observation.
-  if (app && config.blockedApps.includes(app.bundleId)) return deny('blocked_app', `${appName(app)} is blocked in KiroGo’s settings.`)
+  const blocked = apps.find((a) => a && config.blockedApps.includes(a.bundleId))
+  if (blocked) return deny('blocked_app', `${appName(blocked)} is blocked in KiroGo’s settings.`)
 
   // 5. Password fields.
   if ('target' in action && action.target?.secure) return deny('secure_field', 'The ghost never touches password fields.')
+  if (action.kind === 'drag' && action.dropTarget?.secure) return deny('secure_field', 'The ghost never touches password fields.')
 
   switch (action.kind) {
     case 'observe':
     case 'wait':
       return allow('read_only')
     case 'open_app':
-      return config.askApps.includes(action.app.bundleId) ? ask('ask_app', `Open ${appName(action.app)}?`) : allow('open_app')
+      return config.askApps.includes(action.app.bundleId) ? ask('ask_app', `You asked to approve everything in ${appName(action.app)}.`) : allow('open_app')
     default:
       break
   }
 
-  if (INPUT_KINDS.has(action.kind) && app && config.askApps.includes(app.bundleId)) {
-    return ask('ask_app', `Every action in ${appName(app)} needs your approval.`)
-  }
+  const askApp = INPUT_KINDS.has(action.kind) ? apps.find((a) => a && config.askApps.includes(a.bundleId)) : undefined
+  if (askApp) return ask('ask_app', `Every action in ${appName(askApp)} needs your approval.`)
 
   switch (action.kind) {
     case 'click': {
       const label = action.target?.label ?? ''
       const word = matchRiskyWord(label, config.riskyWords)
-      if (word) return ask('risky_label', `Click “${label.trim()}” in ${appName(app)}? It looks like it could ${word.toLowerCase()} something.`)
+      if (word) return ask('risky_label', `“${label.trim()}” sounds like it could ${word.toLowerCase()} something.`)
       return allow('click')
     }
     case 'type':
-      if (action.hasNewline) return ask('type_newline', `Type ${action.textLength} characters ending in Return? Return can submit a form.`)
+      if (action.hasNewline) return ask('type_newline', 'It ends in Return, which can submit a form.')
       return allow('type')
     case 'keys':
-      if (config.askKeys.includes(action.keys)) return ask('risky_keys', `Press ${formatKeys(action.keys)} in ${appName(app)}?`)
+      if (config.askKeys.includes(action.keys)) return ask('risky_keys', `${formatKeys(action.keys)} can submit, close or quit things.`)
       return allow('keys')
     case 'scroll':
       return allow('scroll')
+    case 'drag': {
+      for (const t of [action.target, action.dropTarget]) {
+        const label = t?.label ?? ''
+        const word = matchRiskyWord(label, config.riskyWords)
+        if (word) return ask('risky_label', `“${label.trim()}” sounds like it could ${word.toLowerCase()} something.`)
+      }
+      return allow('drag')
+    }
   }
 }
 

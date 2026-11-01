@@ -103,3 +103,94 @@ export const CopyIcon = () => (
     <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
   </svg>
 )
+
+export const MicIcon = () => (
+  <svg {...base}>
+    <rect x="9" y="3.5" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" />
+  </svg>
+)
+
+/** Glance: look at the screen. */
+export const EyeIcon = () => (
+  <svg {...base}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+)
+
+/** Crew: one lead, two helpers. */
+export const CrewIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="7.5" r="3" />
+    <path d="M6.5 19.5a5.5 5.5 0 0 1 11 0" />
+    <circle cx="4.5" cy="11" r="2" />
+    <circle cx="19.5" cy="11" r="2" />
+  </svg>
+)
+
+export const ListIcon = () => (
+  <svg {...base}>
+    <path d="M9 6.5h10.5M9 12h10.5M9 17.5h10.5" />
+    <circle cx="4.75" cy="6.5" r="0.75" fill="currentColor" />
+    <circle cx="4.75" cy="12" r="0.75" fill="currentColor" />
+    <circle cx="4.75" cy="17.5" r="0.75" fill="currentColor" />
+  </svg>
+)
+
+/** Wardrobe: a coat hanger. */
+export const HangerIcon = () => (
+  <svg {...base}>
+    <path d="M12 9.5V8.2a2.2 2.2 0 1 0-2.2-2.2" />
+    <path d="M12 9.5l8.6 6.3a1.5 1.5 0 0 1-.9 2.7H4.3a1.5 1.5 0 0 1-.9-2.7z" />
+  </svg>
+)
+
+export const GearIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 2.75v2.5M12 18.75v2.5M21.25 12h-2.5M5.25 12h-2.5M18.54 5.46l-1.77 1.77M7.23 16.77l-1.77 1.77M18.54 18.54l-1.77-1.77M7.23 7.23L5.46 5.46" />
+  </svg>
+)
+
+export const BackIcon = () => (
+  <svg {...base}>
+    <path d="M14.5 6l-6 6 6 6" />
+  </svg>
+)
+
+/** Open in the full panel. */
+export const ExpandIcon = () => (
+  <svg {...base}>
+    <path d="M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5l-6 6M4.5 19.5l6-6" />
+  </svg>
+)
+
+/** Ghosts hidden from the desktop. */
+export const EyeOffIcon = () => (
+  <svg {...base}>
+    <path d="M9.9 5.7A9.8 9.8 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12a17 17 0 0 1-2.6 3.4M6.3 7.2C3.9 8.9 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1M3.5 3.5l17 17" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  </svg>
+)
+
+export const PencilIcon = () => (
+  <svg {...base}>
+    <path d="M14.5 5.5l4 4M4.5 19.5l1-4.5L15.8 4.7a1.4 1.4 0 0 1 2 0l1.5 1.5a1.4 1.4 0 0 1 0 2L9 18.5z" />
+  </svg>
+)
+
+/** Personality: a four-point sparkle. */
+export const SparkleIcon = () => (
+  <svg {...base}>
+    <path d="M12 3.5c.6 4.4 2.1 5.9 6.5 6.5-4.4.6-5.9 2.1-6.5 6.5-.6-4.4-2.1-5.9-6.5-6.5 4.4-.6 5.9-2.1 6.5-6.5zM18.5 15.5c.3 1.9.9 2.5 2.5 2.8-1.6.3-2.2.9-2.5 2.7-.3-1.8-.9-2.4-2.5-2.7 1.6-.3 2.2-.9 2.5-2.8z" />
+  </svg>
+)
+
+/** Tokens, the wardrobe's currency. */
+export const TokenIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5v9M9 10l3-2.5 3 2.5M9 14l3 2.5 3-2.5" />
+  </svg>
+)

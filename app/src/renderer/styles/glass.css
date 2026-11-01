@@ -1,0 +1,99 @@
+/*
+ * Glass: the panel and the quick bar sit on the window's native blur (vibrancy) and take
+ * their color from the ghost you are talking to. --tint is that ghost's mascot color,
+ * set on :root by the window; every accent below is mixed from it, always toward white
+ * for fills (so dark ink on them stays above 4.5:1 for any tint) and toward the text
+ * color for accent text.
+ *
+ * Overrides tokens.css for these two windows only. The overlay keeps opaque surfaces,
+ * because its approval bubble floats over arbitrary desktop content.
+ */
+
+:root {
+  --tint: #c9b8fb;
+
+  --radius-s: 10px;
+  --radius-m: 20px;
+
+  --surface-0: color-mix(in srgb, var(--tint) 7%, rgb(22 22 27 / 0.74));
+  --surface-1: rgb(255 255 255 / 0.065);
+  --surface-2: rgb(255 255 255 / 0.1);
+  --surface-3: rgb(255 255 255 / 0.16);
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.15);
+  --text-1: #f5f5f7;
+  --text-2: rgb(235 235 245 / 0.74);
+  --text-3: rgb(235 235 245 / 0.56);
+
+  --accent: color-mix(in oklab, var(--tint) 70%, white);
+  --accent-hover: color-mix(in oklab, var(--tint) 60%, white);
+  --accent-pressed: color-mix(in oklab, var(--tint) 78%, white);
+  --on-accent: #17161c;
+  --accent-text: color-mix(in oklab, var(--tint) 55%, white);
+  --accent-soft: color-mix(in srgb, var(--tint) 20%, transparent);
+  --focus-ring: var(--accent-text);
+
+  /* The lit top edge every glass widget has. */
+  --rim: inset 0 1px 0 rgb(255 255 255 / 0.09), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.16), 0 6px 18px rgb(0 0 0 / 0.16);
+  --shadow-2: 0 2px 8px rgb(0 0 0 / 0.2), 0 18px 40px rgb(0 0 0 / 0.28);
+  --skeleton: rgb(255 255 255 / 0.06);
+  --skeleton-shine: rgb(255 255 255 / 0.11);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-0: color-mix(in srgb, var(--tint) 9%, rgb(244 244 247 / 0.8));
+    --surface-1: rgb(255 255 255 / 0.62);
+    --surface-2: rgb(0 0 0 / 0.045);
+    --surface-3: rgb(0 0 0 / 0.08);
+    --line: rgb(0 0 0 / 0.07);
+    --line-strong: rgb(0 0 0 / 0.13);
+    --text-1: #1d1d1f;
+    --text-2: #48484d;
+    --text-3: #6b6b71;
+    --accent-text: color-mix(in oklab, var(--tint) 48%, black);
+    --accent-soft: color-mix(in srgb, var(--tint) 18%, transparent);
+    --rim: inset 0 1px 0 rgb(255 255 255 / 0.8), inset 0 0 0 1px rgb(0 0 0 / 0.05);
+    --shadow-1: 0 1px 2px rgb(30 30 50 / 0.06), 0 6px 18px rgb(30 30 50 / 0.07);
+    --shadow-2: 0 2px 8px rgb(30 30 50 / 0.08), 0 18px 40px rgb(30 30 50 / 0.14);
+    --skeleton: rgb(0 0 0 / 0.05);
+    --skeleton-shine: rgb(0 0 0 / 0.08);
+  }
+}
+
+/* The ghost's color lights the glass from the top, and shifts when you switch ghosts. */
+@property --tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #c9b8fb;
+}
+
+:root {
+  transition: --tint 420ms var(--ease-out);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--tint) 38%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-full);
+  background: var(--line-strong) padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
+}

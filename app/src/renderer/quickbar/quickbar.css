@@ -1,0 +1,412 @@
+/*
+ * Quick bar: a floating HUD over whatever the user is doing. The window supplies the
+ * native blur (vibrancy); this layer tints it so text keeps AA contrast on any wallpaper.
+ * Glance borrows the observe hue and Crew the accent, the same colors those states have
+ * on the ghost.
+ */
+
+html,
+body,
+#root {
+  height: auto;
+  overflow: hidden;
+  background: transparent;
+}
+
+.qb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  border-radius: var(--radius-m);
+  background:
+    radial-gradient(90% 80% at 0% 0%, color-mix(in srgb, var(--tint) 22%, transparent), transparent 70%),
+    var(--surface-0);
+  box-shadow: var(--rim);
+  user-select: none;
+}
+
+/* ---- Input row ---- */
+
+.qb__main {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  /* Controls stay on the last line as the text grows upward. */
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.qb__who {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+
+.qb__input {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  caret-color: var(--accent-text);
+  font: inherit;
+  font-size: 19px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+  resize: none;
+  overflow-y: auto;
+  user-select: text;
+}
+
+/* The bar itself is the focus context, like Spotlight; the caret marks the field. */
+.qb__input:focus-visible {
+  outline: none;
+}
+
+.qb__input::placeholder {
+  color: var(--text-3);
+}
+
+.qb[data-listening] .qb__input {
+  color: var(--text-2);
+}
+
+.qb__mic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.qb__mic:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.qb__mic:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.qb__mic svg {
+  position: relative;
+  width: 18px;
+  height: 18px;
+}
+
+/* The ring breathes with the microphone level, so you can see it hears you. */
+.qb__mic-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(1);
+  transition:
+    transform 90ms linear,
+    opacity var(--dur) var(--ease-out);
+}
+
+.qb__mic[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.qb__mic[aria-pressed='true'] .qb__mic-ring {
+  opacity: 0.3;
+  transform: scale(calc(1 + var(--level, 0) * 0.55));
+}
+
+.qb__mic[data-state='finishing'] .qb__mic-ring,
+.qb__mic[data-state='starting'] .qb__mic-ring {
+  animation: qb-pulse 900ms var(--ease-wave) infinite;
+}
+
+@keyframes qb-pulse {
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+.qb__send {
+  width: 36px;
+  height: 36px;
+}
+
+/* ---- Ghosts and modes ---- */
+
+.qb__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+}
+
+.qb__ghosts,
+.qb__modes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.qb__ghost,
+.qb__mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.qb__ghost {
+  padding-left: var(--space-1);
+}
+
+.qb__ghost:hover,
+.qb__mode:hover {
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  color: var(--text-1);
+}
+
+.qb__ghost-name {
+  display: none;
+}
+
+.qb__ghost[aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.qb__ghost[aria-checked='true'] .qb__ghost-name {
+  display: inline;
+}
+
+.qb__ghost-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: var(--radius-full);
+  background: var(--hue-possess);
+}
+
+.qb__ghost-dot[data-ask] {
+  background: var(--hue-ask);
+}
+
+.qb__mode svg {
+  width: 15px;
+  height: 15px;
+}
+
+.qb__mode[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.qb__mode[aria-pressed='true']:first-child {
+  border-color: color-mix(in srgb, var(--hue-observe) 45%, transparent);
+  background: color-mix(in srgb, var(--hue-observe) 16%, transparent);
+  color: var(--observe-text);
+}
+
+.qb[data-mode='glance'] .qb__input {
+  caret-color: var(--observe-text);
+}
+
+/* ---- Reply ---- */
+
+.qb__feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+  animation: qb-in var(--dur-slow) var(--ease-out);
+}
+
+@keyframes qb-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.qb__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.qb__list:empty {
+  display: none;
+}
+
+.qb__reply.message__prose {
+  padding-left: 0;
+}
+
+.qb__reply .md {
+  font-size: 15px;
+}
+
+.qb__note {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.qb__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.qb__status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qb__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.qb__open:hover {
+  background: var(--accent-soft);
+}
+
+.qb__open svg {
+  width: 14px;
+  height: 14px;
+}
+
+.qb__approval {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--hue-ask) 45%, transparent);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--hue-ask) 12%, var(--surface-1));
+}
+
+.qb__approval-title {
+  font-weight: var(--weight-semibold);
+}
+
+.qb__approval-reason {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.qb__error {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: var(--text-small);
+}
+
+.qb__nudge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--hue-ask) 45%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--hue-ask) 12%, transparent);
+  color: var(--ask-text);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+/* ---- Hints ---- */
+
+.qb__hint {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.qb__hint kbd {
+  margin-right: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-s);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qb__mic-ring,
+  .qb__feed {
+    transition: none;
+    animation: none !important;
+  }
+
+  .qb__mic[aria-pressed='true'] .qb__mic-ring {
+    transform: none;
+  }
+}

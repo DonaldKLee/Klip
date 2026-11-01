@@ -1,10 +1,11 @@
 /**
  * Ghost identities. A look (color) owns its identity: the first time a color appears it
  * gets a Halloween name, and from then on that color always comes back with the same
- * name and costume, even after the ghost is closed.
+ * name, costume, hairstyle and personality, even after the ghost is closed.
  */
 
-import type { CostumeId } from './achievements'
+import type { CostumeId, HairId } from './achievements'
+import type { Personality } from './traits'
 
 export const MAX_GHOSTS = 5
 
@@ -33,6 +34,8 @@ export function isLook(v: unknown): v is LookId {
 export interface Identity {
   name: string
   costume: CostumeId | null
+  hair?: HairId | null
+  personality?: Personality
 }
 
 /** What each color is called and wears, kept across closing and reopening ghosts. */
@@ -47,12 +50,12 @@ export function pickIdentity(
   taken: readonly { name: string; look: LookId }[],
   remembered: RememberedLooks,
   rand: () => number,
-): { name: string; look: LookId; costume: CostumeId | null } | null {
+): ({ name: string; look: LookId; costume: CostumeId | null } & Pick<Identity, 'hair' | 'personality'>) | null {
   if (taken.length >= MAX_GHOSTS) return null
   const usedLooks = new Set(taken.map((t) => t.look))
   const look = LOOKS.find((l) => !usedLooks.has(l.id))!.id
   const known = remembered[look]
-  if (known) return { look, name: known.name, costume: known.costume }
+  if (known) return { look, name: known.name, costume: known.costume, hair: known.hair ?? null, personality: known.personality }
   const usedNames = new Set([...taken.map((t) => t.name), ...Object.values(remembered).map((r) => r!.name)])
   const free = HALLOWEEN_NAMES.filter((n) => !usedNames.has(n))
   const name = free[Math.min(free.length - 1, Math.floor(rand() * free.length))]!
@@ -60,9 +63,9 @@ export function pickIdentity(
 }
 
 /** The remembered identities, updated with what the given ghosts are called and wear now. */
-export function rememberLooks(remembered: RememberedLooks, ghosts: readonly { look: LookId; name: string; costume: CostumeId | null }[]): RememberedLooks {
+export function rememberLooks(remembered: RememberedLooks, ghosts: readonly ({ look: LookId; name: string; costume: CostumeId | null } & Pick<Identity, 'hair' | 'personality'>)[]): RememberedLooks {
   const next: RememberedLooks = { ...remembered }
-  for (const g of ghosts) next[g.look] = { name: g.name, costume: g.costume }
+  for (const g of ghosts) next[g.look] = { name: g.name, costume: g.costume, hair: g.hair ?? null, personality: g.personality }
   return next
 }
 

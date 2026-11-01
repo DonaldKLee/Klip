@@ -1,4 +1,5 @@
 import type { BackendId, BackendInfo } from '@shared/ipc'
+import type { PaceId } from '@shared/traits'
 import type { McpServerSpec } from '../ghost-hands'
 
 export interface TurnHandlers {
@@ -6,6 +7,8 @@ export interface TurnHandlers {
   onAgentText(segment: string, text: string, append: boolean): void
   /** Something the user should know that isn't the agent speaking. */
   onNotice(text: string): void
+  /** Tokens this turn used, as the CLI reports them (uncached input plus output). */
+  onUsage(tokens: number): void
   onEnd(result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void
 }
 
@@ -13,6 +16,8 @@ export interface TurnContext {
   cwd: string
   mcp: McpServerSpec
   ghostName: string
+  /** The ghost's pace, for CLIs that let KiroGo pick the model or effort. null: the CLI's default. */
+  pace: PaceId | null
 }
 
 export interface Backend {
@@ -42,7 +47,7 @@ The user's message:
 `
 }
 
-const GHOST_TOOLS = ['observe_screen', 'click_element', 'click_point', 'type_text', 'press_keys', 'scroll', 'open_app', 'wait']
+const GHOST_TOOLS = ['observe_screen', 'click_element', 'click_point', 'drag', 'type_text', 'press_keys', 'scroll', 'open_app', 'wait', 'crew_delegate', 'crew_wait']
 
 export function isGhostHandsTool(text: string): boolean {
   return text.includes('ghost-hands') || GHOST_TOOLS.some((t) => text.includes(t))
