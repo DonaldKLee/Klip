@@ -7,9 +7,24 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ActivityItem, ChatMessage } from '@shared/ipc'
+import type { ActivityItem, BackendId, ChatMessage } from '@shared/ipc'
 
 const KEEP = 300
+
+/**
+ * One conversation with a ghost. A ghost has many; each keeps its own messages and its
+ * own agent CLI context (`resume`: the CLI's thread or session id, not a secret).
+ */
+export interface ChatRecord {
+  id: string
+  ghostId: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  /** The agent CLI that holds this chat's context, and its id for the conversation. */
+  agent: BackendId | null
+  resume: string | null
+}
 
 export class Store {
   private db: DatabaseSync
@@ -40,28 +55,87 @@ export class Store {
         COMMIT;
       `)
     }
+    // v3: a ghost has many chats. Messages belong to a chat. A ghost's existing messages
+    // keep their key, which becomes the id of that ghost's first chat (created on load).
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 3) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages RENAME COLUMN session_id TO chat_id;
+        CREATE TABLE IF NOT EXISTS chats (
+          id TEXT PRIMARY KEY, ghost_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, agent TEXT, resume TEXT
+        );
+        CREATE INDEX IF NOT EXISTS chats_by_ghost ON chats (ghost_id, updated_at);
+        UPDATE meta SET value = '3' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
   }
 
-  /** Give messages from before multiple ghosts existed to `sessionId`. */
-  adoptOrphanMessages(sessionId: string): void {
-    this.db.prepare(`UPDATE messages SET session_id = ? WHERE session_id = ''`).run(sessionId)
+  chats(ghostId: string): ChatRecord[] {
+    const rows = this.db.prepare(`SELECT * FROM chats WHERE ghost_id = ? ORDER BY updated_at DESC`).all(ghostId) as Array<Record<string, unknown>>
+    return rows.map((r) => ({
+      id: String(r.id),
+      ghostId: String(r.ghost_id),
+      title: String(r.title ?? ''),
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+      agent: r.agent === 'kiro' || r.agent === 'claude' || r.agent === 'codex' ? r.agent : null,
+      resume: typeof r.resume === 'string' && r.resume ? r.resume : null,
+    }))
   }
 
-  messages(sessionId: string): ChatMessage[] {
+  saveChat(c: ChatRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO chats (id, ghost_id, title, created_at, updated_at, agent, resume) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at, agent = excluded.agent, resume = excluded.resume`,
+      )
+      .run(c.id, c.ghostId, c.title, c.createdAt, c.updatedAt, c.agent, c.resume)
+  }
+
+  /** The first user message of a chat, for naming chats from before titles existed. */
+  firstUserMessage(chatId: string): ChatMessage | null {
+    const r = this.db.prepare(`SELECT id, role, text, at FROM messages WHERE chat_id = ? AND role = 'user' ORDER BY at ASC LIMIT 1`).get(chatId) as ChatMessage | undefined
+    return r ? { ...r, at: Number(r.at) } : null
+  }
+
+  lastMessageAt(chatId: string): number | null {
+    const r = this.db.prepare(`SELECT MAX(at) AS at FROM messages WHERE chat_id = ?`).get(chatId) as { at: number | null } | undefined
+    return r?.at == null ? null : Number(r.at)
+  }
+
+  deleteChat(chatId: string): void {
+    this.db.prepare(`DELETE FROM messages WHERE chat_id = ?`).run(chatId)
+    this.db.prepare(`DELETE FROM chats WHERE id = ?`).run(chatId)
+  }
+
+  deleteChatsOf(ghostId: string): void {
+    for (const c of this.chats(ghostId)) this.deleteChat(c.id)
+    // Messages from before chats existed are keyed by the ghost id.
+    this.clearMessages(ghostId)
+  }
+
+  /** Give messages from before multiple ghosts existed to the chat `chatId`. */
+  adoptOrphanMessages(chatId: string): void {
+    this.db.prepare(`UPDATE messages SET chat_id = ? WHERE chat_id = ''`).run(chatId)
+  }
+
+  messages(chatId: string): ChatMessage[] {
     const rows = this.db
-      .prepare(`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE session_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
-      .all(sessionId, KEEP) as unknown as ChatMessage[]
+      .prepare(`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(chatId, KEEP) as unknown as ChatMessage[]
     return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at) }))
   }
 
-  saveMessage(sessionId: string, m: ChatMessage): void {
+  saveMessage(chatId: string, m: ChatMessage): void {
     this.db
-      .prepare(`INSERT INTO messages (id, session_id, role, text, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
-      .run(m.id, sessionId, m.role, m.text, m.at)
+      .prepare(`INSERT INTO messages (id, chat_id, role, text, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, chatId, m.role, m.text, m.at)
   }
 
-  clearMessages(sessionId: string): void {
-    this.db.prepare(`DELETE FROM messages WHERE session_id = ?`).run(sessionId)
+  clearMessages(chatId: string): void {
+    this.db.prepare(`DELETE FROM messages WHERE chat_id = ?`).run(chatId)
   }
 
   activity(): ActivityItem[] {

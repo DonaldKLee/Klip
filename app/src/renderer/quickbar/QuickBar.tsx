@@ -130,7 +130,7 @@ export function QuickBar() {
     } else if (meta && e.key.toLowerCase() === 'g') {
       e.preventDefault()
       setMode((m) => (m === 'glance' ? 'task' : 'glance'))
-    } else if (meta && e.key.toLowerCase() === 'e') {
+    } else if (meta && e.key.toLowerCase() === 'e' && snap?.labs.crew) {
       e.preventDefault()
       setMode((m) => (m === 'crew' ? 'task' : 'crew'))
     } else if (meta && e.key.toLowerCase() === 'd') {
@@ -244,9 +244,11 @@ export function QuickBar() {
             <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} title="Glance: look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
               <EyeIcon /> Glance
             </button>
-            <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Crew: this ghost leads and can hand parts to other ghosts (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
-              <CrewIcon /> Crew
-            </button>
+            {snap?.labs.crew && (
+              <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Crew: this ghost leads and can hand parts to other ghosts (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
+                <CrewIcon /> Crew
+              </button>
+            )}
           </div>
         </div>
 

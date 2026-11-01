@@ -9,6 +9,7 @@ import { useSnapshot } from '../shared/useSnapshot'
 import { useTint } from '../shared/useTint'
 import { Activity } from './Activity'
 import { Chat } from './Chat'
+import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
 import { Settings } from './Settings'
 import { Wardrobe } from './Wardrobe'
@@ -40,6 +41,38 @@ export function Panel() {
   const snap = useSnapshot()
   const [view, setView] = useState<ViewId>('chat')
   const backRef = useRef<HTMLButtonElement>(null)
+
+  // Opened from a ghost, ⌥⌘G or the Dock: show the requested view with the cursor in the
+  // message box, so the user can type straight away.
+  useEffect(
+    () =>
+      window.kirogo.onPanelShown(({ view: v }) => {
+        setView(v)
+        if (v !== 'chat') return
+        const focus = (tries: number) => {
+          const input = document.getElementById('task-input') as HTMLTextAreaElement | null
+          if (input && !input.disabled) {
+            input.focus()
+            input.setSelectionRange(input.value.length, input.value.length)
+          } else if (tries > 0) setTimeout(() => focus(tries - 1), 40)
+        }
+        requestAnimationFrame(() => focus(5))
+      }),
+    [],
+  )
+
+  // Esc in the chat puts the panel away, like the quick bar. Open menus and dictation
+  // take Esc first.
+  useEffect(() => {
+    if (view !== 'chat') return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (document.querySelector('.mode__menu, .chatbar__menu, [role="alertdialog"]')) return
+      void window.kirogo.hidePanel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [view])
 
   useEffect(() => {
     if (view !== 'chat') backRef.current?.focus()
@@ -106,7 +139,10 @@ export function Panel() {
           </nav>
         </header>
 
-        {snap ? <GhostSwitcher snap={snap} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
+        <aside className="sidebar" aria-label="Ghosts and chats">
+          {snap ? <GhostSwitcher snap={snap} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
+          {session && <SideChats session={session} onOpen={() => setView('chat')} />}
+        </aside>
 
         {session && view === 'chat' && (
           <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${personalityLabel(session.personality)}, ${agentName(session) ?? 'no agent'}. Edit name, personality and agent`}>

@@ -67,6 +67,14 @@ export interface Point {
   y: number
 }
 
+/** A chat in a ghost's history, for the chat list. */
+export interface ChatSummary {
+  id: string
+  /** From the first message; empty for a chat with no messages yet. */
+  title: string
+  updatedAt: number
+}
+
 /** One ghost: an agent CLI conversation with its own name, look and state. */
 export interface SessionView {
   id: string
@@ -80,6 +88,9 @@ export interface SessionView {
   backend: BackendId | null
   ghost: GhostState
   messages: ChatMessage[]
+  /** The chat shown, and this ghost's chats newest first. */
+  chatId: string
+  chats: ChatSummary[]
   approval: ApprovalRequest | null
   taskRunning: boolean
   /** This ghost holds the desktop (screen, mouse and keyboard). */
@@ -106,6 +117,14 @@ export interface CrewJobView {
 }
 
 /** How a prompt should run, chosen by the user where they typed it. */
+/** Experimental features, off by default, switched on in Settings under Labs. */
+export type LabId = 'crew'
+
+export interface Labs {
+  /** A ghost may lead a task and hand parts of it to other ghosts. */
+  crew: boolean
+}
+
 export interface PromptOptions {
   /** Lead the task as a crew: the ghost may hand parts to other ghosts. */
   crew?: boolean
@@ -154,6 +173,7 @@ export interface AppSnapshot {
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
   shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null }
+  labs: Labs
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
@@ -179,6 +199,16 @@ export interface KiroGoApi {
   setGhostBackend(sessionId: string, id: BackendId | null): Promise<void>
   clearHistory(sessionId: string): Promise<void>
   /** Resolves with an error message if the name was rejected. */
+  /** The panel was opened for typing: show `view` and put the cursor in the message box. */
+  onPanelShown(listener: (e: { view: 'chat' | 'settings' }) => void): () => void
+  /** Put the panel away (Esc in the chat). */
+  hidePanel(): Promise<void>
+  /** Turn an experimental feature on or off (Settings, Labs). */
+  setLab(id: LabId, on: boolean): Promise<void>
+  /** Start a fresh chat with this ghost. Its other chats keep their history and context. */
+  newChat(sessionId: string): Promise<void>
+  openChat(sessionId: string, chatId: string): Promise<void>
+  deleteChat(sessionId: string, chatId: string): Promise<void>
   renameGhost(sessionId: string, name: string): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>

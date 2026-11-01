@@ -146,6 +146,15 @@ export class CodexBackend implements Backend {
     this.threadId = null
   }
 
+  resumeRef(): string | null {
+    return this.threadId
+  }
+
+  /** `codex exec resume <id>` picks the thread up, also after KiroGo restarts. */
+  resumeFrom(ref: string): void {
+    this.threadId = ref
+  }
+
   dispose(): void {
     this.cancel()
   }

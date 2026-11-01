@@ -194,3 +194,17 @@ export const TokenIcon = () => (
     <path d="M12 7.5v9M9 10l3-2.5 3 2.5M9 14l3 2.5 3-2.5" />
   </svg>
 )
+
+/** A page with a pencil: start a new chat. */
+export const ComposeIcon = () => (
+  <svg {...base}>
+    <path d="M11 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+    <path d="M17.5 4.5a1.8 1.8 0 0 1 2.5 2.5L13 14l-3.2.7.7-3.2z" />
+  </svg>
+)
+
+export const TrashIcon = () => (
+  <svg {...base}>
+    <path d="M5 7h14M10 7V5h4v2M7 7l.8 11.2A1.5 1.5 0 0 0 9.3 19.5h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7" />
+  </svg>
+)

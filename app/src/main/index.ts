@@ -45,6 +45,11 @@ app.whenReady().then(async () => {
   handle(CH.setGhostBackend, (_e, id, backendId) => c.setGhostBackend(id, backendId))
   handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
   handle(CH.renameGhost, (_e, id, name) => c.renameGhost(id, name))
+  handle(CH.newChat, (_e, id) => c.newChat(id))
+  handle(CH.setLab, (_e, id, on) => c.setLab(id, on))
+  handle(CH.hidePanel, () => c.hidePanel())
+  handle(CH.openChat, (_e, id, chatId) => c.openChat(id, chatId))
+  handle(CH.deleteChat, (_e, id, chatId) => c.deleteChat(id, chatId))
   handle(CH.setGhostHidden, (_e, id, hidden) => c.setGhostHidden(id, hidden))
   handle(CH.setAllHidden, (_e, hidden) => c.setAllHidden(hidden))
   handle(CH.startDictation, () => c.startDictation())
@@ -69,6 +74,20 @@ app.whenReady().then(async () => {
     const wanted = Math.min(5, Number(process.env.KIROGO_CAPTURE_GHOSTS ?? 0))
     for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
     setTimeout(async () => {
+      // KIROGO_CAPTURE_OPEN=1 opens the selected ghost's panel the way a ghost click does,
+      // then records where the panel sits and what has focus.
+      if (process.env.KIROGO_CAPTURE_OPEN) {
+        const snap = c.snapshot()
+        c.hidePanel()
+        c.openGhost(snap.selectedId)
+        await new Promise((r) => setTimeout(r, 900))
+        const panel = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('panel'))
+        if (panel) {
+          const focused = await panel.webContents.executeJavaScript(`document.activeElement?.id || document.activeElement?.tagName`)
+          const { screen } = await import('electron')
+          writeFileSync(join(captureDir, 'open.json'), JSON.stringify({ focused, bounds: panel.getBounds(), workArea: screen.getPrimaryDisplay().workArea, isFocused: panel.isFocused() }))
+        }
+      }
       // KIROGO_CAPTURE_SYSTEM=1 also takes a system screenshot, to check the ghosts stay out of it.
       if (process.env.KIROGO_CAPTURE_SYSTEM) {
         const { execFile } = await import('node:child_process')
@@ -78,6 +97,21 @@ app.whenReady().then(async () => {
         const url = win.webContents.getURL()
         const name = url.includes('overlay') ? 'overlay' : url.includes('quickbar') ? 'quickbar' : 'panel'
         if (name !== 'overlay' && !win.isVisible()) win.showInactive()
+        // KIROGO_CAPTURE_DRAFT types a draft (\n for new lines) into the panel's composer first.
+        const draft = process.env.KIROGO_CAPTURE_DRAFT
+        if (name === 'panel' && draft) {
+          await win.webContents.executeJavaScript(
+            `(() => { const el = document.querySelector('#task-input'); if (!el) return; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, ${JSON.stringify(draft.replace(/\\n/g, '\n'))}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+          )
+          await new Promise((r) => setTimeout(r, 300))
+          const h = await win.webContents.executeJavaScript(`JSON.stringify({ style: document.querySelector('#task-input')?.style.height, actual: document.querySelector('#task-input')?.getBoundingClientRect().height, scroll: document.querySelector('#task-input')?.scrollHeight })`)
+          writeFileSync(join(captureDir, 'composer.json'), h)
+        }
+        // KIROGO_CAPTURE_CLICK=<css selector> clicks something in the panel first (to open a menu).
+        if (name === 'panel' && process.env.KIROGO_CAPTURE_CLICK) {
+          await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(process.env.KIROGO_CAPTURE_CLICK)})?.click()`)
+          await new Promise((r) => setTimeout(r, 400))
+        }
         const image = await win.webContents.capturePage()
         writeFileSync(join(captureDir, `${name}.png`), image.toPNG())
         if (name === 'overlay') {

@@ -3,7 +3,9 @@
  * - overlay: transparent, click-through, covers the primary display, sits above
  *   full-screen apps on every Space. It never takes focus, so clicking the ghost or its
  *   approval bubble leaves the app the ghost is working in focused.
- * - panel: an ordinary window for chat, activity, wardrobe and settings.
+ * - panel: an ordinary window for chat, activity, wardrobe and settings. It always opens
+ *   in the same place, centered on the screen like the quick bar, so it never jumps to
+ *   wherever the clicked ghost happens to be.
  * - quick bar: a floating, non-activating bar summoned by a global shortcut, for asking
  *   a ghost something (typed or spoken) without leaving the app the user is in.
  */
@@ -12,8 +14,10 @@ import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import type { AppSnapshot } from '@shared/ipc'
 
-const PANEL_WIDTH = 400
-const PANEL_HEIGHT = 640
+/** Wide enough for the sidebar layout (ghosts and chats beside the conversation). */
+const PANEL_WIDTH = 860
+const PANEL_HEIGHT = 720
+const PANEL_MARGIN = 48
 const QUICK_WIDTH = 640
 const QUICK_MIN_HEIGHT = 64
 const QUICK_MAX_HEIGHT = 520
@@ -47,7 +51,7 @@ export class Windows {
   private interactive = false
   private forceClickThrough = false
 
-  /** `getAnchor` gives the selected ghost's position, so the panel opens beside it. */
+  /** `getAnchor` gives the selected ghost's position, used as a default home. */
   constructor(private getAnchor: () => { x: number; y: number } | null) {}
 
   displayBounds(): Rectangle {
@@ -115,9 +119,10 @@ export class Windows {
   }
 
   createPanel(): BrowserWindow {
+    const size = this.panelSize()
     const win = new BrowserWindow({
-      width: PANEL_WIDTH,
-      height: PANEL_HEIGHT,
+      width: size.width,
+      height: size.height,
       minWidth: 360,
       minHeight: 520,
       show: false,
@@ -207,25 +212,38 @@ export class Windows {
     if (current !== h) win.setContentSize(w, h)
   }
 
+  /** The panel's opening size: large, but never more than the screen minus a margin. */
+  private panelSize(): { width: number; height: number } {
+    const wa = screen.getPrimaryDisplay().workArea
+    return {
+      width: Math.min(PANEL_WIDTH, wa.width - PANEL_MARGIN * 2),
+      height: Math.min(PANEL_HEIGHT, wa.height - PANEL_MARGIN * 2),
+    }
+  }
+
+  /** Centered on the primary display's work area, every time it opens. */
   private placePanel(): void {
     const win = this.panel
     if (!win) return
-    const b = this.displayBounds()
     const wa = screen.getPrimaryDisplay().workArea
-    const home = this.home()
-    const [w, h] = win.getSize() as [number, number]
-    // Beside the ghost, on the side with more room.
-    const left = home.x + b.x > wa.x + wa.width / 2
-    const x = left ? home.x + b.x - w - 12 : home.x + b.x + GHOST_SIZE + 12
-    const y = Math.min(Math.max(home.y + b.y + GHOST_SIZE - h, wa.y + 8), wa.y + wa.height - h - 8)
-    win.setPosition(Math.round(Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - w - 8))), Math.round(y))
+    const { width, height } = this.panelSize()
+    win.setBounds({ x: Math.round(wa.x + (wa.width - width) / 2), y: Math.round(wa.y + (wa.height - height) / 2), width, height })
   }
 
-  showPanel(focus = true): void {
+  /**
+   * Open the panel in its fixed spot. With focus, the renderer is told to put the cursor
+   * in the message box (and to show `view`), so the user can type straight away.
+   */
+  showPanel(focus = true, view: 'chat' | 'settings' = 'chat'): void {
     const win = this.panel ?? this.createPanel()
     if (!win.isVisible()) this.placePanel()
-    if (focus) win.show()
-    else win.showInactive()
+    if (focus) {
+      win.show()
+      win.focus()
+      const send = () => win.webContents.send('kirogo:panel-shown', { view })
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+      else send()
+    } else win.showInactive()
   }
 
   togglePanel(): void {
@@ -234,14 +252,16 @@ export class Windows {
     else this.showPanel(true)
   }
 
+  hidePanel(): void {
+    if (this.panel?.isVisible()) this.panel.hide()
+  }
+
   panelOpen(): boolean {
     return Boolean(this.panel?.isVisible() && this.panel.isFocused())
   }
 
-  /** Move an open panel next to the newly selected ghost. */
-  followSelection(): void {
-    if (this.panel?.isVisible()) this.placePanel()
-  }
+  /** The panel stays where it is when the selected ghost changes (it used to follow). */
+  followSelection(): void {}
 
   /** The renderer reports when the pointer is over the ghost or its bubble. */
   setInteractive(interactive: boolean): void {

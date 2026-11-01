@@ -29,6 +29,10 @@ export interface Backend {
   cancel(): void
   /** Forget the conversation; the next prompt starts fresh. */
   reset(): void
+  /** The CLI's own id for this conversation (thread or session), once it has one. */
+  resumeRef(): string | null
+  /** Continue a conversation the CLI saved earlier. The next prompt resumes it. */
+  resumeFrom(ref: string): void
   dispose(): void
 }
 

@@ -1,5 +1,7 @@
 # Design: quick bar, voice, Glance and Crew
 
+> **Crew is a Labs feature** (D24): off by default, switched on in Settings → Labs. With it off, crew requests run as ordinary tasks.
+
 Status: implemented. Related HLD decisions: D18 to D21.
 
 KiroGo was a chat panel beside a ghost. These four features make it something you use mid-task without opening anything: summon it from any app, talk instead of typing, ask about what you are looking at, and let several ghosts split one job.

@@ -74,6 +74,8 @@ During ghost tasks, only ghost-hands is connected to the agent. Tools from your 
 
 Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-level design](docs/02-high-level-design.md).
 
+**Labs.** Crew (one ghost leads and hands parts of a task to the others) is off by default. Turn it on in Settings → Labs.
+
 ## Tests
 
 ```sh

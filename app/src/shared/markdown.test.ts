@@ -39,7 +39,8 @@ describe('markdown properties', () => {
 
   it('keeps the words of plain text', () => {
     fc.assert(
-      fc.property(fc.stringMatching(/^[A-Za-z0-9 ,.?!']{1,120}$/), (s) => {
+      // Text starting like "3. " or "1) " is a numbered list in Markdown, so it is left out.
+      fc.property(fc.stringMatching(/^[A-Za-z0-9 ,.?!']{1,120}$/).filter((s) => !/^\s*\d+[.)]\s/.test(s)), (s) => {
         expect(plainText(parseBlocks(s)).replace(/\s+/g, ' ').trim()).toBe(s.replace(/\s+/g, ' ').trim())
       }),
     )

@@ -7,6 +7,7 @@ import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useCountdown } from '../shared/useSnapshot'
 import { isReady } from '../shared/setup'
+import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { ModePicker } from './ModePicker'
 import { SetupSteps } from './SetupSteps'
@@ -20,16 +21,17 @@ const EXAMPLES = [
 export function Chat({ snap, session, onOpenSettings }: { snap: AppSnapshot | null; session: SessionView | null; onOpenSettings: () => void }) {
   if (!snap || !session) return <ChatSkeleton />
   if (!isReady(snap) && !session.taskRunning) return <SetupSteps snap={snap} onOpenSettings={onOpenSettings} />
-  // Remount per ghost so each keeps its own draft and scroll position.
-  return <ChatReady key={session.id} snap={snap} session={session} />
+  // Remount per ghost and per chat, so each keeps its own draft and scroll position.
+  return <ChatReady key={`${session.id}:${session.chatId}`} snap={snap} session={session} />
 }
 
 const drafts = new Map<string, string>()
 
 function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView }) {
-  const [draft, setDraftState] = useState(() => drafts.get(session.id) ?? '')
+  const draftKey = `${session.id}:${session.chatId}`
+  const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '')
   const setDraft = (v: string) => {
-    drafts.set(session.id, v)
+    drafts.set(draftKey, v)
     setDraftState(v)
   }
   const [sending, setSending] = useState(false)
@@ -71,7 +73,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
     if (!t || running || sending) return
     setSending(true)
     try {
-      await window.kirogo.sendPrompt(session.id, t, { crew })
+      await window.kirogo.sendPrompt(session.id, t, { crew: crew && snap.labs.crew })
       setDraft('')
     } finally {
       setSending(false)
@@ -105,6 +107,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
 
   return (
     <div className="chat">
+      <ChatBar session={session} />
       <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
         {session.messages.length === 0 ? (
           <div className="empty">
@@ -183,16 +186,18 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         )}
         <div className="composer__bar">
           <ModePicker mode={snap.approvalMode} />
-          <button
-            type="button"
-            className="composer__toggle"
-            aria-pressed={crew}
-            disabled={running}
-            title="Crew: this ghost leads and can hand parts of the task to other ghosts"
-            onClick={() => setCrew((c) => !c)}
-          >
-            <CrewIcon /> Crew
-          </button>
+          {snap.labs.crew && (
+            <button
+              type="button"
+              className="composer__toggle"
+              aria-pressed={crew}
+              disabled={running}
+              title="Crew: this ghost leads and can hand parts of the task to other ghosts"
+              onClick={() => setCrew((c) => !c)}
+            >
+              <CrewIcon /> Crew
+            </button>
+          )}
           <span className="composer__spacer" />
           {!running && (
             <button

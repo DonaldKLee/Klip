@@ -177,6 +177,20 @@ export function Settings({ snap, session }: { snap: AppSnapshot | null; session:
         )}
       </section>
 
+      <section className="section" aria-labelledby="s-labs">
+        <h2 id="s-labs" className="section__title">
+          Labs
+        </h2>
+        <p className="section__note">Experimental features. They work, but are rough around the edges and off unless you turn them on.</p>
+        <label className="switch">
+          <span className="switch__text">
+            <span className="switch__label">Crew</span>
+            <span className="switch__help">A ghost can lead a task and hand parts of it to your other ghosts. Every helper still goes through the same safety checks and approvals.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={snap.labs.crew} onChange={(e) => void window.kirogo.setLab('crew', e.target.checked)} />
+        </label>
+      </section>
+
       <footer className="about">KiroGo 0.1.0 · MIT License · Built for Kiroween 2026</footer>
     </div>
   )

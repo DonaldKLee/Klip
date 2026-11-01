@@ -10,6 +10,8 @@ import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
 import type { Backend } from './backends/types'
+import type { ChatRecord } from './store'
+import { LISTED_CHATS } from '@shared/chats'
 
 export interface Task {
   id: string
@@ -47,6 +49,8 @@ export interface SessionRecord {
   hidden?: boolean
   /** This ghost's own agent CLI; unset follows the default in Settings. */
   backend?: BackendId | null
+  /** The chat the panel shows for this ghost. */
+  chatId?: string
 }
 
 export function makeBackend(id: BackendId): Backend {
@@ -62,6 +66,11 @@ export class Session {
   renamedFrom: string | null = null
   backend: Backend | null = null
   backendId: BackendId | null = null
+  /** This ghost's chats, newest first. Never empty once loaded. */
+  chats: ChatRecord[] = []
+  chatId = ''
+  /** The chat whose context the backend instance holds; null means it holds none yet. */
+  backendChat: string | null = null
   settleTimer: NodeJS.Timeout | null = null
   readonly approvals: Approvals
 
@@ -86,6 +95,7 @@ export class Session {
       this.backend?.dispose()
       this.backend = makeBackend(id)
       this.backendId = id
+      this.backendChat = null
     }
     return this.backend
   }
@@ -105,6 +115,8 @@ export class Session {
       backend: this.record.backend ?? null,
       ghost: this.ghost,
       messages: this.messages,
+      chatId: this.chatId,
+      chats: this.chats.slice(0, LISTED_CHATS).map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt })),
       approval: this.approvals.current,
       taskRunning: this.task !== null,
       hasDesktop,

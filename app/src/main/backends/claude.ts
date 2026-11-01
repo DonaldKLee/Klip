@@ -160,6 +160,15 @@ export class ClaudeBackend implements Backend {
     this.sessionId = null
   }
 
+  resumeRef(): string | null {
+    return this.sessionId
+  }
+
+  /** `claude -p --resume <id>` continues the session; it is stored per working folder. */
+  resumeFrom(ref: string): void {
+    this.sessionId = ref
+  }
+
   dispose(): void {
     this.cancel()
   }

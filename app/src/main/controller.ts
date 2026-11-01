@@ -12,11 +12,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, globalShortcut, shell } from 'electron'
+import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { addUsage, balance, buy, costume, hairstyle, item, parseBank, type ItemId, type TokenBank } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { MAX_GHOSTS, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
-import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
+import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import type { Action, InboundMessage } from '@shared/protocol'
 import { parsePersonality, personalityPrompt } from '@shared/traits'
@@ -29,7 +30,7 @@ import { CH } from './channels'
 import { DictationHost } from './dictation'
 import { locateUv, probe, serverSpec } from './ghost-hands'
 import { Session, type SessionRecord, type Task } from './session'
-import { Store } from './store'
+import { Store, type ChatRecord } from './store'
 import { Windows } from './windows'
 
 const SETTLE_MS = 2600
@@ -81,6 +82,8 @@ export class Controller {
   /** Name and costume per color, kept after a ghost closes. */
   private looks: RememberedLooks
   private allHidden: boolean
+  /** Experimental features; off unless the user turns them on under Labs. */
+  private labs: Labs
   private jobs = new Map<string, CrewJob>()
   /** Called whenever a crew job finishes or a lead stops, to wake crew_wait calls. */
   private jobListeners = new Set<() => void>()
@@ -109,6 +112,8 @@ export class Controller {
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
+    const savedLabs = this.store.get<Partial<Labs>>('labs', {})
+    this.labs = { crew: savedLabs.crew === true }
     this.windows = new Windows(() => (this.selected() ? this.selected()!.record.home : null))
     this.bridge = new BridgeServer(join(data, 'run'), {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
@@ -138,8 +143,8 @@ export class Controller {
       const first = this.createGhost(false)
       // Messages from before multiple ghosts existed belong to the first ghost.
       if (first) {
-        this.store.adoptOrphanMessages(first.id)
-        first.messages = this.store.messages(first.id)
+        this.store.adoptOrphanMessages(first.chatId)
+        first.messages = this.store.messages(first.chatId)
       }
     }
     const saved = this.store.get<string | null>('selectedSession', null)
@@ -148,9 +153,92 @@ export class Controller {
 
   private addSession(record: SessionRecord): Session {
     const s = new Session(record, () => this.emit())
-    s.messages = this.store.messages(record.id)
+    s.chats = this.store.chats(record.id)
+    if (s.chats.length === 0) {
+      // A ghost from before chats existed: its messages are keyed by its own id, so that
+      // becomes the id of its first chat.
+      const first = this.store.firstUserMessage(record.id)
+      const chat: ChatRecord = { id: record.id, ghostId: record.id, title: first ? chatTitle(first.text) : '', createdAt: record.createdAt, updatedAt: this.store.lastMessageAt(record.id) ?? record.createdAt, agent: null, resume: null }
+      this.store.saveChat(chat)
+      s.chats = [chat]
+    }
+    s.chatId = s.chats.some((c) => c.id === record.chatId) ? record.chatId! : s.chats[0]!.id
+    s.messages = this.store.messages(s.chatId)
     this.sessions.set(record.id, s)
     return s
+  }
+
+  private currentChat(s: Session): ChatRecord {
+    return s.chats.find((c) => c.id === s.chatId)!
+  }
+
+  private touchChat(s: Session, patch: Partial<ChatRecord>): void {
+    const c = { ...this.currentChat(s), ...patch, updatedAt: Date.now() }
+    s.chats = [c, ...s.chats.filter((x) => x.id !== c.id)]
+    this.store.saveChat(c)
+  }
+
+  private showChat(s: Session, chatId: string): void {
+    s.chatId = chatId
+    s.messages = this.store.messages(chatId)
+    s.record = { ...s.record, chatId }
+    this.saveSessions()
+    this.emit()
+  }
+
+  /** A fresh chat with the same ghost. Reuses the current chat if it is still empty. */
+  newChat(sessionId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || s.task) return
+    if (s.messages.length === 0) return
+    const now = Date.now()
+    const chat: ChatRecord = { id: randomUUID(), ghostId: s.id, title: '', createdAt: now, updatedAt: now, agent: null, resume: null }
+    this.store.saveChat(chat)
+    s.chats = [chat, ...s.chats]
+    this.showChat(s, chat.id)
+  }
+
+  openChat(sessionId: unknown, chatId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || s.task || typeof chatId !== 'string' || !s.chats.some((c) => c.id === chatId) || chatId === s.chatId) return
+    this.showChat(s, chatId)
+  }
+
+  deleteChat(sessionId: unknown, chatId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof chatId !== 'string' || !s.chats.some((c) => c.id === chatId)) return
+    if (s.task && chatId === s.chatId) return
+    const next = chatAfterDelete(s.chats, chatId, s.chatId)
+    this.store.deleteChat(chatId)
+    s.chats = s.chats.filter((c) => c.id !== chatId)
+    if (s.backendChat === chatId) s.backendChat = null
+    if (next) {
+      if (next !== s.chatId) this.showChat(s, next)
+      else this.emit()
+      return
+    }
+    const now = Date.now()
+    const fresh: ChatRecord = { id: randomUUID(), ghostId: s.id, title: '', createdAt: now, updatedAt: now, agent: null, resume: null }
+    this.store.saveChat(fresh)
+    s.chats = [fresh]
+    this.showChat(s, fresh.id)
+  }
+
+  /**
+   * Point the ghost's backend at the current chat's own conversation: resume the CLI
+   * thread or session saved for this chat, or start fresh. Called before each turn.
+   */
+  private attachChat(s: Session, agent: BackendId, backend: Backend): void {
+    if (s.backendChat === s.chatId) return
+    backend.reset()
+    const chat = this.currentChat(s)
+    if (chat.resume && chat.agent === agent) backend.resumeFrom(chat.resume)
+    else if (chat.resume && chat.agent && chat.agent !== agent) {
+      const was = this.setup.backends.find((b) => b.id === chat.agent)?.name ?? 'another agent CLI'
+      const now = this.setup.backends.find((b) => b.id === agent)?.name ?? 'This agent CLI'
+      this.addMessage(s, 'system', `This chat started with ${was}. ${now} can’t read that conversation, so it starts fresh from here.`)
+    }
+    s.backendChat = s.chatId
   }
 
   private saveSessions(): void {
@@ -193,7 +281,7 @@ export class Controller {
     this.releaseDesktop(id)
     s.dispose()
     this.bridge.revoke(id)
-    this.store.clearMessages(id)
+    this.store.deleteChatsOf(id)
     this.sessions.delete(id)
     if (this.selectedId === id) this.selectedId = [...this.sessions.keys()][0] ?? null
     this.store.set('selectedSession', this.selectedId)
@@ -273,6 +361,7 @@ export class Controller {
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
       allHidden: this.allHidden,
+      labs: this.labs,
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
     }
@@ -379,7 +468,8 @@ export class Controller {
   private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID()): ChatMessage {
     const m: ChatMessage = { id, role, text, at: Date.now() }
     s.messages = [...s.messages, m].slice(-300)
-    this.store.saveMessage(s.id, m)
+    this.store.saveMessage(s.chatId, m)
+    this.touchChat(s, role === 'user' && !this.currentChat(s).title ? { title: chatTitle(text) } : {})
     if (role !== 'user' && !(this.selectedId === s.id && this.windows.panelOpen())) s.unread = true
     this.emit()
     return m
@@ -396,7 +486,7 @@ export class Controller {
     const prev = s.messages[i]!
     const next = { ...prev, text: append ? prev.text + text : text, streaming: append }
     s.messages = [...s.messages.slice(0, i), next, ...s.messages.slice(i + 1)]
-    this.store.saveMessage(s.id, next)
+    this.store.saveMessage(s.chatId, next)
     this.emit()
   }
 
@@ -406,7 +496,8 @@ export class Controller {
     const text = raw.trim().slice(0, MAX_PROMPT_CHARS)
     if (!text || s.task) return
     const o = (rawOptions && typeof rawOptions === 'object' ? rawOptions : {}) as Record<string, unknown>
-    const options: PromptOptions = { crew: o.crew === true, glance: o.glance === true }
+    // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
+    const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true }
     if (options.glance) {
       // Code enforces look-only (policy observeOnly); the prompt just explains it.
       this.startTask(
@@ -439,6 +530,7 @@ export class Controller {
       return null
     }
     const backend = s.backendFor(agent)
+    this.attachChat(s, agent, backend)
     this.addMessage(s, 'user', display)
     const task: Task = {
       id: randomUUID(),
@@ -484,6 +576,8 @@ export class Controller {
     this.releaseDesktop(s.id)
     s.approvals.cancelAll()
     s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+    // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart.
+    if (s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
     if (outcome === 'error') this.addMessage(s, 'system', result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.')
     this.finishCrewWork(s, task, outcome)
@@ -533,6 +627,13 @@ export class Controller {
     this.emit()
   }
 
+  setLab(id: unknown, on: unknown): void {
+    if (id !== 'crew' || typeof on !== 'boolean') return
+    this.labs = { ...this.labs, [id]: on }
+    this.store.set('labs', this.labs)
+    this.emit()
+  }
+
   setAllHidden(hidden: unknown): void {
     if (typeof hidden !== 'boolean') return
     this.allHidden = hidden
@@ -543,9 +644,11 @@ export class Controller {
   clearHistory(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || s.task) return
-    this.store.clearMessages(s.id)
+    this.store.clearMessages(s.chatId)
     s.messages = []
     s.backend?.reset()
+    s.backendChat = null
+    this.touchChat(s, { title: '', agent: null, resume: null })
     this.emit()
   }
 
@@ -756,6 +859,10 @@ export class Controller {
 
   togglePanel(): void {
     this.windows.togglePanel()
+  }
+
+  hidePanel(): void {
+    this.windows.hidePanel()
   }
 
   // ---- quick bar & dictation --------------------------------------------------

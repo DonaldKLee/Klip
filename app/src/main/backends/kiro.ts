@@ -46,6 +46,12 @@ export class KiroBackend implements Backend {
   private child: ChildProcess | null = null
   private sessionId: string | null = null
   private sessionMcpKey = ''
+  /** A saved session to reopen with `session/load` on the next prompt. */
+  private loadRef: string | null = null
+  /** The agent said it supports `session/load` (initialize: agentCapabilities.loadSession). */
+  private canLoad = false
+  /** While loading, Kiro CLI replays the old conversation as updates; they must not reach the chat. */
+  private loading = false
   private nextId = 1
   private waiting = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
   private turn: KiroTurn | null = null
@@ -82,14 +88,30 @@ export class KiroBackend implements Backend {
     let first = false
     if (!this.child || !this.sessionId || mcpKey !== this.sessionMcpKey) {
       await this.start()
-      const session = await this.call('session/new', {
-        cwd: ctx.cwd,
-        mcpServers: [{ name: ctx.mcp.name, command: ctx.mcp.command, args: ctx.mcp.args, env: Object.entries(ctx.mcp.env).map(([name, value]) => ({ name, value })) }],
-      })
-      if (typeof session.sessionId !== 'string') throw new Error('Kiro CLI did not start a session.')
-      this.sessionId = session.sessionId
+      const mcpServers = [{ name: ctx.mcp.name, command: ctx.mcp.command, args: ctx.mcp.args, env: Object.entries(ctx.mcp.env).map(([name, value]) => ({ name, value })) }]
+      // Reopen this chat's saved session when there is one, with this launch's ghost-hands.
+      const ref = this.sessionId ?? this.loadRef
+      let loaded = false
+      if (ref && this.canLoad) {
+        this.loading = true
+        try {
+          await this.call('session/load', { sessionId: ref, cwd: ctx.cwd, mcpServers })
+          this.sessionId = ref
+          loaded = true
+        } catch {
+          turn.handlers.onNotice('Kiro CLI couldn’t reopen this chat’s earlier conversation, so it starts fresh from here.')
+        } finally {
+          this.loading = false
+        }
+      }
+      if (!loaded) {
+        const session = await this.call('session/new', { cwd: ctx.cwd, mcpServers })
+        if (typeof session.sessionId !== 'string') throw new Error('Kiro CLI did not start a session.')
+        this.sessionId = session.sessionId
+        first = true
+      }
+      this.loadRef = null
       this.sessionMcpKey = mcpKey
-      first = true
     }
     const brief = first ? ghostBrief(ctx.ghostName) : ''
     turn.chars += brief.length + text.length
@@ -114,17 +136,20 @@ export class KiroBackend implements Backend {
     })
     child.on('close', () => {
       this.child = null
+      // Keep the id, so the next prompt reloads the same conversation in a new process.
+      this.loadRef = this.sessionId ?? this.loadRef
       this.sessionId = null
       const reason = stderrTail.trim().split('\n').at(-1)?.replace(/^error:\s*/i, '') || 'Kiro CLI stopped.'
       for (const w of this.waiting.values()) w.reject(new Error(reason))
       this.waiting.clear()
     })
     child.on('error', () => {})
-    await this.call('initialize', {
+    const init = await this.call('initialize', {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'kirogo', version: '0.1.0' },
     })
+    this.canLoad = init.agentCapabilities?.loadSession === true
   }
 
   private write(msg: Json): void {
@@ -171,7 +196,7 @@ export class KiroBackend implements Backend {
 
   private onUpdate(update: Json): void {
     const turn = this.turn
-    if (!turn) return
+    if (!turn || this.loading) return
     switch (update.sessionUpdate) {
       case 'agent_message_chunk': {
         const text = update.content?.type === 'text' ? String(update.content.text ?? '') : ''
@@ -202,6 +227,16 @@ export class KiroBackend implements Backend {
 
   reset(): void {
     this.sessionId = null
+    this.loadRef = null
+  }
+
+  resumeRef(): string | null {
+    return this.sessionId ?? this.loadRef
+  }
+
+  resumeFrom(ref: string): void {
+    this.sessionId = null
+    this.loadRef = ref
   }
 
   dispose(): void {
