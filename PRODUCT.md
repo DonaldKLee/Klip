@@ -28,7 +28,7 @@ The ghost sits at a screen edge over whatever the user is doing, including full-
 - Every action passes the policy engine: allow, ask (60-second approval card), or deny.
 - Esc or mouse movement during possession aborts within one second.
 - Never reads or types into password fields.
-- Achievement-based costumes (cosmetic, local, free).
+- Costumes and hairstyles bought with the tokens ghosts use (cosmetic, local; see docs/05-ghost-identity-and-roster.md).
 - Requires macOS Accessibility and Screen Recording permissions.
 
 ## Brand Commitments

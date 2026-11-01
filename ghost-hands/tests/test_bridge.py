@@ -41,6 +41,12 @@ class FakeApp:
                     conn.close()
                     return
                 conn.sendall(b'{"type":"hello.ack","version":1}\n')
+            elif msg["type"] == "crew.request":
+                if self.drop_after_request:
+                    conn.close()
+                    return
+                out = {"type": "crew.response", "id": msg["id"], "ok": True, "data": {"echo": msg["request"]}, "error": None}
+                conn.sendall((json.dumps(out) + "\n").encode())
             elif msg["type"] == "action.request":
                 if self.drop_after_request:
                     conn.close()
@@ -90,3 +96,16 @@ def test_abort_from_the_app_blocks_further_requests():
     with pytest.raises(ToolError) as err:
         client.request({"kind": "observe"})
     assert err.value.code == ErrorCode.ABORTED
+
+
+def test_crew_round_trip():
+    app = FakeApp()
+    ok, data, error = BridgeClient(app.path, TOKEN).crew({"op": "wait", "jobs": None, "timeoutS": 0}, 5)
+    assert ok is True and error == ""
+    assert data == {"echo": {"op": "wait", "jobs": None, "timeoutS": 0}}
+
+
+def test_disconnect_during_crew_wait_fails_closed():
+    app = FakeApp(drop_after_request=True)
+    ok, _, error = BridgeClient(app.path, TOKEN).crew({"op": "wait", "jobs": None, "timeoutS": 60}, 30)
+    assert ok is False and "disconnected" in error

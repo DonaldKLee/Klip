@@ -38,6 +38,15 @@ class Desktop(Protocol):
 
     def click(self, x: float, y: float, button: str = "left", count: int = 1) -> None: ...
 
+    def mouse_down(self, x: float, y: float) -> None:
+        """Press the left button at x, y and keep it down."""
+
+    def drag_to(self, x: float, y: float) -> None:
+        """Move to x, y with the left button held."""
+
+    def mouse_up(self, x: float, y: float) -> None:
+        """Release the left button at x, y."""
+
     def type_char(self, ch: str) -> None: ...
 
     def press(self, combo: KeyCombo) -> None: ...

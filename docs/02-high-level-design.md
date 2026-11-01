@@ -65,13 +65,14 @@ This document describes the system's components, how they interact, the main des
 | FR-1 | The app shows a ghost in a transparent, always-on-top overlay that stays visible over full-screen apps. |
 | FR-2 | Clicking the ghost opens a chat panel. The user can send prompts, see streamed replies, and stop the task. |
 | FR-3 | The app starts the selected agent CLI with ghost-hands as its only MCP server for the session (see decision D1). |
-| FR-4 | ghost-hands provides tools to observe the screen, list UI elements, click, type, press keys, scroll, open apps and wait. |
+| FR-4 | ghost-hands provides tools to observe the screen, list UI elements, click, press-hold-drag, type, press keys, scroll, open apps and wait. |
 | FR-5 | Every ghost-hands action is sent to the policy engine before execution and is executed only on an `allow` decision. |
 | FR-6 | Actions that need approval show an approval card with the action, target app and target element. Unanswered approvals expire after 60 seconds and count as denied. |
 | FR-7 | Esc, user mouse movement during possession, the Stop button, or the menu bar Quit aborts the task. |
 | FR-8 | The app records every action, decision and result in a local audit log viewable in the chat panel. |
 | FR-9 | Completing milestones unlocks costumes, which the user can equip. |
 | FR-10 | On first launch, the app checks Accessibility and Screen Recording permissions, explains why each is needed, and links to the right System Settings pane. |
+| FR-11 | A global shortcut opens a quick bar from any app to send a typed or spoken prompt to a ghost, with Glance (look-only answers) and Crew (one ghost delegates parts of a task to others). See `docs/04-crew-voice-glance.md`. |
 
 ### 5.2 Non-functional
 
@@ -297,8 +298,8 @@ All data stays in `~/Library/Application Support/KiroGo/`. The store holds sessi
 
 | ID | Decision | Why | Door |
 |---|---|---|---|
-| D1 | Ghost tasks connect **only** ghost-hands. Codex runs with `--ignore-user-config`; Kiro gets ghost-hands in `session/new`. | Any other MCP tool would act outside the policy engine and the bridge, which breaks tenet 3. Supersedes the earlier pass-through plan. | Two-way: an allowlist of vetted servers can come later |
-| D2 | The agent CLI's own shell and file tools are restricted: Codex runs in its read-only sandbox; Kiro permission requests are granted only for ghost-hands and read-only tools. | The model must not reach the desktop through a side door. | Two-way |
+| D1 | Ghost tasks connect **only** ghost-hands. Codex runs with `--ignore-user-config`; Claude Code with `--strict-mcp-config`; Kiro gets ghost-hands in `session/new`. | Any other MCP tool would act outside the policy engine and the bridge, which breaks tenet 3. Supersedes the earlier pass-through plan. | Two-way: an allowlist of vetted servers can come later |
+| D2 | The agent CLI's own shell and file tools are restricted: Codex runs in its read-only sandbox; Claude Code gets only Read, Glob and Grep (`--tools`) in `dontAsk` mode with ghost-hands pre-approved; Kiro permission requests are granted only for ghost-hands and read-only tools. | The model must not reach the desktop through a side door. | Two-way |
 | D3 | ghost-hands asks the policy engine before **observation** too, not only input. | Blocked apps stay unseen, and the audit log shows every look. | Two-way |
 | D4 | Snapshots: only the latest can be acted on, it expires after 2 minutes, and any input action invalidates it. | The model must look again after the screen changes. | Two-way |
 | D5 | User mouse movement is detected inside ghost-hands by comparing the cursor with where it last put it (6-point tolerance), checked before every step. Esc is a global shortcut in the app while a task runs. | No extra input-monitoring permission is needed. | Two-way |
@@ -311,6 +312,13 @@ All data stays in `~/Library/Application Support/KiroGo/`. The store holds sessi
 | D13 | Ghosts stay out of screenshots. The overlay window sets content protection (`NSWindowSharingNone`); checked on macOS 27 with `screencapture`, where the ghosts are absent. ghost-hands also composites its own screenshots from every window except KiroGo's (`CGWindowListCreateImageFromArray`), falling back to a full grab only if macOS refuses. | The user asked; it also keeps the model from reading the ghosts and the panel as part of the task. Known gap: Apple's ScreenCaptureKit, used by some recorders and screen-sharing apps on macOS 15+, can ignore content protection. | Two-way |
 | D14 | Ghost replies render Markdown through our own small parser into React elements, never HTML. Links are kept only for http, https and mailto and open in the default browser. | Model output is untrusted (security rule 6). No dependency needed for this subset. Property tests: never throws, never links elsewhere, no stack overflow on deep nesting. | Two-way |
 | D8 | Before taking the cursor, ghost-hands waits up to 1.2 s for the user's hand to be still, and judges "the user moved the mouse" by distance from the route it drew (10 points), not from the last point. Clicks hover 180 ms, then hold the button 60 ms. | Right after clicking Approve, trackpad drift aborted the click it approved. Some web apps ignore zero-length presses. | Two-way |
+| D15 | `drag` presses, holds, moves with the button down and releases (Quartz mouse-down, dragged, mouse-up events), for iPhone Home Screen rearranging in iPhone Mirroring, swipes and file drags. The policy judges both ends (app, target). The release sits in a `finally`, so an abort or error never leaves the button down; it releases where the ghost last had the cursor. See `docs/03-drag-gesture.md`. | Click alone cannot hold the button. A stuck button would leave the user's mouse dragging. | Two-way |
+| D16 | Claude Code is a third agent CLI: one `claude -p --output-format stream-json` process per turn, resumed by session id. Its MCP config, which holds the bridge token, is written to a private temp file (0600), not passed in argv. | Users asked for it. argv is readable by other local users. | Two-way |
+| D17 | The ghosts wear the selected agent CLI's mascot: Kiro's ghost, Claude Code's crab, Codex's plush characters. Each look keeps a distinct sprite per CLI, so D12 still holds. | Users asked to see which agent they are talking to. | Two-way |
+| D18 | Quick bar: a non-activating, content-protected `NSPanel` summoned with ⌥Space (fallback ⌃⌥Space). | Users want the ghost mid-task without switching apps; non-activating keeps their app focused. | Two-way |
+| D19 | Dictation runs Apple's Speech framework in a ghost-hands helper process, on-device when supported, and only fills KiroGo's own text boxes. Adds `pyobjc-framework-Speech` and `-AVFoundation`. | Local by default (tenet 5); typing into other apps would bypass the policy engine. | Two-way |
+| D20 | Glance tasks are look-only in code: `observeOnly` in the policy context denies every non-observation action in every mode. Glance has no anti-detection or screen-share-hiding features. | Prompts are not enforcement (tenet 3). Requested as a "Cluely-style" tool; the undetectable-cheating part was declined. | Two-way |
+| D21 | Crew: in a task the user starts in crew mode, the lead ghost hands jobs to other ghosts through `crew_delegate`/`crew_wait` over the bridge. Limits (4 running, 8 per task, helpers can't delegate) are pure rules in `shared/crew.ts`. Crewmates wait for the desktop lease instead of being denied; the lead releases it while waiting. | "One agent delegates; they all work on one task." Helpers stay ordinary policy-gated tasks. | Two-way |
 
 ## 11. Security and privacy
 

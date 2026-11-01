@@ -147,6 +147,18 @@ def glide_path(
     return path
 
 
+def drag_path(start: tuple[float, float], end: tuple[float, float], steps: int) -> list[tuple[float, float]]:
+    """Points a held drag visits after the press: a straight line at constant speed, so
+    the dragged item only passes over what lies between the two points, and a quick drag
+    still has velocity at release (iOS reads that as a swipe). Always ends exactly at `end`."""
+    if steps < 1:
+        raise ValueError("steps must be positive")
+    (x0, y0), (x1, y1) = start, end
+    path = [(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) for i in range(1, steps + 1)]
+    path[-1] = end
+    return path
+
+
 def glide_duration(start: tuple[float, float], end: tuple[float, float]) -> float:
     """Unhurried enough to follow by eye: 0.55 s for short hops, up to 1.3 s across the screen."""
     distance = math.dist(start, end)

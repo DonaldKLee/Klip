@@ -1,0 +1,55 @@
+# Product notes: ghost identity, wardrobe economy and roster
+
+Status: sections 1 to 4 are implemented. Section 5 (paid roster) is a product decision written down for later; nothing of it is built.
+
+## 1. Each ghost is its own agent
+
+A ghost has a name, a look, an agent CLI, a personality, a costume and a hairstyle. All of it is set from the ghost's profile: click the name strip above the chat.
+
+- **Agent per ghost.** Each ghost can run on Kiro CLI, Claude Code or Codex. "Default" follows the agent chosen in Settings. Switching starts a fresh conversation, and is locked while the ghost has a task running. The ghost's mascot follows its agent (Kiro's ghost, Claude's crab, Codex's plush friends).
+- **Rename** inline in the profile. Names stay unique across colors (existing `validateName` rules).
+
+## 2. Personality (`app/src/shared/traits.ts`, property-tested)
+
+Default is **General**: no traits, the CLI's own model and effort, nothing added to the prompt.
+
+**Pace** (one of): Quick, Balanced, Deep. Where the CLI allows it, pace picks the real model:
+
+| Pace | Claude Code | Codex | Kiro CLI |
+|---|---|---|---|
+| Quick | `--model haiku` | `model_reasoning_effort="low"` | prompt only |
+| Balanced | `--model sonnet` | `"medium"` | prompt only |
+| Deep | `--model opus` | `"high"` | prompt only |
+
+**Traits** (up to three; a fourth replaces the oldest). Each is a friendlier take on a deadly sin, shown as a subtitle:
+
+| Trait | Sin | Behavior |
+|---|---|---|
+| Thrifty | Greed | Fewest steps and words; saves tokens |
+| Shortcut | Sloth | Keyboard shortcuts and the laziest working path |
+| Thorough | Pride | Checks its work before saying done |
+| Blunt | Wrath | No small talk; says when an idea is bad |
+| Curious | Gluttony | Gathers context before acting |
+| Picky | Envy | Compares options, says why it picked one |
+| Creative | Lust | Original ideas; cares how results look |
+
+Thrifty and Curious are opposites: turning one on turns the other off. Traits reach the agent as one line before each prompt. They never change the policy engine: a trait cannot make a ghost allowed to do more.
+
+## 3. Wardrobe economy (`app/src/shared/achievements.ts`, property-tested)
+
+- **Currency is tokens used.** After every turn, the token count the agent CLI reports is added to the bank: uncached input plus output (Claude: `input + cache_creation + output`; Codex: `input - cached_input + output`). Kiro CLI may not report usage; then KiroGo estimates about four characters per token and says so in the wardrobe.
+- **Catalogue:** 12 costumes (5k to 250k tokens) and 6 hairstyles (8k to 25k): middle part, quiff, curly bob, space buns, mohawk and long waves, a mix of masculine, feminine and neutral styles. A ghost wears one costume and one hairstyle; hats sit over hair.
+- **Buying** takes two clicks (price, then "Buy for 15k?"). A purchase can't overdraw the bank or be paid twice. Items unlocked under the old milestone rules stay owned. Everything stays on this Mac and is cosmetic.
+
+## 4. Desktop visibility
+
+- **Hide all ghosts:** the eye button in the panel header, or `⌃⌥H` from anywhere (`⌃⌥⌘H` if that's taken).
+- **Hide one ghost:** "Show {name}" in its profile.
+- Either way, a ghost that is using the mouse and keyboard or asking for approval always shows (product principle 1: show the action before it happens).
+
+## 5. Later: paid roster (not built)
+
+- **Free:** up to 5 ghosts, as today.
+- **Paid:** create as many ghosts as you like. Each keeps its own name, agent, personality, wardrobe and chat.
+- **Still at most 5 on screen.** The user picks which 5 are on the desktop and in the panel's dock; the rest wait in a roster list and can be swapped in. The one-desktop lease and the crew limits are unchanged.
+- Open questions: price and billing model; whether crews may draw helpers from off-screen ghosts (proposal: no, a helper must be on screen so its actions are visible); what happens to extra ghosts if a subscription lapses (proposal: they stay saved but can't be put on screen).

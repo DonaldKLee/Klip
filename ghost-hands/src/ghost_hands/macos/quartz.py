@@ -280,6 +280,22 @@ class QuartzDesktop:
             if n < count:
                 time.sleep(0.08)
 
+    def _left(self, kind, x: float, y: float) -> None:
+        ev = Quartz.CGEventCreateMouseEvent(None, kind, (x, y), Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, 1)
+        self._post(ev)
+
+    # A held drag: the window server keeps the button down between these, as for a real mouse.
+    def mouse_down(self, x: float, y: float) -> None:
+        self.move_to(x, y)
+        self._left(Quartz.kCGEventLeftMouseDown, x, y)
+
+    def drag_to(self, x: float, y: float) -> None:
+        self._left(Quartz.kCGEventLeftMouseDragged, x, y)
+
+    def mouse_up(self, x: float, y: float) -> None:
+        self._left(Quartz.kCGEventLeftMouseUp, x, y)
+
     def _key(self, code: int, flags: int = 0) -> None:
         for down in (True, False):
             ev = Quartz.CGEventCreateKeyboardEvent(None, code, down)

@@ -25,11 +25,14 @@ ALL_TOOLS = [
     lambda a: a.observe(),
     lambda a: a.click_element("s1", "e1"),
     lambda a: a.click_point("s1", 5, 5),
+    lambda a: a.drag("s1", 5, 5, 50, 50),
     lambda a: a.type_text("hello"),
     lambda a: a.press_keys("cmd+a"),
     lambda a: a.scroll("down"),
     lambda a: a.open_app("Finder"),
     lambda a: a.wait(1),
+    lambda a: a.crew_delegate("find the total"),
+    lambda a: a.crew_wait(),
 ]
 
 
@@ -186,3 +189,179 @@ def test_screenshots_leave_out_kirogo_windows():
     act = Actuator(desktop, FakeBridge(), sleep=lambda s: None, exclude_pids={900, 901})
     act.observe()
     assert desktop.captured_excluding == {900, 901}
+
+
+# ---- drag --------------------------------------------------------------------
+
+
+def observe_id(act):
+    return act.observe().summary["snapshot_id"]
+
+
+def test_drag_presses_moves_held_then_releases_at_the_end():
+    act, desktop, bridge = make(raw=[button("Maps", 100, 100), button("Folder", 600, 400)])
+    sid = observe_id(act)
+    summary = act.drag(sid, 100, 95, 520, 345, hold_ms=1200, duration_ms=300, end_hold_ms=600)
+    kinds = [e[0] for e in desktop.inputs]
+    down, up = kinds.index("down"), kinds.index("up")
+    assert all(k == "move" for k in kinds[:down])
+    assert set(kinds[down + 1 : up]) == {"drag"}
+    assert kinds[up:] == ["up"] and kinds.count("down") == 1
+    assert desktop.inputs[up][1:] == desktop.inputs[up - 1][1:]
+    assert summary == "dragged Maps to Folder"
+    request = bridge.requests[-1]
+    assert request["kind"] == "drag" and request["holdMs"] == 1200 and request["endHoldMs"] == 600
+    assert request["target"]["label"] == "Maps" and request["dropTarget"]["label"] == "Folder"
+    assert bridge.results[-1][1] is True
+
+
+def test_drag_with_the_same_point_twice_is_a_press_and_hold():
+    act, desktop, _ = make(raw=[button("Maps", 100, 100)])
+    summary = act.drag(observe_id(act), 100, 95, 100, 95, hold_ms=1500)
+    kinds = [e[0] for e in desktop.inputs]
+    assert "drag" not in kinds and kinds[-2:] == ["down", "up"]
+    assert summary == "pressed and held Maps"
+
+
+def test_drag_step_count_is_honoured():
+    act, desktop, _ = make()
+    act.drag(observe_id(act), 10, 10, 500, 10, duration_ms=200, steps=7)
+    assert sum(1 for e in desktop.inputs if e[0] == "drag") == 7
+
+
+def test_denied_drag_moves_nothing():
+    act, desktop, bridge = make()
+    sid = observe_id(act)
+    bridge.decision = "deny"
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 200, 200)
+    assert err.value.code == ErrorCode.POLICY_DENIED
+    assert desktop.synthesized == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"hold_ms": -1}, {"hold_ms": 5001}, {"hold_ms": 1.5}, {"duration_ms": 10}, {"end_hold_ms": True}, {"steps": 1}, {"steps": 301}],
+)
+def test_drag_rejects_bad_timing_before_asking(kwargs):
+    act, desktop, bridge = make()
+    sid = observe_id(act)
+    asked = len(bridge.requests)
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 200, 200, **kwargs)
+    assert err.value.code == ErrorCode.INVALID_ARGUMENT
+    assert len(bridge.requests) == asked and desktop.synthesized == []
+
+
+def test_drag_rejects_points_outside_the_screenshot():
+    act, desktop, bridge = make()
+    sid = observe_id(act)
+    asked = len(bridge.requests)
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 99_999, 10)
+    assert err.value.code == ErrorCode.OUT_OF_BOUNDS
+    assert len(bridge.requests) == asked and desktop.synthesized == []
+
+
+def test_drag_needs_the_latest_snapshot_and_invalidates_it():
+    act, _, _ = make()
+    sid = observe_id(act)
+    act.drag(sid, 10, 10, 200, 200)
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 200, 200)
+    assert err.value.code == ErrorCode.UNKNOWN_SNAPSHOT
+
+
+def test_user_grabbing_the_mouse_mid_drag_aborts_and_releases_the_button():
+    def grab(desktop):
+        if sum(1 for e in desktop.inputs if e[0] == "drag") == 3:
+            desktop.pos = (900.0, 900.0)  # the user yanks the mouse away while it is held
+
+    act, desktop, _ = make(on_move=grab)
+    sid = observe_id(act)
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 600, 400, duration_ms=500)
+    assert err.value.code == ErrorCode.ABORTED
+    kinds = [e[0] for e in desktop.inputs]
+    assert kinds[-1] == "up" and kinds.count("down") == 1
+    # Released where the ghost last had it, not where the user's hand went.
+    last_drag = [e for e in desktop.inputs if e[0] == "drag"][-1]
+    assert desktop.inputs[-1][1:] == last_drag[1:]
+
+
+def test_stop_during_the_hold_releases_the_button():
+    act, desktop, bridge = make()
+    sid = observe_id(act)
+    real_mouse_down = desktop.mouse_down
+
+    def press_then_stop(x, y):
+        real_mouse_down(x, y)
+        bridge.report_abort("stop_button")
+
+    desktop.mouse_down = press_then_stop
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 600, 400, hold_ms=1000)
+    assert err.value.code == ErrorCode.ABORTED
+    kinds = [e[0] for e in desktop.inputs]
+    assert "drag" not in kinds and kinds[-2:] == ["down", "up"]
+
+
+def test_macos_failure_mid_drag_still_releases_the_button():
+    act, desktop, bridge = make()
+    sid = observe_id(act)
+
+    def broken(x, y):
+        raise RuntimeError("CGEventPost failed")
+
+    desktop.drag_to = broken
+    with pytest.raises(ToolError) as err:
+        act.drag(sid, 10, 10, 600, 400)
+    assert err.value.code == ErrorCode.ACTION_FAILED
+    assert desktop.inputs[-1][0] == "up"
+    assert bridge.results[-1][1] is False
+
+
+# ---- crew --------------------------------------------------------------------
+
+
+def test_crew_delegate_sends_a_trimmed_request_and_moves_nothing():
+    act, desktop, bridge = make()
+    out = act.crew_delegate("  find the invoice total  ", helper=" Wisp ")
+    assert bridge.crew_requests[-1] == {"op": "delegate", "task": "find the invoice total", "helper": "Wisp"}
+    assert '"job_id": "j1"' in out
+    assert desktop.synthesized == []
+
+
+def test_crew_refusal_is_reported_with_its_reason():
+    act, _, bridge = make()
+    bridge.crew_reply = (False, None, "Crew mode is off for this task.")
+    with pytest.raises(ToolError) as err:
+        act.crew_delegate("do it")
+    assert err.value.code == ErrorCode.CREW_REFUSED and "Crew mode is off" in err.value.message
+
+
+@pytest.mark.parametrize("kwargs", [{"job_ids": ["../etc"]}, {"job_ids": ["j"] * 9}, {"timeout_s": 121}, {"timeout_s": -1}, {"timeout_s": 2.5}])
+def test_crew_wait_validates_before_asking(kwargs):
+    act, _, bridge = make()
+    with pytest.raises(ToolError) as err:
+        act.crew_wait(**kwargs)
+    assert err.value.code == ErrorCode.INVALID_ARGUMENT
+    assert not getattr(bridge, "crew_requests", [])
+
+
+def test_crew_wait_invalidates_the_snapshot():
+    act, _, bridge = make()
+    sid = act.observe().summary["snapshot_id"]
+    bridge.crew_reply = (True, {"all_done": True, "jobs": []}, "")
+    act.crew_wait(["j1"], timeout_s=5)
+    assert bridge.crew_requests[-1] == {"op": "wait", "jobs": ["j1"], "timeoutS": 5}
+    with pytest.raises(ToolError) as err:
+        act.click_point(sid, 5, 5)
+    assert err.value.code == ErrorCode.UNKNOWN_SNAPSHOT
+
+
+def test_empty_crew_task_is_rejected():
+    act, _, _ = make()
+    with pytest.raises(ToolError) as err:
+        act.crew_delegate("   ")
+    assert err.value.code == ErrorCode.INVALID_ARGUMENT

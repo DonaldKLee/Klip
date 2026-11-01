@@ -14,12 +14,13 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
 
 from .bridge import Bridge, Decision
-from .core.coords import distance_to_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
+from .core.coords import distance_to_path, drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import parse_combo
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
@@ -43,6 +44,14 @@ MAX_TYPE_CHARS = 2000
 MAX_SCROLL = 25
 MAX_WAIT_S = 10.0
 STEP_S = 1 / 60
+# Press-hold-drag limits (docs/03-drag-gesture.md).
+MAX_HOLD_MS = 5000
+MIN_DRAG_MS, MAX_DRAG_MS = 50, 5000
+MIN_DRAG_STEPS, MAX_DRAG_STEPS = 2, 300
+# Crew mode (docs/04-crew-voice-glance.md). Limits match app/src/shared/protocol.ts.
+MAX_CREW_TASK_CHARS = 2000
+MAX_CREW_WAIT_S = 120
+CREW_JOB_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 @dataclass
@@ -257,6 +266,129 @@ class Actuator:
         self.snapshots.invalidate()  # the screen probably changed
         return result
 
+    def drag(
+        self,
+        snapshot_id: str,
+        from_x: float,
+        from_y: float,
+        to_x: float,
+        to_y: float,
+        hold_ms: int = 150,
+        duration_ms: int = 600,
+        end_hold_ms: int = 150,
+        steps: int | None = None,
+    ) -> str:
+        """Press at one point, hold, move to another with the button down, then release.
+        See docs/03-drag-gesture.md."""
+        self.bridge.ensure_connected()
+        for name, value, low, high in (("hold_ms", hold_ms, 0, MAX_HOLD_MS), ("duration_ms", duration_ms, MIN_DRAG_MS, MAX_DRAG_MS), ("end_hold_ms", end_hold_ms, 0, MAX_HOLD_MS)):
+            if not _is_int(value) or not low <= value <= high:
+                raise ToolError(ErrorCode.INVALID_ARGUMENT, f"{name} must be an integer from {low} to {high}")
+        if steps is None:
+            steps = min(MAX_DRAG_STEPS, max(MIN_DRAG_STEPS, round(duration_ms / 1000 / STEP_S)))
+        elif not _is_int(steps) or not MIN_DRAG_STEPS <= steps <= MAX_DRAG_STEPS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"steps must be an integer from {MIN_DRAG_STEPS} to {MAX_DRAG_STEPS}")
+        snap = self.snapshots.require(snapshot_id, self.desktop.display())
+        start = image_to_point(from_x, from_y, snap.display, snap.image)
+        end = image_to_point(to_x, to_y, snap.display, snap.image)
+        self._require_permission("accessibility")
+        hit, hit_app = self.desktop.element_at(*start)
+        drop, drop_app = self.desktop.element_at(*end)
+        app = hit_app or snap.app
+        target_info = {"role": hit.role, "label": hit.label, "secure": hit.secure} if hit else None
+        drop_info = {"role": drop.role, "label": drop.label, "secure": drop.secure} if drop else None
+        rid = self._decide({
+            "kind": "drag",
+            "app": app.to_dict() if app else None,
+            "target": target_info,
+            "dropApp": (drop_app or snap.app).to_dict() if (drop_app or snap.app) else None,
+            "dropTarget": drop_info,
+            "from": _pt(start),
+            "to": _pt(end),
+            "holdMs": hold_ms,
+            "durationMs": duration_ms,
+            "endHoldMs": end_hold_ms,
+        })
+        label = (target_info or {}).get("label") or "the point"
+        same = start == end
+        desc = f"pressed and held {label}" if same else f"dragged {label} to {(drop_info or {}).get('label') or 'the point'}"
+
+        bounds = self.desktop.display()
+
+        def work() -> None:
+            self._ensure_frontmost(app)
+            self._glide(rid, start, bounds)
+            self.bridge.progress(rid, "acting", {"at": _pt(start)})
+            self._sleep(CLICK_DWELL_S)
+            self._check_route([start])
+            self.desktop.mouse_down(*start)
+            drawn: list[tuple[float, float]] = [start]
+            try:
+                self._hold([start], hold_ms)
+                if not same:
+                    self.bridge.progress(rid, "acting", {"to": _pt(end), "durationMs": duration_ms})
+                    step_s = duration_ms / 1000 / steps
+                    for point in drag_path(start, end, steps):
+                        self._check_route(drawn)
+                        self.desktop.drag_to(*point)
+                        drawn.append(point)
+                        self._sleep(step_s)
+                    # The reported cursor can trail the last event, so the end of the route counts.
+                    self._hold(drawn[-2:], end_hold_ms)
+            finally:
+                # Never leave the button down: release where the ghost last had it, even on abort.
+                self.desktop.mouse_up(*drawn[-1])
+
+        try:
+            result = self._run(rid, work, desc)
+        finally:
+            self.snapshots.invalidate()  # even a cancelled drag may have moved something
+        if app is not None and app.pid not in self._exclude:
+            self._work_app = app
+        return result
+
+    def _hold(self, route: list[tuple[float, float]], ms: int) -> None:
+        """Keep the button still, checking for abort and the user's hand every 50 ms."""
+        if ms <= 0:
+            return
+        n = max(1, math.ceil(ms / 1000 / HANDS_OFF_POLL_S))
+        for _ in range(n):
+            self._check_route(route)
+            self._sleep(ms / 1000 / n)
+        self._check_route(route)
+
+    def crew_delegate(self, task: str, helper: str | None = None) -> str:
+        """Hand one part of the task to another ghost. Lead ghosts in crew mode only;
+        KiroGo enforces that, and the limits, in code."""
+        self.bridge.ensure_connected()
+        if not isinstance(task, str) or not task.strip():
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "task is empty")
+        if len(task) > MAX_CREW_TASK_CHARS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"task is longer than {MAX_CREW_TASK_CHARS} characters")
+        if helper is not None and (not isinstance(helper, str) or not helper.strip() or len(helper) > 64):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "helper must be a ghost's name, or left out")
+        data = self._crew({"op": "delegate", "task": task.strip(), "helper": helper.strip() if helper else None}, 15)
+        return json.dumps(data, ensure_ascii=False)
+
+    def crew_wait(self, job_ids: list[str] | None = None, timeout_s: int = 90) -> str:
+        """Wait for crew jobs to finish and read their results."""
+        self.bridge.ensure_connected()
+        if job_ids is not None and (not isinstance(job_ids, list) or len(job_ids) > 8 or not all(isinstance(j, str) and CREW_JOB_RE.match(j) for j in job_ids)):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "job_ids must be up to 8 ids from crew_delegate")
+        if not _is_int(timeout_s) or not 0 <= timeout_s <= MAX_CREW_WAIT_S:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"timeout_s must be an integer from 0 to {MAX_CREW_WAIT_S}")
+        data = self._crew({"op": "wait", "jobs": job_ids, "timeoutS": timeout_s}, timeout_s + 15)
+        # Helpers may have used the desktop while we waited.
+        self.snapshots.invalidate()
+        return json.dumps(data, ensure_ascii=False)
+
+    def _crew(self, request: dict[str, Any], timeout_s: float) -> Any:
+        ok, data, error = self.bridge.crew(request, timeout_s)
+        self.bridge.check_abort()
+        if not ok:
+            raise ToolError(ErrorCode.CREW_REFUSED, error or "KiroGo refused this crew request")
+        return data
+
     def type_text(self, text: str) -> str:
         self.bridge.ensure_connected()
         if not isinstance(text, str) or not text:
@@ -364,6 +496,10 @@ class Actuator:
 
 def _pt(p: tuple[float, float]) -> dict[str, float]:
     return {"x": round(p[0], 1), "y": round(p[1], 1)}
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
 
 
 def _pids_from_env() -> set[int]:

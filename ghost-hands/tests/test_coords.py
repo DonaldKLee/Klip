@@ -112,3 +112,19 @@ def test_glide_duration_is_unhurried_and_bounded(a, b):
     from ghost_hands.core.coords import glide_duration
 
     assert 0.55 <= glide_duration(a, b) <= 1.3
+
+
+@given(
+    st.tuples(st.floats(0, 3000), st.floats(0, 2000)),
+    st.tuples(st.floats(0, 3000), st.floats(0, 2000)),
+    st.integers(1, 300),
+)
+def test_drag_path_is_straight_and_ends_on_target(start, end, steps):
+    from ghost_hands.core.coords import distance_to_path, drag_path
+
+    path = drag_path(start, end, steps)
+    assert len(path) == steps
+    assert path[-1] == end
+    # Every point lies on the segment, so the dragged item never strays off the line.
+    for p in path:
+        assert distance_to_path(p, [start, end]) < 1e-6

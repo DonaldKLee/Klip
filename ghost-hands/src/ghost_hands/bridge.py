@@ -43,6 +43,7 @@ class Bridge(Protocol):
     def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None: ...
     def report_abort(self, reason: str) -> None: ...
     def check_abort(self) -> None: ...
+    def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]: ...
     @property
     def abort_event(self) -> threading.Event: ...
 
@@ -55,6 +56,14 @@ class _Pending:
         self.decision: Decision | None = None
 
 
+class _CrewPending:
+    __slots__ = ("event", "response")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.response: tuple[bool, Any, str] | None = None
+
+
 class BridgeClient:
     def __init__(self, socket_path: str | None, token: str | None) -> None:
         self._socket_path = socket_path
@@ -63,6 +72,7 @@ class BridgeClient:
         self._write_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._pending: dict[str, _Pending] = {}
+        self._crew_pending: dict[str, _CrewPending] = {}
         self._abort = threading.Event()
         self._abort_reason = ""
 
@@ -111,6 +121,11 @@ class BridgeClient:
                 self._sock = None
             pending = list(self._pending.values())
             self._pending.clear()
+            crew = list(self._crew_pending.values())
+            self._crew_pending.clear()
+        for c in crew:
+            c.response = (False, None, "bridge disconnected")
+            c.event.set()
         try:
             sock.close()
         except OSError:
@@ -158,6 +173,19 @@ class BridgeClient:
             for p in pending:
                 p.decision = Decision(False, "aborted")
                 p.event.set()
+            with self._state_lock:
+                crew = list(self._crew_pending.values())
+            for c in crew:
+                c.response = (False, None, "the user stopped the task")
+                c.event.set()
+        elif kind == "crew.response":
+            rid = msg.get("id")
+            with self._state_lock:
+                waiting = self._crew_pending.get(rid) if isinstance(rid, str) else None
+            if waiting is not None:
+                error = msg.get("error")
+                waiting.response = (msg.get("ok") is True, msg.get("data"), error if isinstance(error, str) else "")
+                waiting.event.set()
         elif kind == "abort.clear":
             self._abort.clear()
             self._abort_reason = ""
@@ -204,6 +232,24 @@ class BridgeClient:
         finally:
             with self._state_lock:
                 self._pending.pop(rid, None)
+
+    def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]:
+        """Ask the app to hand out or collect crew work. Returns (ok, data, error)."""
+        self._ensure_connected()
+        self.check_abort()
+        rid = uuid.uuid4().hex
+        waiting = _CrewPending()
+        with self._state_lock:
+            self._crew_pending[rid] = waiting
+        try:
+            self._send({"type": "crew.request", "id": rid, "request": request})
+            if not waiting.event.wait(timeout_s):
+                return False, None, "no answer from KiroGo in time"
+            assert waiting.response is not None
+            return waiting.response
+        finally:
+            with self._state_lock:
+                self._crew_pending.pop(rid, None)
 
     def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None:
         try:

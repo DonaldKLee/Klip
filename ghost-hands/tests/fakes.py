@@ -77,6 +77,20 @@ class FakeDesktop:
     def click(self, x, y, button="left", count=1):
         self.inputs.append(("click", x, y, button, count))
 
+    def mouse_down(self, x, y):
+        self.inputs.append(("down", x, y))
+        self.pos = (x, y)
+
+    def drag_to(self, x, y):
+        self.inputs.append(("drag", x, y))
+        self.pos = (x, y)
+        if self.on_move:
+            self.on_move(self)
+
+    def mouse_up(self, x, y):
+        self.inputs.append(("up", x, y))
+        self.pos = (x, y)
+
     def type_char(self, ch):
         self.inputs.append(("type", ch))
 
@@ -136,6 +150,14 @@ class FakeBridge:
     def check_abort(self):
         if self._abort.is_set():
             raise ToolError(ErrorCode.ABORTED, "stopped")
+
+    crew_reply: tuple = (True, {"job_id": "j1", "helper": "Wisp"}, "")
+
+    def crew(self, request, timeout_s):
+        self.ensure_connected()
+        self.check_abort()
+        self.crew_requests = [*getattr(self, "crew_requests", []), request]
+        return self.crew_reply
 
     @property
     def abort_event(self):

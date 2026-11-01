@@ -18,6 +18,7 @@ class ErrorCode(StrEnum):
     PERMISSION_MISSING = "PERMISSION_MISSING"
     APP_NOT_FOUND = "APP_NOT_FOUND"
     ACTION_FAILED = "ACTION_FAILED"
+    CREW_REFUSED = "CREW_REFUSED"
 
 
 class ToolError(Exception):
