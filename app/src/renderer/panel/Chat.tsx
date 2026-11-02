@@ -3,7 +3,9 @@ import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
 import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { BoltIcon, CrewIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
+import { AttachmentChips } from '../shared/AttachmentChips'
+import { BoltIcon, CrewIcon, MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../shared/icons'
+import { useAttachments } from '../shared/useAttachments'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useCountdown } from '../shared/useSnapshot'
@@ -36,6 +38,9 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [crew, setCrew] = useState(false)
+  const att = useAttachments()
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [dropping, setDropping] = useState(false)
   // Dictation appends to whatever was typed before the mic went on.
   const baseRef = useRef('')
   const dictation = useDictation((text) => {
@@ -69,14 +74,31 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
 
   const send = async (text: string) => {
     const t = text.trim()
-    if (!t || running || sending) return
+    if ((!t && att.files.length === 0) || running || sending) return
     setSending(true)
     try {
-      await window.kirogo.sendPrompt(session.id, t, { crew: crew && snap.labs.crew })
+      const attachments = att.files.length ? await att.payload() : undefined
+      await window.kirogo.sendPrompt(session.id, t, { crew: crew && snap.labs.crew, ...(attachments ? { attachments } : {}) })
       setDraft('')
+      att.clear()
+    } catch {
+      att.setError('Couldn’t read one of the files. Remove it and try again.')
     } finally {
       setSending(false)
     }
+  }
+
+  // Pasting a screenshot or a copied file attaches it; pasting text works as usual.
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files)
+    if (files.length === 0) return
+    e.preventDefault()
+    att.add(files)
+  }
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    setDropping(false)
+    if (!running) att.add(e.dataTransfer.files)
   }
 
   const onSubmit = (e: FormEvent) => {
@@ -138,7 +160,19 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                 {m.role === 'system' ? (
                   <p className="message__notice">{m.text}</p>
                 ) : m.role === 'user' ? (
-                  <p className="message__bubble">{m.text}</p>
+                  <div className="message__mine">
+                    {m.files && m.files.length > 0 && (
+                      <ul className="message__files" aria-label="Attached files">
+                        {m.files.map((f) => (
+                          <li key={f}>
+                            <PaperclipIcon />
+                            {f}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="message__bubble">{m.text}</p>
+                  </div>
                 ) : (
                   <>
                     {firstOfRun && (
@@ -184,7 +218,23 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       )}
       {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using your Mac. {session.name} can still chat, and takes a turn once {busyDesktop.name} is done.</p>}
 
-      <form className="composer" data-mode={session.mode} data-tall={tall || undefined} onSubmit={onSubmit}>
+      <form
+        className="composer"
+        data-mode={session.mode}
+        data-tall={tall || undefined}
+        data-dropping={dropping || undefined}
+        onSubmit={onSubmit}
+        onDragOver={(e) => {
+          if (running || !e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDropping(true)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+        }}
+        onDrop={onDrop}
+      >
+        <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
         <label htmlFor="task-input" className="sr-only">
           Message for {session.name}
         </label>
@@ -200,13 +250,28 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           disabled={running}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
-        {dictation.event.error && (
+        {(dictation.event.error || att.error) && (
           <p className="composer__error" role="alert">
-            {dictation.event.error}
+            {att.error ?? dictation.event.error}
           </p>
         )}
+        {dropping && <p className="composer__drop" aria-hidden="true">Drop to attach</p>}
         <div className="composer__bar">
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              att.add(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <button type="button" className="composer__attach" aria-label="Attach files or images" title="Attach files or images" disabled={running || sending} onClick={() => fileInput.current?.click()}>
+            <PaperclipIcon />
+          </button>
           {session.mode === 'run_free' && (
             <span className="composer__warn" title="Full access is on in Settings → Approvals. This agent won’t ask before Send, Submit, Pay or Delete.">
               <BoltIcon /> Full access: no approvals
@@ -245,7 +310,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             Stop
           </button>
         ) : (
-          <button type="submit" className="btn btn--primary btn--icon" disabled={!draft.trim() || sending || dictation.listening} aria-label="Send task">
+          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0) || sending || dictation.listening} aria-label="Send task">
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}

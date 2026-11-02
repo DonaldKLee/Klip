@@ -24,6 +24,7 @@ import { CursorIcon, HeartIcon } from '../shared/icons'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
+import { narration } from './narration'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 import { beatDelayMs, nextBeat, REST, type PlayState } from './play'
 
@@ -280,6 +281,7 @@ function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, sel
   // Proactive moods are idle visuals only: a working helper shows only real work (tenet 1).
   const idleMood = working ? null : nudgeMood
   const showCaption = !approval && (working || ghost.status === 'done' || ghost.status === 'aborted' || ghost.status === 'error')
+  const say = showCaption ? narration(session.messages) : null
   const area = areaFor(dest.to, SIZE, areas())
   const bubbleOnLeft = dest.to.x > area.x + area.width / 2
   const typing = ghost.status === 'acting' && ghost.actionKind === 'type'
@@ -375,6 +377,12 @@ function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, sel
           </p>
         )}
 
+        {/* What the agent is saying while it works: the "why" behind the caption's "what". */}
+        {say && !approval && !nudge && (
+          <p className="say" data-below={dest.to.y - area.y < 200 || undefined} aria-live="polite">
+            {say}
+          </p>
+        )}
         {approval && <ApprovalBubble name={session.name} approval={approval} side={bubbleOnLeft ? 'left' : 'right'} />}
         {nudge && !approval && <NudgeBubble nudge={nudge} below={dest.to.y - area.y < 200} />}
       </div>

@@ -694,7 +694,7 @@
 
 .nudge {
   position: absolute;
-  bottom: calc(100% + 30px);
+  bottom: calc(100% + 42px);
   left: 50%;
   width: max-content;
   max-width: 280px;
@@ -824,4 +824,58 @@
 /* An agent asking something (approval or nudge) draws above the others, so its bubble is never covered. */
 .overlay__ghost[data-front] {
   z-index: 5;
+}
+
+/* The agent's latest words while it works, above it. Click-through: it never blocks the app being used. */
+.say {
+  position: absolute;
+  bottom: calc(100% + 42px);
+  left: 50%;
+  width: max-content;
+  max-width: 300px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  color: var(--text-1);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  translate: -50% 0;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+/* A small tail pointing at the agent. */
+.say::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface-1);
+  translate: -50% 0;
+  rotate: 45deg;
+}
+
+.say[data-below] {
+  top: calc(100% + 40px);
+  bottom: auto;
+}
+
+.say[data-below]::after {
+  top: -6px;
+  bottom: auto;
+  rotate: 225deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .say {
+    animation: none;
+  }
 }

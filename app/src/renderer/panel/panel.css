@@ -3834,3 +3834,92 @@
   padding-top: 0;
 }
 
+
+/* ---- Attachments ---- */
+
+.composer__attach {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.composer__attach:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.composer__attach:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.composer__attach svg {
+  width: 18px;
+  height: 18px;
+}
+
+.composer[data-dropping] {
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.composer__drop {
+  color: var(--accent-text);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+}
+
+/* A sent message: its files above the bubble, right-aligned like the bubble. */
+.message__mine {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+  max-width: 85%;
+}
+
+.message__files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message__files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  padding: 2px var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message__files svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.message__mine .message__bubble {
+  max-width: 100%;
+}

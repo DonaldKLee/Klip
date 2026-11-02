@@ -31,6 +31,11 @@ export interface TurnContext {
    * Only set when `ephemeralArgs(agent)` isn't null; each such turn is a fresh conversation.
    */
   ephemeral?: boolean
+  /**
+   * Images the user attached, as absolute paths in the task folder. Codex gets them with
+   * `--image`; the other CLIs read them from the paths listed in the prompt.
+   */
+  images?: string[]
 }
 
 export interface Backend {

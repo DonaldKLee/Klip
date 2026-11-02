@@ -80,6 +80,15 @@ export class Store {
         COMMIT;
       `)
     }
+    // v5: the names of files a user attached to a message (JSON array), for its bubble.
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 5) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages ADD COLUMN files TEXT;
+        UPDATE meta SET value = '5' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
   }
 
   /** Stored routines as raw JSON; the caller checks each with parseRecipe and skips bad rows. */
@@ -153,15 +162,15 @@ export class Store {
 
   messages(chatId: string): ChatMessage[] {
     const rows = this.db
-      .prepare(`SELECT id, role, text, at FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
-      .all(chatId, KEEP) as unknown as ChatMessage[]
-    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at) }))
+      .prepare(`SELECT id, role, text, at, files FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null }>
+    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files) }))
   }
 
   saveMessage(chatId: string, m: ChatMessage): void {
     this.db
-      .prepare(`INSERT INTO messages (id, chat_id, role, text, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
-      .run(m.id, chatId, m.role, m.text, m.at)
+      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null)
   }
 
   clearMessages(chatId: string): void {
@@ -199,5 +208,17 @@ export class Store {
 
   close(): void {
     this.db.close()
+  }
+}
+
+/** Attached file names from the database: a JSON array of strings, or nothing. */
+function filesOf(raw: string | null): { files?: string[] } {
+  if (!raw) return {}
+  try {
+    const v = JSON.parse(raw) as unknown
+    const names = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 20) : []
+    return names.length ? { files: names } : {}
+  } catch {
+    return {}
   }
 }

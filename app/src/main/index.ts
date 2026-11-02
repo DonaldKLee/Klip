@@ -184,7 +184,8 @@ app.whenReady().then(async () => {
       for (const [i, sel] of clicks.entries()) {
         if (!panel) break
         // "scroll:<selector>" scrolls that element into view instead of clicking it.
-        const js = sel.startsWith('scroll:') ? `document.querySelector(${JSON.stringify(sel.slice(7))})?.scrollIntoView({ block: 'center' })` : `document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`
+        // "js:<code>" runs that code in the panel (dev only), e.g. to paste a test file.
+        const js = sel.startsWith('js:') ? sel.slice(3) : sel.startsWith('scroll:') ? `document.querySelector(${JSON.stringify(sel.slice(7))})?.scrollIntoView({ block: 'center' })` : `document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`
         await panel.webContents.executeJavaScript(js)
         await new Promise((r) => setTimeout(r, 600))
         writeFileSync(join(captureDir, `panel-${i + 1}.png`), (await panel.webContents.capturePage()).toPNG())

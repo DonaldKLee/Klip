@@ -74,7 +74,28 @@ describe('store migration to routines (v4)', () => {
     expect(store.recipeBodies()).toEqual([])
     store.close()
     const check = new DatabaseSync(file)
-    expect((check.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value).toBe('4')
+    expect((check.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value).toBe('5')
     check.close()
+  })
+})
+
+describe('attached file names (v5)', () => {
+  it('saves them with the message and reads them back after reopening; old messages have none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kirogo-files-'))
+    try {
+      const file = join(dir, 'kirogo.db')
+      const store = new Store(file)
+      store.saveMessage('c1', { id: 'm1', role: 'user', text: 'Look', at: 1, files: ['receipt.pdf', 'chart.png'] })
+      store.saveMessage('c1', { id: 'm2', role: 'ghost', text: 'Done', at: 2 })
+      store.close()
+      const again = new Store(file)
+      expect(again.messages('c1')).toEqual([
+        { id: 'm1', role: 'user', text: 'Look', at: 1, files: ['receipt.pdf', 'chart.png'] },
+        { id: 'm2', role: 'ghost', text: 'Done', at: 2 },
+      ])
+      again.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

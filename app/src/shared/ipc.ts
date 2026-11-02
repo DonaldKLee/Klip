@@ -10,6 +10,7 @@ import type { ActivityState } from './activity'
 import type { ProactiveSettings } from './nudge'
 import type { WipeReason } from './privacy'
 import type { Action } from './protocol'
+import type { Attachment } from './attachments'
 import type { ProactiveMood, Proposal, Recipe } from './recipes'
 import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
@@ -47,6 +48,8 @@ export interface ChatMessage {
   role: ChatRole
   text: string
   at: number
+  /** Names of files the user attached to this message, for the bubble. */
+  files?: string[]
   /** True while the ghost's reply is still streaming in. */
   streaming?: boolean
 }
@@ -153,6 +156,8 @@ export interface PromptOptions {
   crew?: boolean
   /** Glance: look at the screen once and answer, without acting. */
   glance?: boolean
+  /** Files and images the user attached; saved into the task folder for the agent to read. */
+  attachments?: Attachment[]
 }
 
 export type DictationState = 'idle' | 'starting' | 'listening' | 'finishing'

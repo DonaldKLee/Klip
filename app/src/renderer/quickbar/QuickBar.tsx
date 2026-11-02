@@ -15,6 +15,8 @@ import { describeAction, formatAccelerator } from '../shared/describe'
 import { CrewIcon, ExpandIcon, EyeIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
 import { isReady } from '../shared/setup'
 import { useAutoGrow } from '../shared/useAutoGrow'
+import { AttachmentChips } from '../shared/AttachmentChips'
+import { useAttachments } from '../shared/useAttachments'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
@@ -48,19 +50,29 @@ export function QuickBar() {
   const watched = sent ? sessions.find((s) => s.id === sent.id) ?? null : target && (target.taskRunning || target.approval) ? target : null
   const ready = snap ? isReady(snap) : false
 
+  const att = useAttachments()
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
   sendRef.current = async (text: string) => {
     const t = text.trim()
-    if (!t || !target || target.taskRunning || sending || !ready) return
+    if ((!t && att.files.length === 0) || !target || target.taskRunning || sending || !ready) return
     setSending(true)
     try {
       const at = Date.now() - 50
-      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew' })
+      const attachments = att.files.length && mode !== 'glance' ? await att.payload() : undefined
+      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', ...(attachments ? { attachments } : {}) })
       setSent({ id: target.id, at })
       setDraft('')
+      att.clear()
+    } catch {
+      att.setError('Couldn’t read one of the files. Remove it and try again.')
     } finally {
       setSending(false)
     }
+  }
+  // Paste a screenshot or drop a file to attach it. Look mode only looks at the screen.
+  const addFiles = (files: FileList | File[]) => {
+    if (mode === 'glance') att.setError('Look only looks at your screen. Switch it off to attach files.')
+    else att.add(files)
   }
 
   const dictation = useDictation((text) => {
@@ -170,7 +182,21 @@ export function QuickBar() {
 
   return (
     <MascotContext.Provider value={snap.setup.selected}>
-      <div ref={rootRef} className="qb" data-mode={mode} data-listening={dictation.listening || undefined} onKeyDown={onKeyDown}>
+      <div
+        ref={rootRef}
+        className="qb"
+        data-mode={mode}
+        data-listening={dictation.listening || undefined}
+        onKeyDown={onKeyDown}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          addFiles(e.dataTransfer.files)
+        }}
+      >
+        <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
         <div className="qb__main">
           {target && (
             <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}. ${moodText(snap, target, moodNow)}`}>
@@ -192,6 +218,12 @@ export function QuickBar() {
             readOnly={dictation.listening}
             disabled={!ready}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files)
+              if (files.length === 0) return
+              e.preventDefault()
+              addFiles(files)
+            }}
           />
           <button
             type="button"
@@ -256,9 +288,9 @@ export function QuickBar() {
           </div>
         </div>
 
-        {dictation.event.error && (
+        {(dictation.event.error || att.error) && (
           <p className="qb__error" role="alert">
-            {dictation.event.error}
+            {att.error ?? dictation.event.error}
           </p>
         )}
         {otherAsking && (

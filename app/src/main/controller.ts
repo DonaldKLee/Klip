@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, globalShortcut, powerMonitor, shell } from 'electron'
@@ -24,6 +24,7 @@ import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, isHelperAsk, type
 import { parseRole, rolePrompt, template } from '@shared/templates'
 import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
+import { MAX_ATTACHMENT_BYTES, attachmentPrompt, isImageName, parseAttachments, safeFileName, type Attachment, type SavedAttachment } from '@shared/attachments'
 import { parsePersonality, personalityPrompt } from '@shared/traits'
 import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
@@ -591,8 +592,8 @@ export class Controller {
 
   // ---- chat ------------------------------------------------------------------
 
-  private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID()): ChatMessage {
-    const m: ChatMessage = { id, role, text, at: Date.now() }
+  private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID(), files: string[] = []): ChatMessage {
+    const m: ChatMessage = { id, role, text, at: Date.now(), ...(files.length ? { files } : {}) }
     // An off-the-record task's messages live in memory only (proactive section 8.7).
     if (s.task?.offRecord) {
       this.offRecord.put(s.id, m)
@@ -631,13 +632,16 @@ export class Controller {
   sendPrompt(sessionId: unknown, raw: unknown, rawOptions?: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof raw !== 'string') return
-    const text = raw.trim().slice(0, MAX_PROMPT_CHARS)
-    if (!text || s.task) return
     const o = (rawOptions && typeof rawOptions === 'object' ? rawOptions : {}) as Record<string, unknown>
+    const attachments = parseAttachments(o.attachments)
+    // Files on their own are a message too: the agent is asked to look at them.
+    const text = raw.trim().slice(0, MAX_PROMPT_CHARS) || (attachments.length ? (attachments.length === 1 ? 'Take a look at this file.' : 'Take a look at these files.') : '')
+    if (!text || s.task) return
     // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
     const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true }
     if (options.glance) {
-      // Code enforces look-only (policy observeOnly); the prompt just explains it.
+      // Code enforces look-only (policy observeOnly); the prompt just explains it. A glance
+      // looks at the screen, so attachments don't apply.
       this.startTask(
         s,
         `About my screen: ${text}`,
@@ -648,14 +652,14 @@ export class Controller {
     }
     if (options.crew) {
       const free = [...this.sessions.values()].filter((m) => m.id !== s.id && !m.task).map((m) => m.name)
-      this.startTask(s, text, leadPrompt(text, free), { crew: true })
+      this.startTask(s, text, leadPrompt(text, free), { crew: true, attachments })
       return
     }
-    this.startTask(s, text, text)
+    this.startTask(s, text, text, { attachments })
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[] } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app and both macOS permissions.')
@@ -670,10 +674,15 @@ export class Controller {
     // Off the record: its own backend and folder, run without saving; the normal chat is untouched.
     const off = kind.offRecord === true ? this.offRecord.entry(s.id, agent) : null
     const backend = off ? off.backend : s.backendFor(agent)
-    if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'user', text: display, at: Date.now() })
+    const cwd = off ? off.dir : join(this.workDir, s.id)
+    mkdirSync(cwd, { recursive: true, mode: 0o700 })
+    // Save any attachments into the task folder and note them for the agent and the bubble.
+    const saved = this.saveAttachments(cwd, kind.attachments ?? [])
+    const fileNames = saved.map((a) => a.name)
+    if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'user', text: display, at: Date.now(), ...(fileNames.length ? { files: fileNames } : {}) })
     else {
       this.attachChat(s, agent, backend)
-      this.addMessage(s, 'user', display)
+      this.addMessage(s, 'user', display, randomUUID(), fileNames)
     }
     const task: Task = {
       id: randomUUID(),
@@ -699,8 +708,6 @@ export class Controller {
     this.bridge.send(s.id, { type: 'abort.clear' })
     this.dispatch(s, { type: 'task.started' })
 
-    const cwd = off ? off.dir : join(this.workDir, s.id)
-    mkdirSync(cwd, { recursive: true, mode: 0o700 })
     const mcp = serverSpec(this.uv, this.bridge.endpointFor(s.id), this.selfPids())
     // A renamed ghost is told once, in the same turn, so it answers to its new name.
     const renamed = s.renamedFrom ? `(The user renamed you from ${s.renamedFrom} to ${s.name}. Answer to ${s.name} from now on.)\n` : ''
@@ -708,11 +715,13 @@ export class Controller {
     // The personality goes with every turn, so a change applies from the next message.
     const personality = parsePersonality(s.record.personality)
     const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: KiroGo blocks every click, keystroke, scroll and app launch for you.)\n' : ''}`
-    const full = `${preamble}${preamble ? '\n' : ''}${prompt}`
+    // Attachments the user added are listed before the message, with their on-disk paths.
+    const full = `${preamble}${preamble ? '\n' : ''}${attachmentPrompt(saved)}${prompt}`
     // The model the user picked, if it belongs to this CLI (and Kiro still offers it).
     const model = resolveModel(parseModelChoice(s.record.model), agent, this.models.get(agent))
     if (model.notice) this.addMessage(s, 'system', model.notice)
-    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, ...(off ? { ephemeral: true } : {}) }, {
+    const images = saved.filter((a) => a.isImage).map((a) => a.path)
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}) }, {
       onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
       onNotice: (notice) => this.addMessage(s, 'system', notice),
       // Token counts no longer drive anything the user sees; usage limits drive moods.
@@ -752,6 +761,36 @@ export class Controller {
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
     this.emit()
+  }
+
+  /**
+   * Write attachments into the task's working folder so the agent can read them. Files go
+   * in an `attachments/` subfolder with safe, unique names; a file that can't be decoded
+   * or written is skipped with a system note rather than failing the whole task.
+   */
+  private saveAttachments(cwd: string, attachments: readonly Attachment[]): SavedAttachment[] {
+    if (attachments.length === 0) return []
+    // One folder per message, so a later file never overwrites an earlier one.
+    const dir = join(cwd, 'attachments', new Date().toISOString().replace(/[:.]/g, '-'))
+    const out: SavedAttachment[] = []
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+    } catch {
+      return []
+    }
+    attachments.forEach((a, i) => {
+      const name = safeFileName(a.name, i)
+      const path = join(dir, name)
+      try {
+        const buf = Buffer.from(a.data, 'base64')
+        if (buf.length === 0 || buf.length > MAX_ATTACHMENT_BYTES) return
+        writeFileSync(path, buf, { mode: 0o600 })
+        out.push({ name: a.name, path, isImage: isImageName(a.name, a.mime) })
+      } catch {
+        // One bad file shouldn't sink the task; it just won't be attached.
+      }
+    })
+    return out
   }
 
   /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */

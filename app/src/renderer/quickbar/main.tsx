@@ -4,6 +4,7 @@ import '../styles/glass.css'
 import '../styles/controls.css'
 import '../styles/ghost.css'
 import '../styles/markdown.css'
+import '../styles/attach.css'
 import './quickbar.css'
 import { QuickBar } from './QuickBar'
 

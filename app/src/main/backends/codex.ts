@@ -61,11 +61,13 @@ export class CodexBackend implements Backend {
       ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
     ].flatMap((c) => ['-c', c])
     const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
+    // `--image` takes several values, so `--` marks where the prompt starts.
+    const images = (ctx.images ?? []).flatMap((p) => ['--image', p])
     const args = ctx.ephemeral
-      ? ['exec', ...ephemeralArgs('codex')!, ...common, ghostBrief(ctx.ghostName) + text]
+      ? ['exec', ...ephemeralArgs('codex')!, ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
       : this.threadId
-        ? ['exec', 'resume', this.threadId, ...common, text]
-        : ['exec', ...common, ghostBrief(ctx.ghostName) + text]
+        ? ['exec', 'resume', this.threadId, ...common, ...images, '--', text]
+        : ['exec', ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
 
     this.cancelled = false
     // KIROGO_HELPER tells KiroGo's own agent-signal hook to stay quiet: this run is a helper's.
