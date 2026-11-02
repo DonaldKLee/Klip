@@ -49,6 +49,7 @@ What exists today that this builds on:
 | 2.12 | **Template costume suggestions.** A template suggests a look and an unlocked costume | Nothing new | 5.4 | Left out of the template gallery for now |
 | 2.13 | **Paid helper templates and a team plan** | 2.2, payments | 10 | Prices measured first (section 1) |
 | 2.14 | **Payments** | A payment provider, accounts (2.2) | 10.2 | After measuring cost per task and success rate |
+| 2.15 | **Clippy, reborn.** Preference memory that backs off on "no" and retires on "never", one-step exits in the bubble, a natural-pause gate, and new "It looks like you're…" moments (email draft, error on screen, long form, receipt and expense) | Nothing new; Preview joins the watched apps (pact update) | [11](11-clippy-reborn.md) | Planned in [11](11-clippy-reborn.md), section 11. Strengthens the Resurrection entry. Part-of-day counts decided yes (11, 12.1): needs a new HLD decision updating P12 when it ships |
 
 ## 3. "Use my own setup" (saved TODO)
 
