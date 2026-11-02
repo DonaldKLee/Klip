@@ -278,17 +278,17 @@ function dummyDeps(store: ProactiveStore, now: () => number) {
 describe('watching YouTube', () => {
   const YOUTUBE = { app: CHROME, title: 'Lo-fi beats to study to - YouTube' }
 
-  it('a doomscroll nudge comes about 13 minutes in (3 to count as distracted, then 10), even with no input while a video plays', () => {
+  it('a doomscroll nudge comes about 8 minutes in (3 to count as distracted, then 5), even with no input while a video plays full screen', () => {
     const idle = { value: 0 }
     const h = harness(new MemoryStore(), { idleS: idle })
     h.turnOn()
-    // Passive watching: input idle time keeps growing past five minutes.
-    for (let i = 0; i < (15 * 60) / 2 && !h.service.view().nudge; i++) {
+    // Passive watching, full screen: input idle time keeps growing, and a fullscreen
+    // distracting site must not block the nudge (the real case the user hit).
+    for (let i = 0; i < (12 * 60) / 2 && !h.service.view().nudge; i++) {
       h.advance(2000)
       idle.value += 2
-      h.service.onSample(h.sample({ ...YOUTUBE, keyIdleS: idle.value }))
+      h.service.onSample(h.sample({ ...YOUTUBE, fullScreen: true, keyIdleS: idle.value }))
     }
-    const v = h.service.view()
     expect(h.service.view().state).toBe('distracted')
     expect(h.service.view().nudge?.text).toBe('You’ve been on there a while. Even I’m bored.')
   })

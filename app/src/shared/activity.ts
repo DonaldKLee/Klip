@@ -125,8 +125,10 @@ function candidate(history: readonly Sample[], s: Sample, cfg: ActivityConfig, l
   // Watching a video or sitting in a call needs no keyboard or mouse, so that isn't "away".
   if (s.locked || (s.idleS >= 300 && cat !== 'distracting' && cat !== 'meeting')) return 'away'
   if (((s.mic === true || s.camera === true) && (s.eventNow === true || cat === 'meeting')) || (s.mic === true && s.camera === true)) return 'meeting'
+  // Distracting now, and for most of the last 3 minutes. "Most" rather than "every" so a
+  // tab's title briefly losing the keyword, or a quick glance elsewhere, doesn't reset it.
   const last3 = window(history, s.at, 3 * 60_000)
-  if (last3 && last3.length > 0 && last3.every((x) => categorize(x, cfg.rules) === 'distracting')) return 'distracted'
+  if (categorize(s, cfg.rules) === 'distracting' && last3 && last3.length > 0 && last3.filter((x) => categorize(x, cfg.rules) === 'distracting').length >= 0.7 * last3.length) return 'distracted'
   if (s.agentsWorking > 0 && s.keyIdleS >= 30) return 'waiting_on_agent'
   const last10 = window(history, s.at, HISTORY_MS)
   if (last10 && last10.length > 0) {

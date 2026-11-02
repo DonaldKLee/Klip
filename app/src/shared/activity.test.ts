@@ -90,6 +90,15 @@ describe('activity classifier properties', () => {
     expect(states.at(-1)!.state).toBe('distracted')
   })
 
+  it('a brief title change (a tab losing the keyword for a few seconds) doesn’t reset distracted', () => {
+    // A YouTube title that drops "youtube" for 6 seconds mid-stream, as real tab titles do.
+    const s = (i: number): Sample => ({ at: 1_000_000 + i * 2000, app: APPS[2]!, title: i >= 100 && i < 103 ? 'Loading…' : 'Lo-fi beats - YouTube', fullScreen: true, keyIdleS: 300, idleS: 300, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0 })
+    const states = feed(Array.from({ length: 200 }, (_, i) => s(i)), 600)
+    // Still distracted right after the blip and at the end.
+    expect(states[104]!.state).toBe('distracted')
+    expect(states.at(-1)!.state).toBe('distracted')
+  })
+
   it('quiet hours wrap past midnight', () => {
     const q = { start: '22:00', end: '08:00' }
     expect(inQuietHours(23 * 60, q)).toBe(true)

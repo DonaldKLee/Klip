@@ -131,7 +131,12 @@ export function shownToday(c: DurableCounters, localDate: string): number {
 /**
  * Whether a recipe may run now. Recipes that show a bubble count against the daily budget;
  * silent ones (mood, timer, or open/shortcut the user marked "without asking") don't, but
- * still never run while off, paused, away, stale, busy, or in full screen.
+ * still never run while off, paused, away, stale, or busy.
+ *
+ * Full screen normally blocks a nudge (don't interrupt a film, a game or a presentation),
+ * with one exception: a `distracted` routine, since watching a distracting site full
+ * screen is exactly the moment it's for. A fullscreen app that isn't distracting (a work
+ * tool, a video call) still blocks.
  */
 export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: DurableCounters, s: ProactiveSettings, ctx: NudgeContext): { ok: true } | { ok: false; why: string } {
   const bubble = showsBubble(r)
@@ -139,7 +144,8 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   if (s.pausedUntil !== null && s.pausedUntil > ctx.now) return { ok: false, why: 'paused' }
   if (ctx.state === 'meeting' || ctx.state === 'away') return { ok: false, why: ctx.state }
   if (ctx.state === 'unknown' && r.when.on !== 'time') return { ok: false, why: 'unknown' }
-  if (ctx.fullScreen || ctx.desktopHeld || ctx.helperBusy || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
+  const fullScreenBlocks = ctx.fullScreen && ctx.state !== 'distracted'
+  if (fullScreenBlocks || ctx.desktopHeld || ctx.helperBusy || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
   if (bubble && inQuietHours(ctx.localMinutes, s.quietHours) && !(r.when.on === 'state' && r.when.state === 'winding_down')) return { ok: false, why: 'quiet_hours' }
   if (bubble && shownToday(counters, ctx.localDate) >= s.perDay) return { ok: false, why: 'budget' }
   const last = [...ledger].reverse().find((e) => e.recipeId === r.id && (e.outcome === 'shown' || e.outcome === 'ran'))

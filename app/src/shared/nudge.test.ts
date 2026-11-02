@@ -49,7 +49,8 @@ function run(evs: Ev[]) {
       if (allowNudge(r, ledger, counters, settings, ctx).ok) {
         ;({ ledger, counters } = recordOutcome(ledger, counters, { at: now, recipeId: r.id, trigger: r.when.on, outcome: 'shown' }, ctx.localDate))
         shownPerDay.set(ctx.localDate, (shownPerDay.get(ctx.localDate) ?? 0) + 1)
-        if (ctx.state === 'meeting' || ctx.fullScreen) violations.push('shown in meeting or full screen')
+        // Full screen blocks a nudge unless the user is doomscrolling (that's the one it's for).
+        if (ctx.state === 'meeting' || (ctx.fullScreen && ctx.state !== 'distracted')) violations.push('shown in meeting or protected full screen')
       }
     } else {
       ;({ ledger, counters } = recordOutcome(ledger, counters, { at: now, recipeId: r.id, trigger: r.when.on, outcome: e.kind === 'dismiss' ? 'dismissed' : 'tapped' }, '2026-11-01'))
@@ -59,7 +60,7 @@ function run(evs: Ev[]) {
 }
 
 describe('nudge budget properties', () => {
-  it('never more nudges a day than the budget, wipes or not, and none in a meeting or full screen', () => {
+  it('never more nudges a day than the budget, wipes or not, and none in a meeting or protected full screen', () => {
     fc.assert(
       fc.property(fc.array(evArb, { maxLength: 80 }), (evs) => {
         const { shownPerDay, violations } = run(evs)
