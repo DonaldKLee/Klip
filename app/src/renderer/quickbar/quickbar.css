@@ -242,6 +242,12 @@ body,
   color: var(--observe-text);
 }
 
+/* The question sounds like it's about the screen: point at the mode, don't switch it. */
+.qb__mode[data-suggest] {
+  border-color: color-mix(in srgb, var(--hue-observe) 45%, transparent);
+  color: var(--observe-text);
+}
+
 .qb[data-mode='glance'] .qb__input {
   caret-color: var(--observe-text);
 }

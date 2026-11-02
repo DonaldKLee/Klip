@@ -10,6 +10,7 @@ from ghost_hands.bridge import Decision
 from ghost_hands.core.coords import DisplayGeometry, ImageGeometry, Rect
 from ghost_hands.core.errors import ErrorCode, ToolError
 from ghost_hands.core.keys import KeyCombo
+from ghost_hands.core.placement import Placement
 from ghost_hands.core.snapshot import AppInfo, RawElement
 
 BROWSER = AppInfo("Safari", "com.apple.Safari", 501)
@@ -30,6 +31,10 @@ class FakeDesktop:
     # Simulates KiroGo's panel holding system focus (after the user clicked Approve).
     focused_app: AppInfo | None = None
     kirogo_focus: RawElement | None = None
+    # Where each app's windows are; apps not listed have a window here.
+    placements: dict[int, Placement] = field(default_factory=dict)
+    # The active app when it isn't the one target_app reports (e.g. its window is on another desktop).
+    active_app: AppInfo | None = None
 
     def permissions(self):
         return self.perms
@@ -105,11 +110,17 @@ class FakeDesktop:
 
     def open_app(self, app):
         self.inputs.append(("open", app.bundle_id))
-        return app
+        return AppInfo(app.name, app.bundle_id, app.pid or 900)
 
     def activate(self, app):
         self.activations.append(app.pid)
         self.front = app.pid
+
+    def window_placement(self, pid):
+        return self.placements.get(pid, Placement.HERE)
+
+    def frontmost_app(self, exclude_pids):
+        return self.active_app or BROWSER
 
     @property
     def synthesized(self) -> list[tuple]:
@@ -159,6 +170,14 @@ class FakeBridge:
         self.crew_requests = [*getattr(self, "crew_requests", []), request]
         return self.crew_reply
 
+    recipe_reply: tuple = ("saved", "")
+
+    def recipe(self, recipe, timeout_s):
+        self.ensure_connected()
+        self.check_abort()
+        self.recipes = [*getattr(self, "recipes", []), recipe]
+        return self.recipe_reply
+
     @property
     def abort_event(self):
         return self._abort
@@ -170,3 +189,58 @@ def button(label: str, x: float, y: float, w: float = 80, h: float = 28, subrole
 
 def text_field(label: str, x: float, y: float, secure: bool = False) -> RawElement:
     return RawElement("AXTextField", "AXSecureTextField" if secure else "", label, "", Rect(x, y, 200, 24))
+
+
+@dataclass
+class FakeSensors:
+    """Scripted sensor facts. Records which apps had their window title read."""
+
+    app: AppInfo | None = BROWSER
+    title: str | None = "Inbox (3) - Gmail"
+    full: bool = False
+    key_idle: float = 3.0
+    lid: bool | None = False
+    ax: bool = True
+    titles_read: list[str] = field(default_factory=list)
+
+    def permissions(self):
+        return {"accessibility": self.ax}
+
+    def frontmost(self, exclude_pids):
+        return None if self.app is not None and self.app.pid in exclude_pids else self.app
+
+    def window_title(self, app):
+        self.titles_read.append(app.bundle_id)
+        return self.title
+
+    def is_full_screen(self, app):
+        return self.full
+
+    def lid_closed(self):
+        return self.lid
+
+    def seconds_since_key(self):
+        return self.key_idle
+
+    mic: bool | None = None
+    camera: bool | None = None
+    access: str = "denied"
+    scheduled: list | None = None
+    asked: int = 0
+    events_read: int = 0
+
+    def mic_in_use(self):
+        return self.mic
+
+    def camera_in_use(self):
+        return self.camera
+
+    def calendar_access(self):
+        return self.access
+
+    def request_calendar(self):
+        self.asked += 1
+
+    def events(self, within_s):
+        self.events_read += 1
+        return self.scheduled if self.access == "granted" else None

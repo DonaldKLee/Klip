@@ -52,6 +52,9 @@ export class KiroBackend implements Backend {
   private canLoad = false
   /** While loading, Kiro CLI replays the old conversation as updates; they must not reach the chat. */
   private loading = false
+  /** The model this session runs on, and the one it started with (to go back to "default"). */
+  private sessionModel: string | null = null
+  private sessionDefaultModel: string | null = null
   private nextId = 1
   private waiting = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
   private turn: KiroTurn | null = null
@@ -109,9 +112,21 @@ export class KiroBackend implements Backend {
         if (typeof session.sessionId !== 'string') throw new Error('Kiro CLI did not start a session.')
         this.sessionId = session.sessionId
         first = true
+        const current = session.models?.currentModelId
+        this.sessionDefaultModel = typeof current === 'string' ? current : null
+        this.sessionModel = this.sessionDefaultModel
+      } else {
+        // A reloaded session may be on any model; set it explicitly below.
+        this.sessionModel = null
       }
       this.loadRef = null
       this.sessionMcpKey = mcpKey
+    }
+    // ACP session/set_model switches the model for this session from the next prompt on.
+    const wanted = ctx.model ?? this.sessionDefaultModel
+    if (wanted && wanted !== this.sessionModel) {
+      await this.call('session/set_model', { sessionId: this.sessionId, modelId: wanted })
+      this.sessionModel = wanted
     }
     const brief = first ? ghostBrief(ctx.ghostName) : ''
     turn.chars += brief.length + text.length

@@ -1,0 +1,4 @@
+{"type":"runStarted","data":{"payloadSchema":"acp","acpProtocolVersion":1,"engine":"v2"}}
+{"type":"metadata","data":{"sessionId":"df3935fa-011b-49e3-a416-77ec09a28aea","contextUsagePercentage":4.75600004196167,"reasoning":{"support":"unavailable","effortLevels":[]}}}
+{"type":"sessionUpdate","data":{"sessionId":"df3935fa-011b-49e3-a416-77ec09a28aea","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Estimated Usage | resets on 2026-12-01 | KIRO STUDENT\nCredits (509.31 of 1000 covered in plan), 50.9%\nManage your plan at https://app.kiro.dev/account/usage\n"}}}}
+{"type":"runFinished","data":{"sessionId":"df3935fa-011b-49e3-a416-77ec09a28aea","status":"success","stopReason":"end_turn","finalText":"Estimated Usage | resets on 2026-12-01 | KIRO STUDENT\nCredits (509.31 of 1000 covered in plan), 50.9%\nManage your plan at https://app.kiro.dev/account/usage\n","finalTextTruncated":false}}

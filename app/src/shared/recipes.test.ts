@@ -1,0 +1,173 @@
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+import { BUILTIN_RECIPES } from './builtin-recipes'
+import { DEFAULT_POLICY, evaluateStep, stepFilePath } from './policy'
+import type { Weekday } from './activity'
+import { costsTokens, describeRecipe, matchRecipes, needsTap, parseProposal, parseRecipe, renderSay, titleEdges, type ChoiceStep, type Recipe, type Step } from './recipes'
+
+const choiceStepArb: fc.Arbitrary<ChoiceStep> = fc.oneof(
+  fc.record({ do: fc.constant('mood' as const), mood: fc.constantFrom('glow' as const, 'droop' as const, 'sleepy' as const, 'cheer' as const) }),
+  fc.record({ do: fc.constant('timer' as const), minutes: fc.integer({ min: 1, max: 120 }) }),
+  fc.record({ do: fc.constant('open' as const), target: fc.oneof(fc.constant({ kind: 'url' as const, url: 'https://docs.google.com/' }), fc.constant({ kind: 'file' as const, path: '~/Documents/notes.txt' }), fc.constant({ kind: 'app' as const, bundleId: 'com.apple.Notes' })) }),
+  fc.record({ do: fc.constant('shortcut' as const), name: fc.constantFrom('Focus On', 'Do Not Disturb') }),
+  fc.record({ do: fc.constant('task' as const), prompt: fc.constantFrom('Help me triage my inbox.', 'Summarize this.') }),
+  fc.record({ do: fc.constant('glance' as const), question: fc.constantFrom('What is on screen?') }),
+)
+
+const stepArb: fc.Arbitrary<Step> = fc.oneof(
+  choiceStepArb,
+  fc.record({ do: fc.constant('say' as const), text: fc.constantFrom('Stretch?', '{agent} is done.'), choices: fc.array(fc.record({ label: fc.constantFrom('Yes', 'Not now'), then: fc.option(choiceStepArb, { nil: null }) }), { maxLength: 3 }) }),
+)
+
+const recipeArb: fc.Arbitrary<Recipe> = fc.record({
+  id: fc.constantFrom('r1', 'abc-123', 'x_y'),
+  name: fc.constantFrom('Morning', 'Agent done'),
+  enabled: fc.boolean(),
+  when: fc.oneof(
+    fc.record({ on: fc.constant('state' as const), state: fc.constantFrom('focused' as const, 'idle' as const, 'distracted' as const) }),
+    fc.record({ on: fc.constant('app' as const), bundleId: fc.constant('com.apple.iCal') }),
+    fc.record({ on: fc.constant('agent' as const), agent: fc.constantFrom('claude' as const, 'any' as const), event: fc.constantFrom('stop' as const, 'waiting' as const) }),
+    fc.record({ on: fc.constant('time' as const), at: fc.constantFrom('09:00', '17:30'), days: fc.constant<Weekday[]>(['mon', 'fri']) }),
+  ),
+  conditions: fc.array(fc.oneof(fc.record({ if: fc.constant('idleAtLeast' as const), seconds: fc.integer({ min: 10, max: 600 }) }), fc.record({ if: fc.constant('agents' as const), working: fc.boolean() })), { maxLength: 4 }),
+  steps: fc.tuple(stepArb, fc.array(choiceStepArb, { maxLength: 4 })).map(([a, rest]) => [a, ...rest]),
+  cooldownMin: fc.integer({ min: 5, max: 1440 }),
+  auto: fc.boolean(),
+  origin: fc.constantFrom('builtin' as const, 'taught' as const, 'form' as const),
+  createdAt: fc.nat(),
+})
+
+const everyStep = (r: Recipe): ChoiceStep[] => r.steps.flatMap((s) => (s.do === 'say' ? (s.choices ?? []).flatMap((c) => (c.then ? [c.then] : [])) : [s]))
+
+describe('recipe schema properties', () => {
+  it('any valid recipe survives a JSON round trip unchanged', () => {
+    fc.assert(
+      fc.property(recipeArb, (r) => {
+        const once = parseRecipe(r)
+        expect(parseRecipe(JSON.parse(JSON.stringify(once)))).toEqual(once)
+      }),
+    )
+  })
+
+  it('anything that fails is rejected whole: no partial recipe comes back', () => {
+    fc.assert(
+      fc.property(fc.anything(), (v) => {
+        try {
+          const r = parseRecipe(v)
+          expect(r.steps.length).toBeGreaterThan(0)
+        } catch (e) {
+          expect(e).toBeInstanceOf(Error)
+        }
+      }),
+    )
+  })
+
+  it('a proposal never carries auto, whatever the model sends', () => {
+    fc.assert(
+      fc.property(recipeArb, fc.anything(), (r, extra) => {
+        const p = parseProposal({ ...r, auto: true, enabled: true, id: 'evil', origin: 'builtin', extra })
+        expect('auto' in p).toBe(false)
+        expect('id' in p).toBe(false)
+        expect('origin' in p).toBe(false)
+      }),
+    )
+  })
+
+  it('no token step ever runs without a tap', () => {
+    fc.assert(
+      fc.property(recipeArb, fc.array(fc.constantFrom('Focus On', 'Do Not Disturb')), (r, known) => {
+        for (const s of everyStep(r)) {
+          if (costsTokens(s)) {
+            expect(needsTap(s, r)).toBe(true)
+            expect(evaluateStep(s, DEFAULT_POLICY, { tapped: false, recipeAuto: r.auto, homeDir: '/Users/k', knownShortcuts: known }).decision).not.toBe('allow')
+          }
+        }
+      }),
+    )
+  })
+
+  it('accepts meeting and calendar routines in range, and rejects odd URLs and paths always', () => {
+    const base = { name: 'x', steps: [{ do: 'mood', mood: 'glow' }] }
+    expect(parseProposal({ ...base, when: { on: 'calendar', minutesBefore: 3 } }).when).toEqual({ on: 'calendar', minutesBefore: 3 })
+    expect(parseProposal({ ...base, when: { on: 'meeting', edge: 'start' } }).when).toEqual({ on: 'meeting', edge: 'start' })
+    expect(() => parseProposal({ ...base, when: { on: 'calendar', minutesBefore: 0 } })).toThrow(/minutesBefore/)
+    expect(() => parseProposal({ ...base, when: { on: 'meeting', edge: 'during' } })).toThrow(/edge/)
+    const join = parseProposal({ ...base, when: { on: 'calendar', minutesBefore: 3 }, steps: [{ do: 'say', text: 'Soon', choices: [{ label: 'Join', then: { do: 'open', target: { kind: 'eventLink' } } }] }] })
+    expect(needsTap(join.steps[0]!.do === 'say' ? join.steps[0]!.choices![0]!.then! : join.steps[0]!, { auto: true })).toBe(true)
+    expect(() => parseProposal({ ...base, when: { on: 'app', bundleId: 'x' }, steps: [{ do: 'open', target: { kind: 'url', url: 'file:///etc/passwd' } }] })).toThrow(/https/)
+    expect(() => parseProposal({ ...base, when: { on: 'app', bundleId: 'x' }, steps: [{ do: 'open', target: { kind: 'file', path: '~/../etc' } }] })).toThrow(/\.\./)
+    expect(() => parseProposal({ ...base, when: { on: 'app', bundleId: 'x' }, steps: [{ do: 'say', text: 'a' }, { do: 'say', text: 'b' }] })).toThrow(/one thing/)
+  })
+
+  it('every built-in recipe parses and describes itself', () => {
+    for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-focus-streak'])
+  })
+})
+
+describe('step policy properties', () => {
+  const home = '/Users/katie'
+  it('blocked apps are always denied, tapped or not', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...DEFAULT_POLICY.blockedApps), fc.boolean(), fc.boolean(), (bundleId, tapped, recipeAuto) => {
+        expect(evaluateStep({ do: 'open', target: { kind: 'app', bundleId } }, DEFAULT_POLICY, { tapped, recipeAuto, homeDir: home, knownShortcuts: [] }).decision).toBe('deny')
+      }),
+    )
+  })
+
+  it('a meeting link never opens untapped, and only if it is https', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.option(fc.oneof(fc.webUrl(), fc.string())), (recipeAuto, eventLink) => {
+        const v = evaluateStep({ do: 'open', target: { kind: 'eventLink' } }, DEFAULT_POLICY, { tapped: false, recipeAuto, homeDir: home, knownShortcuts: [], eventLink })
+        expect(v.decision).not.toBe('allow')
+        const tapped = evaluateStep({ do: 'open', target: { kind: 'eventLink' } }, DEFAULT_POLICY, { tapped: true, recipeAuto, homeDir: home, knownShortcuts: [], eventLink })
+        if (tapped.decision === 'allow') expect(eventLink?.startsWith('https://')).toBe(true)
+      }),
+    )
+  })
+
+  it('external steps wait for a tap unless the user ticked without asking', () => {
+    const open: ChoiceStep = { do: 'open', target: { kind: 'url', url: 'https://example.com/' } }
+    expect(evaluateStep(open, DEFAULT_POLICY, { tapped: false, recipeAuto: false, homeDir: home, knownShortcuts: [] }).decision).toBe('ask')
+    expect(evaluateStep(open, DEFAULT_POLICY, { tapped: false, recipeAuto: true, homeDir: home, knownShortcuts: [] }).decision).toBe('allow')
+    expect(evaluateStep({ do: 'shortcut', name: 'Nope' }, DEFAULT_POLICY, { tapped: true, recipeAuto: true, homeDir: home, knownShortcuts: ['Focus'] }).decision).toBe('deny')
+  })
+
+  it('files only inside home, never in Library, never with ..', () => {
+    expect(stepFilePath('~/Documents/a.txt', home)).toBe('/Users/katie/Documents/a.txt')
+    expect(stepFilePath('/Users/katie/Library/Keychains/x', home)).toBeNull()
+    expect(stepFilePath('/etc/hosts', home)).toBeNull()
+    expect(stepFilePath('/Users/katie/../bob/x', home)).toBeNull()
+    expect(stepFilePath('/Users/katiex/a', home)).toBeNull()
+  })
+})
+
+describe('matching and words', () => {
+  const ctx = { state: 'idle' as const, localMinutes: 600, day: 'mon' as const, idleS: 200, agentsWorking: 0 }
+  it('state triggers fire once, at the minute they name', () => {
+    const r = parseRecipe({ id: 'f', name: 'F', enabled: true, when: { on: 'state', state: 'idle', forMin: 3, from: ['focused'] }, conditions: [], steps: [{ do: 'mood', mood: 'glow' }], cooldownMin: 5, auto: false, origin: 'form', createdAt: 0 })
+    expect(matchRecipes([r], { type: 'state', state: 'idle', prev: 'focused', forMin: 2 }, ctx)).toEqual([])
+    expect(matchRecipes([r], { type: 'state', state: 'idle', prev: 'focused', forMin: 3 }, ctx)).toEqual([r])
+    expect(matchRecipes([r], { type: 'state', state: 'idle', prev: 'active', forMin: 3 }, ctx)).toEqual([])
+    expect(matchRecipes([{ ...r, enabled: false }], { type: 'state', state: 'idle', prev: 'focused', forMin: 3 }, ctx)).toEqual([])
+  })
+
+  it('title triggers fire on the edge, not while a title keeps matching', () => {
+    const inbox = BUILTIN_RECIPES.find((r) => r.id === 'builtin-inbox')!
+    const on = { ...inbox, enabled: true }
+    const chrome = { bundleId: 'com.google.Chrome' }
+    const a = titleEdges([on], new Set(), chrome, 'Inbox (3) - Gmail')
+    expect(a.started).toEqual([on.id])
+    expect(titleEdges([on], a.now, chrome, 'Inbox (4) - Gmail').started).toEqual([])
+    expect(titleEdges([on], a.now, chrome, 'Docs').now.size).toBe(0)
+  })
+
+  it('bubble text only fills in values KiroGo computed', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 60 }), (t) => {
+        const out = renderSay(`${t} {agent} {title} {minutes}`, { agent: 'Claude Code', minutes: 4 })
+        expect(out.endsWith('Claude Code {title} 4')).toBe(true)
+      }),
+    )
+  })
+})

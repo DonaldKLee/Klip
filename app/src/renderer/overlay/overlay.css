@@ -689,3 +689,134 @@
     animation: none !important;
   }
 }
+
+/* ---- Proactive nudge (section 13.1): above the helper, below it near the top edge ---- */
+
+.nudge {
+  position: absolute;
+  bottom: calc(100% + 30px);
+  left: 50%;
+  width: max-content;
+  max-width: 280px;
+  min-width: 180px;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+  translate: -50% 0;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.nudge[data-below] {
+  top: calc(100% + 12px);
+  bottom: auto;
+}
+
+.nudge__text {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-body);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.nudge__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.nudge__choice {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.nudge__choice:hover {
+  background: var(--accent-hover);
+}
+
+.nudge__dismiss {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.nudge__dismiss:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nudge__dismiss svg {
+  width: 14px;
+  height: 14px;
+}
+
+.nudge__timer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--accent-text);
+  transform-origin: left;
+  animation: nudge-countdown linear forwards;
+}
+
+.nudge__hint {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+@keyframes nudge-countdown {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ---- Proactive moods: idle visuals only ---- */
+
+.overlay__float[data-pmood='glow'] .ghost__body {
+  filter: brightness(1.08) drop-shadow(0 0 12px color-mix(in srgb, var(--look) 85%, white));
+}
+
+.overlay__float[data-pmood='droop'] {
+  translate: 0 6px;
+  animation-duration: 4.8s;
+}
+
+.overlay__float[data-pmood='cheer'] .ghost__body {
+  animation: ghost-hop 640ms var(--ease-out) 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nudge {
+    animation: none;
+  }
+
+  .overlay__float[data-pmood='cheer'] .ghost__body {
+    animation: none;
+  }
+}

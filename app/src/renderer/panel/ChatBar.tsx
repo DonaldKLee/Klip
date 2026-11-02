@@ -93,7 +93,7 @@ export function ChatBar({ session }: { session: SessionView }) {
         aria-haspopup="true"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        title={running ? `${session.name} is working; you can switch chats when it’s done` : 'Your chats with this ghost'}
+        title={running ? `${session.name} is working; you can switch chats when it’s done` : 'Your chats with this agent'}
       >
         <span className="chatbar__title">{title}</span>
         {session.chats.length > 1 && <span className="chatbar__count">{session.chats.length}</span>}

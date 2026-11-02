@@ -11,7 +11,10 @@ import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
 import type { Backend } from './backends/types'
 import type { ChatRecord } from './store'
+import { parseModelChoice, type ModelChoice } from '@shared/models'
 import { LISTED_CHATS } from '@shared/chats'
+import { effectiveMode, isHelperAsk, type ApprovalMode, type HelperAsk } from '@shared/policy'
+import { parseRole, template, type TemplateId } from '@shared/templates'
 
 export interface Task {
   id: string
@@ -32,8 +35,15 @@ export interface Task {
   glance: boolean
   /** Jobs this task handed out. */
   delegated: number
+  /** What the user asked for, as shown in the chat (for the Tasks view). */
+  title: string
+  /** Steps the user approved, and whether the helper typed (for milestones). */
+  approved: number
+  typed: boolean
   /** Set when this task is a crew job for another ghost. */
   jobId: string | null
+  /** A tapped proactive choice: runs in an off-the-record chat and is saved nowhere. */
+  offRecord?: boolean
 }
 
 /** What is persisted about a ghost between launches. */
@@ -51,6 +61,16 @@ export interface SessionRecord {
   backend?: BackendId | null
   /** The chat the panel shows for this ghost. */
   chatId?: string
+  /** The model picked for this ghost; applies only while it runs on that agent CLI. */
+  model?: ModelChoice | null
+  /** The helper template it started from. */
+  template?: TemplateId | null
+  /** What the helper does, in the user's words; added to each prompt. */
+  role?: string
+  /** Its own approval setting; unset follows Settings. Never Run free. */
+  ask?: HelperAsk | null
+  /** Only looks at the screen (enforced by the policy engine). */
+  lookOnly?: boolean
 }
 
 export function makeBackend(id: BackendId): Backend {
@@ -72,6 +92,8 @@ export class Session {
   /** The chat whose context the backend instance holds; null means it holds none yet. */
   backendChat: string | null = null
   settleTimer: NodeJS.Timeout | null = null
+  /** When the ghost last became idle; a fresh launch counts as becoming idle. */
+  idleSince: number | null = Date.now()
   readonly approvals: Approvals
 
   constructor(
@@ -101,10 +123,18 @@ export class Session {
   }
 
   reduce(event: GhostEvent): void {
+    const was = this.ghost.status
     this.ghost = reduceGhost(this.ghost, event)
+    if (this.ghost.status !== 'idle') this.idleSince = null
+    else if (was !== 'idle' || this.idleSince === null) this.idleSince = Date.now()
   }
 
-  view(hasDesktop: boolean, crewRole: SessionView['crewRole'] = null, crewLead: string | null = null): SessionView {
+  /** The mode this helper's actions are judged under. */
+  mode(global: ApprovalMode): ApprovalMode {
+    return effectiveMode(isHelperAsk(this.record.ask) ? this.record.ask : null, global)
+  }
+
+  view(global: ApprovalMode, hasDesktop: boolean, crewRole: SessionView['crewRole'] = null, crewLead: string | null = null): SessionView {
     return {
       id: this.id,
       name: this.record.name,
@@ -113,6 +143,13 @@ export class Session {
       hair: this.record.hair ?? null,
       personality: parsePersonality(this.record.personality),
       backend: this.record.backend ?? null,
+      model: parseModelChoice(this.record.model),
+      template: template(this.record.template)?.id ?? null,
+      role: parseRole(this.record.role),
+      ask: isHelperAsk(this.record.ask) ? this.record.ask : null,
+      mode: this.mode(global),
+      lookOnly: this.record.lookOnly === true,
+      idleSince: this.ghost.status === 'idle' ? this.idleSince : null,
       ghost: this.ghost,
       messages: this.messages,
       chatId: this.chatId,

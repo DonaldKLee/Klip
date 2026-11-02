@@ -70,6 +70,36 @@ export class Store {
         COMMIT;
       `)
     }
+    // v4: proactive routines. Only recipes the user approved or wrote; nothing proactive
+    // mode observes is ever stored (no samples, titles, states, signals or ledger).
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 4) {
+      this.db.exec(`
+        BEGIN;
+        CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at INTEGER NOT NULL);
+        UPDATE meta SET value = '4' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
+  }
+
+  /** Stored routines as raw JSON; the caller checks each with parseRecipe and skips bad rows. */
+  recipeBodies(): unknown[] {
+    const rows = this.db.prepare(`SELECT body FROM recipes ORDER BY updated_at ASC`).all() as Array<{ body: string }>
+    return rows.flatMap((r) => {
+      try {
+        return [JSON.parse(r.body) as unknown]
+      } catch {
+        return []
+      }
+    })
+  }
+
+  saveRecipe(id: string, body: unknown): void {
+    this.db.prepare(`INSERT INTO recipes (id, body, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`).run(id, JSON.stringify(body), Date.now())
+  }
+
+  deleteRecipe(id: string): void {
+    this.db.prepare(`DELETE FROM recipes WHERE id = ?`).run(id)
   }
 
   chats(ghostId: string): ChatRecord[] {

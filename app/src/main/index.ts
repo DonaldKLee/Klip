@@ -1,6 +1,7 @@
-import { app, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { CH } from './channels'
 import { Controller } from './controller'
+import { cleanProactiveLeftovers } from './proactive/cleanup'
 
 app.setName('KiroGo')
 
@@ -22,11 +23,32 @@ function handle(channel: string, fn: (e: IpcMainInvokeEvent, ...args: unknown[])
 }
 
 app.whenReady().then(async () => {
+  cleanProactiveLeftovers(app.getPath('userData'))
   controller = new Controller()
   const c = controller
 
+  // Proactive context is wiped first thing on each of these, before any other work (section 8.6).
+  powerMonitor.on('suspend', () => c.proactive.wipe('sleep'))
+  powerMonitor.on('lock-screen', () => c.proactive.wipe('lock'))
+  powerMonitor.on('shutdown', () => c.proactive.wipe('shutdown'))
+  powerMonitor.on('resume', () => c.proactive.resume())
+  powerMonitor.on('unlock-screen', () => c.proactive.resume())
+
   handle(CH.getSnapshot, () => c.snapshot())
-  handle(CH.createGhost, () => void c.createGhost())
+  handle(CH.setProactive, (_e, patch) => c.proactive.setSettings(patch))
+  handle(CH.acceptPact, () => c.proactive.acceptPact())
+  handle(CH.wipeProactive, () => c.proactive.wipe('user'))
+  handle(CH.clearSnoozes, () => c.proactive.clearSnoozes())
+  handle(CH.chooseNudge, (_e, id, choice) => c.proactive.choose(id, choice))
+  handle(CH.dismissNudge, (_e, id) => c.proactive.dismiss(id))
+  handle(CH.saveRecipe, (_e, recipe) => c.proactive.saveRecipe(recipe))
+  handle(CH.setRecipeEnabled, (_e, id, on) => c.proactive.setRecipeEnabled(id, on))
+  handle(CH.deleteRecipe, (_e, id) => c.proactive.deleteRecipe(id))
+  handle(CH.resolveRecipeCard, (_e, id, approved, auto) => c.resolveRecipeCard(id, approved, auto))
+  handle(CH.installAgentHooks, (_e, agent) => c.prepareAgentHooks(agent))
+  handle(CH.confirmAgentHooks, (_e, id) => c.confirmAgentHooks(id))
+  handle(CH.removeAgentHooks, (_e, agent) => c.removeAgentHooks(agent))
+  handle(CH.createGhost, (_e, templateId) => void c.createGhost(true, templateId))
   handle(CH.closeGhost, (_e, id) => c.closeGhost(id))
   handle(CH.selectGhost, (_e, id) => c.selectGhost(id))
   handle(CH.openGhost, (_e, id) => c.openGhost(id))
@@ -40,9 +62,16 @@ app.whenReady().then(async () => {
   handle(CH.setApprovalMode, (_e, mode) => c.setApprovalMode(mode))
   handle(CH.equipCostume, (_e, id, costumeId) => c.equip(id, costumeId))
   handle(CH.equipHair, (_e, id, hairId) => c.equipHair(id, hairId))
-  handle(CH.buyItem, (_e, itemId) => c.buyItem(itemId))
+  handle(CH.seenStyle, () => c.seenStyle())
   handle(CH.setPersonality, (_e, id, personality) => c.setPersonality(id, personality))
   handle(CH.setGhostBackend, (_e, id, backendId) => c.setGhostBackend(id, backendId))
+  handle(CH.setGhostModel, (_e, id, choice) => c.setGhostModel(id, choice))
+  handle(CH.setGhostAsk, (_e, id, ask) => c.setGhostAsk(id, ask))
+  handle(CH.setGhostRole, (_e, id, role) => c.setGhostRole(id, role))
+  handle(CH.setGhostLookOnly, (_e, id, lookOnly) => c.setGhostLookOnly(id, lookOnly))
+  handle(CH.stopAll, () => c.stopAll())
+  handle(CH.refreshUsage, (_e, agent) => c.refreshUsage(agent))
+  handle(CH.refreshModels, (_e, agent, force) => c.refreshModels(agent, force))
   handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
   handle(CH.renameGhost, (_e, id, name) => c.renameGhost(id, name))
   handle(CH.newChat, (_e, id) => c.newChat(id))
@@ -58,7 +87,7 @@ app.whenReady().then(async () => {
   handle(CH.openPanel, (_e, id) => c.openPanel(id))
   ipcMain.on(CH.hideQuickBar, (e) => trusted(e) && c.hideQuickBar())
   ipcMain.on(CH.resizeQuickBar, (e, h) => trusted(e) && typeof h === 'number' && Number.isFinite(h) && c.resizeQuickBar(h))
-  ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(v))
+  ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(e.sender.id, v))
   ipcMain.on(CH.moveGhostHome, (e, id, x, y) => trusted(e) && c.setGhostHome(id, x, y))
 
   await c.start()
@@ -73,6 +102,11 @@ app.whenReady().then(async () => {
     // KIROGO_CAPTURE_GHOSTS=n makes sure at least n ghosts exist before the capture.
     const wanted = Math.min(5, Number(process.env.KIROGO_CAPTURE_GHOSTS ?? 0))
     for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
+    // KIROGO_CAPTURE_HOME=x,y puts the first ghost there (global points) for the capture,
+    // then puts it back, to check overlays on other displays.
+    const at = process.env.KIROGO_CAPTURE_HOME?.split(',').map(Number)
+    const first = c.snapshot().sessions[0]
+    if (at?.length === 2 && first) c.setGhostHome(first.id, at[0], at[1])
     setTimeout(async () => {
       // KIROGO_CAPTURE_OPEN=1 opens the selected ghost's panel the way a ghost click does,
       // then records where the panel sits and what has focus.
@@ -93,10 +127,11 @@ app.whenReady().then(async () => {
         const { execFile } = await import('node:child_process')
         await new Promise((r) => execFile('/usr/sbin/screencapture', ['-x', '-m', join(captureDir, 'system.png')], () => r(null)))
       }
+      let overlays = 0
       for (const win of BrowserWindow.getAllWindows()) {
         const url = win.webContents.getURL()
-        const name = url.includes('overlay') ? 'overlay' : url.includes('quickbar') ? 'quickbar' : 'panel'
-        if (name !== 'overlay' && !win.isVisible()) win.showInactive()
+        const name = url.includes('overlay') ? `overlay-${overlays++}` : url.includes('quickbar') ? 'quickbar' : 'panel'
+        if (!name.startsWith('overlay') && !win.isVisible()) win.showInactive()
         // KIROGO_CAPTURE_DRAFT types a draft (\n for new lines) into the panel's composer first.
         const draft = process.env.KIROGO_CAPTURE_DRAFT
         if (name === 'panel' && draft) {
@@ -107,19 +142,48 @@ app.whenReady().then(async () => {
           const h = await win.webContents.executeJavaScript(`JSON.stringify({ style: document.querySelector('#task-input')?.style.height, actual: document.querySelector('#task-input')?.getBoundingClientRect().height, scroll: document.querySelector('#task-input')?.scrollHeight })`)
           writeFileSync(join(captureDir, 'composer.json'), h)
         }
-        // KIROGO_CAPTURE_CLICK=<css selector> clicks something in the panel first (to open a menu).
+        // KIROGO_CAPTURE_CONTACT=1 shows the costume contact sheet instead of the panel.
+        if (name === 'panel' && process.env.KIROGO_CAPTURE_CONTACT) {
+          await win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/panel.html#${process.env.KIROGO_CAPTURE_CONTACT === 'moods' ? 'moods' : 'contact'}`)
+          await new Promise((r) => setTimeout(r, 2500))
+        }
+        // KIROGO_CAPTURE_CLICK=<css selector> clicks something in the panel first (to open a
+        // menu or a view). Several selectors separated by " ;; " are clicked in turn.
         if (name === 'panel' && process.env.KIROGO_CAPTURE_CLICK) {
-          await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(process.env.KIROGO_CAPTURE_CLICK)})?.click()`)
-          await new Promise((r) => setTimeout(r, 400))
+          for (const sel of process.env.KIROGO_CAPTURE_CLICK.split(' ;; ')) {
+            await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(sel)})?.click()`)
+            await new Promise((r) => setTimeout(r, 400))
+          }
+        }
+        // KIROGO_CAPTURE_SHOW=<css selector> shows hover-only elements (hover cards), since a
+        // capture can't hover. Set through the DOM, so the CSP is untouched.
+        if (name === 'panel' && process.env.KIROGO_CAPTURE_SHOW) {
+          await win.webContents.executeJavaScript(`document.querySelectorAll(${JSON.stringify(process.env.KIROGO_CAPTURE_SHOW)}).forEach((el) => { el.style.display = 'grid' })`)
+          await new Promise((r) => setTimeout(r, 200))
+        }
+        // KIROGO_CAPTURE_SCROLL=<css selector> scrolls it into view before the capture.
+        if (name === 'panel' && process.env.KIROGO_CAPTURE_SCROLL) {
+          await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(process.env.KIROGO_CAPTURE_SCROLL)})?.scrollIntoView({ block: 'start' })`)
+          await new Promise((r) => setTimeout(r, 300))
         }
         const image = await win.webContents.capturePage()
         writeFileSync(join(captureDir, `${name}.png`), image.toPNG())
-        if (name === 'overlay') {
+        if (name.startsWith('overlay')) {
           const info = await win.webContents.executeJavaScript(
-            `JSON.stringify({ inner: [innerWidth, innerHeight], ghost: document.querySelector('.overlay__ghost')?.style.transform ?? null, bounds: null })`,
+            `JSON.stringify({ inner: [innerWidth, innerHeight], screen: [screenX, screenY], shift: document.querySelector('.overlay')?.style.transform ?? null, ghosts: [...document.querySelectorAll('.overlay__ghost')].map((g) => g.style.transform) })`,
           )
-          writeFileSync(join(captureDir, 'overlay.json'), JSON.stringify({ dom: JSON.parse(info), window: win.getBounds() }))
+          writeFileSync(join(captureDir, `${name}.json`), JSON.stringify({ dom: JSON.parse(info), window: win.getBounds() }))
         }
+      }
+      if (at?.length === 2 && first) c.setGhostHome(first.id, first.home.x, first.home.y)
+      // KIROGO_CAPTURE_CLICKS="sel1;sel2": click each CSS selector in the panel, then save panel-1.png, panel-2.png…
+      const clicks = process.env.KIROGO_CAPTURE_CLICKS?.split(';').filter(Boolean) ?? []
+      const panel = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('panel'))
+      for (const [i, sel] of clicks.entries()) {
+        if (!panel) break
+        await panel.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`)
+        await new Promise((r) => setTimeout(r, 600))
+        writeFileSync(join(captureDir, `panel-${i + 1}.png`), (await panel.webContents.capturePage()).toPNG())
       }
     }, Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000))
   }
@@ -128,6 +192,7 @@ app.whenReady().then(async () => {
 app.on('second-instance', () => controller?.togglePanel())
 app.on('activate', () => controller?.togglePanel())
 app.on('before-quit', () => {
+  controller?.proactive.wipe('quit')
   ;(globalThis as { kirogoQuitting?: boolean }).kirogoQuitting = true
   controller?.shutdown()
 })

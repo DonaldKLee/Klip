@@ -1,10 +1,18 @@
 /** Types shared by main, preload and renderers. No runtime imports. */
 
+import type { Progress } from './achievements'
 import type { CostumeId, HairId, ItemId } from './achievements'
 import type { GhostState } from './ghost-state'
 import type { LookId } from './ghosts'
-import type { ApprovalMode } from './policy'
+import type { ModelCatalog, ModelChoice } from './models'
+import type { ApprovalMode, HelperAsk } from './policy'
+import type { ActivityState } from './activity'
+import type { ProactiveSettings } from './nudge'
+import type { WipeReason } from './privacy'
 import type { Action } from './protocol'
+import type { ProactiveMood, Proposal, Recipe } from './recipes'
+import type { TemplateId } from './templates'
+import type { UsageReport } from './usage'
 import type { Personality } from './traits'
 
 export type BackendId = 'kiro' | 'claude' | 'codex'
@@ -53,6 +61,9 @@ export interface ActivityItem {
   reason: string
   status: 'pending' | 'running' | 'ok' | 'failed' | 'denied' | 'declined'
   summary: string
+  /** The task this step belongs to, and what the user asked for (for the Tasks view). Missing on old entries. */
+  taskId?: string
+  taskTitle?: string
 }
 
 export interface ApprovalRequest {
@@ -84,8 +95,20 @@ export interface SessionView {
   hair: HairId | null
   /** Pace and traits; General when empty. */
   personality: Personality
+  /** The model picked for this ghost, for one agent CLI. null: that CLI's default. */
+  model: ModelChoice | null
   /** The ghost's own agent CLI, or null for the default (setup.selected). */
   backend: BackendId | null
+  /** The helper template it started from (null: none), and its role, added to each prompt. */
+  template: TemplateId | null
+  role: string
+  /** Its own approval setting (null: follows Settings), and the mode its actions are judged under. */
+  ask: HelperAsk | null
+  mode: ApprovalMode
+  /** Only looks at the screen; the policy engine denies every input action. */
+  lookOnly: boolean
+  /** When it last became idle (ms), for bored and sleeping moods; null while not idle. */
+  idleSince: number | null
   ghost: GhostState
   messages: ChatMessage[]
   /** The chat shown, and this ghost's chats newest first. */
@@ -147,14 +170,12 @@ export interface DictationEvent {
 }
 
 export interface WardrobeState {
-  /** Costumes and hairstyles bought (or unlocked before tokens were the currency). */
+  /** Costumes and hairstyles unlocked so far. */
   owned: ItemId[]
-  /** Tokens ghosts have used, as reported by the agent CLIs, and tokens spent here. */
-  earned: number
-  spent: number
-  balance: number
-  /** Tokens added by the most recent turn, for a moment of "+12.5k" in the wardrobe. */
-  lastEarned: number
+  /** Milestone counts, so each locked item can say how close it is. */
+  progress: Progress
+  /** Unlocked most recently and not yet seen in Style, for a small dot. */
+  fresh: ItemId | null
 }
 
 export interface AppSnapshot {
@@ -168,19 +189,104 @@ export interface AppSnapshot {
   wardrobe: WardrobeState
   approvalMode: ApprovalMode
   maxGhosts: number
+  /** Every display's bounds in global points (primary display's top-left is 0, 0), for the overlays. */
+  displays: { x: number; y: number; width: number; height: number }[]
   /** Every ghost hidden from the desktop at once. */
   allHidden: boolean
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
-  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null }
+  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null }
+  proactive: ProactiveView
   labs: Labs
+  /** Models each agent CLI offers, as it reported them. Missing: not asked yet. */
+  models: Partial<Record<BackendId, ModelCatalog>>
+  /** How much of its usage limit each agent CLI says is used. Missing: not asked yet. */
+  usage: Partial<Record<BackendId, UsageReport>>
+}
+
+/** A proactive nudge: one at a time, above the proactive helper, gone after 20 s. Plain text. */
+export interface NudgeView {
+  id: string
+  recipeId: string
+  helperId: string
+  text: string
+  choices: string[]
+  expiresAt: number
+}
+
+/** A routine in Settings → Routines. lastFired and sinceWipe come from the in-memory ledger. */
+export interface RoutineView {
+  recipe: Recipe
+  lines: string[]
+  lastFired: number | null
+  snoozed: boolean
+  /** A step can't run (an unknown Shortcut, a blocked app); see `problem`. */
+  problem: string | null
+  sinceWipe: { shown: number; tapped: number; dismissed: number }
+}
+
+/** "Save this routine?": a routine a helper proposed, waiting for the user (60 s). */
+export interface RecipeCardView {
+  id: string
+  helperId: string
+  recipe: Proposal
+  lines: string[]
+  costsTokens: boolean
+  /** A step opens or runs something outside KiroGo, so "Do this without asking" applies. */
+  hasExternal: boolean
+  expiresAt: number
+}
+
+/** Proactive mode for the renderers. Everything but settings is memory only and cleared by a wipe. */
+export interface ProactiveView {
+  settings: ProactiveSettings
+  /** Shown in Settings → Advanced only. */
+  state: ActivityState
+  lastSampleAt: number | null
+  nudge: NudgeView | null
+  mood: ProactiveMood | null
+  recipes: RoutineView[]
+  timer: { endsAt: number; minutes: number } | null
+  /** Off-the-record chats per helper: memory only, forgotten at the next wipe. */
+  offRecord: Record<string, ChatMessage[]>
+  /** The proactive helper's agent CLI can run without saving, so thinking and looking choices show. */
+  offRecordAvailable: boolean
+  cards: RecipeCardView[]
+  hooks: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' }
+  /** Agent sessions outside KiroGo reporting "working" (phase C). */
+  agentsWorking: number
+  /** Memory only: null after a restart. */
+  lastWipe: { at: number; reason: WipeReason } | null
+  problem: string | null
+  sensing: boolean
+  shownToday: number
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
 export interface KiroGoApi {
   getSnapshot(): Promise<AppSnapshot>
+  // Proactive mode (docs/10-proactive-mode-lld.md, section 12), each checked in main.
+  setProactive(patch: Partial<ProactiveSettings>): Promise<{ ok: true } | { ok: false; error: string }>
+  acceptPact(): Promise<void>
+  /** "Wipe now": forgets everything proactive mode noticed. */
+  wipeProactive(): Promise<void>
+  clearSnoozes(): Promise<void>
+  chooseNudge(nudgeId: string, choice: number): Promise<void>
+  dismissNudge(nudgeId: string): Promise<void>
+  /** From the Routines form; checked with parseRecipe in main. */
+  saveRecipe(recipe: unknown): Promise<{ ok: true } | { ok: false; error: string }>
+  setRecipeEnabled(id: string, on: boolean): Promise<void>
+  /** Taught and form routines are deleted; a built-in goes back to how it ships. */
+  deleteRecipe(id: string): Promise<void>
+  /** "Save this routine?" `auto` only counts on a yes, for routines that open or run things. */
+  resolveRecipeCard(id: string, approved: boolean, auto: boolean): Promise<void>
+  /** Step 1 of connecting an agent: the change to its settings file, shown before anything is written. */
+  installAgentHooks(agent: 'claude' | 'codex'): Promise<{ diff: string; confirmId: string } | { error: string }>
+  confirmAgentHooks(confirmId: string): Promise<{ ok: true } | { ok: false; error: string }>
+  removeAgentHooks(agent: 'claude' | 'codex'): Promise<void>
   onSnapshot(listener: (snapshot: AppSnapshot) => void): () => void
-  createGhost(): Promise<void>
+  /** A new helper, set up from a template (none: a plain helper). */
+  createGhost(templateId?: TemplateId): Promise<void>
   closeGhost(sessionId: string): Promise<void>
   selectGhost(sessionId: string): Promise<void>
   sendPrompt(sessionId: string, text: string, options?: PromptOptions): Promise<void>
@@ -193,12 +299,23 @@ export interface KiroGoApi {
   setApprovalMode(mode: ApprovalMode): Promise<void>
   equipCostume(sessionId: string, id: CostumeId | null): Promise<void>
   equipHair(sessionId: string, id: HairId | null): Promise<void>
-  /** Resolves with an error message if the item can't be bought. */
-  buyItem(id: ItemId): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The user opened Style, so the new-item dot can go. */
+  seenStyle(): Promise<void>
   setPersonality(sessionId: string, personality: Personality): Promise<void>
   setGhostBackend(sessionId: string, id: BackendId | null): Promise<void>
+  /** null: the agent CLI's default. */
+  setGhostModel(sessionId: string, choice: ModelChoice | null): Promise<void>
+  /** Ask an agent CLI for its models again (stale lists refresh on their own). */
+  refreshModels(agent: BackendId, force?: boolean): Promise<void>
   clearHistory(sessionId: string): Promise<void>
-  /** Resolves with an error message if the name was rejected. */
+  /** null: follow the setting in Settings. Run free is not a per-helper setting. */
+  setGhostAsk(sessionId: string, ask: HelperAsk | null): Promise<void>
+  setGhostRole(sessionId: string, role: string): Promise<void>
+  setGhostLookOnly(sessionId: string, lookOnly: boolean): Promise<void>
+  /** Stop every helper's task (⌥⌘. and the menu bar). */
+  stopAll(): Promise<void>
+  /** Ask the agent CLIs for their usage limits now (one, or all installed). */
+  refreshUsage(agent?: BackendId): Promise<void>
   /** The panel was opened for typing: show `view` and put the cursor in the message box. */
   onPanelShown(listener: (e: { view: 'chat' | 'settings' }) => void): () => void
   /** Put the panel away (Esc in the chat). */
@@ -209,6 +326,7 @@ export interface KiroGoApi {
   newChat(sessionId: string): Promise<void>
   openChat(sessionId: string, chatId: string): Promise<void>
   deleteChat(sessionId: string, chatId: string): Promise<void>
+  /** Resolves with an error message if the name was rejected. */
   renameGhost(sessionId: string, name: string): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>

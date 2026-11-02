@@ -19,6 +19,7 @@ class ErrorCode(StrEnum):
     APP_NOT_FOUND = "APP_NOT_FOUND"
     ACTION_FAILED = "ACTION_FAILED"
     CREW_REFUSED = "CREW_REFUSED"
+    RECIPE_REFUSED = "RECIPE_REFUSED"
 
 
 class ToolError(Exception):

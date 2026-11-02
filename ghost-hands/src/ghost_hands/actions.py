@@ -23,6 +23,7 @@ from .bridge import Bridge, Decision
 from .core.coords import distance_to_path, drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import parse_combo
+from .core.placement import note as placement_note
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
 from .macos.interface import Desktop
 
@@ -50,6 +51,7 @@ MIN_DRAG_MS, MAX_DRAG_MS = 50, 5000
 MIN_DRAG_STEPS, MAX_DRAG_STEPS = 2, 300
 # Crew mode (docs/04-crew-voice-glance.md). Limits match app/src/shared/protocol.ts.
 MAX_CREW_TASK_CHARS = 2000
+MAX_RECIPE_BYTES = 8 * 1024
 MAX_CREW_WAIT_S = 120
 CREW_JOB_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -187,8 +189,9 @@ class Actuator:
         self._require_permission("accessibility")
         if include_screenshot:
             self._require_permission("screenRecording")
-        display = self.desktop.display()
+        # The target app decides which display to look at, so find it first.
         app = self.desktop.target_app(self._exclude)
+        display = self.desktop.display()
         rid = self._decide({"kind": "observe", "app": app.to_dict() if app else None, "screenshot": include_screenshot})
         image = fit_image(display)
         jpeg = None
@@ -206,9 +209,14 @@ class Actuator:
         snap = self.snapshots.add(display, image, app, elements)
         if app is not None:
             self._work_app = app
+        # The active app may have no window here (another desktop or display), and then
+        # the screenshot shows some other app. Say so, so the agent doesn't act on that one.
+        front = self.desktop.frontmost_app(self._exclude)
+        away = placement_note(front.name, self.desktop.window_placement(front.pid)) if front is not None and (app is None or front.pid != app.pid) else None
         summary = {
             "snapshot_id": snap.id,
             "app": app.name if app else None,
+            **({"note": away} if away else {}),
             "screenshot_size": [image.width_px, image.height_px],
             "coordinates": "All boxes and x/y values are pixels in this screenshot. box is [x, y, width, height].",
             "elements": [e.to_model() for e in elements],
@@ -382,6 +390,27 @@ class Actuator:
         self.snapshots.invalidate()
         return json.dumps(data, ensure_ascii=False)
 
+    def propose_recipe(self, recipe: Any) -> str:
+        """Propose a routine. KiroGo checks it, shows the user a card, and saves it only if
+        they approve. Proposals can't make a routine run without asking."""
+        self.bridge.ensure_connected()
+        if not isinstance(recipe, dict):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "recipe must be an object")
+        try:
+            size = len(json.dumps(recipe))
+        except (TypeError, ValueError) as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "recipe must be plain JSON") from exc
+        if size > MAX_RECIPE_BYTES:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"recipe is larger than {MAX_RECIPE_BYTES} bytes")
+        # The card waits up to 60 s; wait a little longer so KiroGo's expiry decides.
+        status, error = self.bridge.recipe(recipe, 75)
+        self.bridge.check_abort()
+        if status == "invalid":
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, error or "KiroGo couldn't read that routine")
+        if status == "refused":
+            raise ToolError(ErrorCode.RECIPE_REFUSED, error or "KiroGo refused this routine")
+        return json.dumps({"status": status})
+
     def _crew(self, request: dict[str, Any], timeout_s: float) -> Any:
         ok, data, error = self.bridge.crew(request, timeout_s)
         self.bridge.check_abort()
@@ -475,9 +504,13 @@ class Actuator:
             if opened[-1].pid > 0:
                 self._work_app = opened[-1]
 
-        result = self._run(rid, work, f"opened {app.name}")
+        self._run(rid, work, f"opened {app.name}")
         self.snapshots.invalidate()
-        return result
+        # Opening can succeed while every window stays on another desktop or display.
+        # Without a pid (still launching) there's nothing to check yet.
+        if not opened or opened[-1].pid <= 0:
+            return f"opened {app.name}"
+        return placement_note(app.name, self.desktop.window_placement(opened[-1].pid)) or f"opened {app.name}"
 
     def wait(self, seconds: float) -> str:
         self.bridge.ensure_connected()

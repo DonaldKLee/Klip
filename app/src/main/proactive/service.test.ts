@@ -1,0 +1,393 @@
+import fc from 'fast-check'
+import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { SensorSample } from '@shared/activity'
+import type { WipeReason } from '@shared/privacy'
+import { Store } from '../store'
+import type { SensorConfig, SensorSource } from './sensor-host'
+import { ProactiveService, type ProactiveStore } from './service'
+
+// 10:00 on a weekday, local time: outside the default quiet hours (22:00 to 08:00).
+const T0 = new Date(2026, 10, 2, 10, 0, 0).getTime()
+const VSCODE = { name: 'Code', bundleId: 'com.microsoft.VSCode', pid: 900 }
+const CHROME = { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 901 }
+const HELPER = 'helper-1'
+
+class FakeSensors implements SensorSource {
+  on = false
+  starts = 0
+  start(_c: SensorConfig) {
+    this.on = true
+    this.starts++
+  }
+  configure() {}
+  stop() {
+    this.on = false
+  }
+  running() {
+    return this.on
+  }
+  problem() {
+    return null
+  }
+}
+
+class MemoryStore implements ProactiveStore {
+  data = new Map<string, unknown>()
+  bodies: unknown[] = []
+  get<T>(key: string, fallback: T): T {
+    return this.data.has(key) ? (structuredClone(this.data.get(key)) as T) : fallback
+  }
+  set(key: string, value: unknown) {
+    this.data.set(key, structuredClone(value))
+  }
+  recipeBodies() {
+    return this.bodies
+  }
+  saveRecipe(id: string, body: unknown) {
+    this.bodies = [...this.bodies.filter((b) => (b as { id: string }).id !== id), structuredClone(body)]
+  }
+  deleteRecipe(id: string) {
+    this.bodies = this.bodies.filter((b) => (b as { id: string }).id !== id)
+  }
+}
+
+interface Extras {
+  offRecord?: { available: boolean; started: { display: string; glance: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
+  signals?: { working: number; wiped: number }
+  steps?: { ran: { step: unknown; link: string | null }[] }
+  idleS?: { value: number }
+}
+
+function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
+  let now = T0
+  let timers: { at: number; fn: () => void; id: number }[] = []
+  let nextId = 1
+  const sensors = new FakeSensors()
+  const busy = { value: false }
+  const hidden = { value: false }
+  const service = new ProactiveService({
+    store,
+    sensors,
+    now: () => now,
+    emit: () => {},
+    helpers: () => [{ id: HELPER, busy: busy.value, hidden: hidden.value }],
+    desktopHeld: () => false,
+    helperTasksRunning: () => 0,
+    system: () => ({ idleS: x.idleS?.value ?? 0, locked: false }),
+    excludePids: () => [],
+    log: () => {},
+    offRecord: x.offRecord && {
+      available: () => x.offRecord!.available,
+      start: (id, display, _prompt, o) => {
+        x.offRecord!.started.push({ display, glance: o.glance })
+        x.offRecord!.messages[id] = [...(x.offRecord!.messages[id] ?? []), { id: `m${now}`, role: 'user', text: display, at: now }]
+        return true
+      },
+      all: () => x.offRecord!.messages,
+      wipe: () => {
+        x.offRecord!.wiped++
+        x.offRecord!.messages = {}
+      },
+    },
+    signals: x.signals && { start() {}, stop() {}, working: () => x.signals!.working, wipe: () => void x.signals!.wiped++ },
+    steps: x.steps && {
+      run: async (step, link) => (x.steps!.ran.push({ step, link }), 'ok'),
+      knownShortcuts: () => ['Focus'],
+      homeDir: '/Users/katie',
+    },
+    setTimer: (fn, ms) => {
+      const t = { at: now + ms, fn, id: nextId++ }
+      timers.push(t)
+      return t.id
+    },
+    clearTimer: (id) => {
+      timers = timers.filter((t) => t.id !== id)
+    },
+  })
+  const advance = (ms: number) => {
+    now += ms
+    for (const t of timers.filter((x) => x.at <= now)) {
+      timers = timers.filter((x) => x !== t)
+      t.fn()
+    }
+  }
+  const sample = (o: Partial<SensorSample> = {}): SensorSample => ({ at: now, app: VSCODE, title: null, fullScreen: false, keyIdleS: 3, lidClosed: false, accessibility: true, mic: null, camera: null, events: null, ...o })
+  /** Feed a sample every 2 s for `minutes`. */
+  const work = (minutes: number, o: Partial<SensorSample> = {}) => {
+    for (let i = 0; i < (minutes * 60) / 2; i++) {
+      advance(2000)
+      service.onSample(sample(o))
+    }
+  }
+  /** Feed samples until a bubble shows, for at most `minutes`. */
+  const untilNudge = (minutes: number, o: Partial<SensorSample> = {}) => {
+    for (let i = 0; i < (minutes * 60) / 2 && !service.view().nudge; i++) {
+      advance(2000)
+      service.onSample(sample(o))
+    }
+  }
+  const turnOn = () => {
+    service.acceptPact()
+    expect(service.setSettings({ on: true, helperId: HELPER })).toEqual({ ok: true })
+  }
+  return { service, sensors, store, advance, sample, work, untilNudge, turnOn, busy, hidden, now: () => now }
+}
+
+describe('proactive service', () => {
+  it('needs the pact and an agent before it turns on', () => {
+    const h = harness()
+    expect(h.service.setSettings({ on: true, helperId: HELPER })).toEqual({ ok: false, error: expect.stringMatching(/accept/) })
+    h.service.acceptPact()
+    expect(h.service.setSettings({ on: true })).toEqual({ ok: false, error: expect.stringMatching(/agent/) })
+    expect(h.service.setSettings({ on: true, helperId: 'nobody' })).toEqual({ ok: false, error: 'That agent is gone.' })
+    expect(h.sensors.on).toBe(false)
+    h.turnOn()
+    expect(h.sensors.on).toBe(true)
+  })
+
+  it('a 50-minute focus streak glows and shows one bubble', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(70)
+    const v = h.service.view()
+    expect(v.state).toBe('focused')
+    expect(v.mood).toBe('glow')
+    expect(v.nudge?.text).toBe('50 minutes straight. Stretch?')
+    expect(v.nudge?.helperId).toBe(HELPER)
+    expect(v.shownToday).toBe(1)
+  })
+
+  it('the bubble goes after 20 s, and turning off hides it at once and stops sensing', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(70)
+    expect(h.service.view().nudge).not.toBeNull()
+    h.advance(20_001)
+    expect(h.service.view().nudge).toBeNull()
+
+    const h2 = harness()
+    h2.turnOn()
+    h2.untilNudge(70)
+    expect(h2.service.view().nudge).not.toBeNull()
+    expect(h2.service.setSettings({ on: false })).toEqual({ ok: true })
+    const v = h2.service.view()
+    expect(v.nudge).toBeNull()
+    expect(v.state).toBe('unknown')
+    expect(v.lastWipe?.reason).toBe('off')
+    expect(h2.sensors.on).toBe(false)
+  })
+
+  it('a helper given a task hides the bubble on the next sample', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(70)
+    expect(h.service.view().nudge).not.toBeNull()
+    h.busy.value = true
+    h.advance(2000)
+    h.service.onSample(h.sample())
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('closing the lid wipes at once and tries again later', () => {
+    const h = harness()
+    h.turnOn()
+    h.work(12)
+    h.service.onSample(h.sample({ lidClosed: true }))
+    const v = h.service.view()
+    expect(v.state).toBe('unknown')
+    expect(v.lastSampleAt).toBeNull()
+    expect(v.lastWipe?.reason).toBe('lid_closed')
+    expect(h.sensors.on).toBe(false)
+    h.advance(30_001)
+    expect(h.sensors.on).toBe(true)
+  })
+
+  it('a hidden helper spends no nudge', () => {
+    const store = new MemoryStore()
+    const h = harness(store)
+    h.turnOn()
+    h.hidden.value = true
+    h.untilNudge(70)
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().shownToday).toBe(0)
+  })
+
+  it('nothing fires in full screen', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(70, { fullScreen: true })
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().shownToday).toBe(0)
+  })
+
+  it('a wipe leaves the same view as a fresh service, and never lowers today’s count', () => {
+    const reasons: WipeReason[] = ['lid_closed', 'sleep', 'lock', 'shutdown', 'quit', 'off', 'user']
+    const step = fc.oneof(
+      fc.record({ kind: fc.constant('work' as const), minutes: fc.integer({ min: 1, max: 30 }), app: fc.constantFrom(VSCODE, CHROME), title: fc.option(fc.constantFrom('YouTube', 'Inbox (3) - Gmail', 'docs')), keyIdleS: fc.integer({ min: 0, max: 400 }) }),
+      fc.record({ kind: fc.constant('tap' as const), i: fc.integer({ min: -1, max: 3 }) }),
+      fc.record({ kind: fc.constant('dismiss' as const) }),
+      fc.record({ kind: fc.constant('wait' as const), ms: fc.integer({ min: 0, max: 60_000 }) }),
+    )
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 6 }), fc.constantFrom(...reasons), (steps, reason) => {
+        const store = new MemoryStore()
+        const h = harness(store)
+        h.turnOn()
+        for (const s of steps) {
+          if (s.kind === 'work') h.work(s.minutes, { app: s.app, title: s.title, keyIdleS: s.keyIdleS })
+          else if (s.kind === 'tap') h.service.choose(h.service.view().nudge?.id, s.i)
+          else if (s.kind === 'dismiss') h.service.dismiss(h.service.view().nudge?.id)
+          else h.advance(s.ms)
+        }
+        const before = h.service.view().shownToday
+        h.service.wipe(reason)
+        const after = h.service.view()
+        const fresh = new ProactiveService({ ...dummyDeps(store, h.now) }).view()
+        const strip = (v: typeof after) => ({ ...v, lastWipe: null, sensing: false })
+        expect(strip(after)).toEqual(strip({ ...fresh, settings: after.settings }))
+        expect(after.shownToday).toBeGreaterThanOrEqual(before)
+        expect(after.nudge).toBeNull()
+        expect(after.mood).toBeNull()
+        expect(after.state).toBe('unknown')
+      }),
+      { numRuns: 40 },
+    )
+  })
+})
+
+function dummyDeps(store: ProactiveStore, now: () => number) {
+  return {
+    store,
+    sensors: new FakeSensors(),
+    now,
+    emit: () => {},
+    helpers: () => [{ id: HELPER, busy: false }],
+    desktopHeld: () => false,
+    helperTasksRunning: () => 0,
+    system: () => ({ idleS: 0, locked: false }),
+    excludePids: () => [],
+    log: () => {},
+    setTimer: () => 0,
+    clearTimer: () => {},
+  }
+}
+
+describe('proactive phases B to D', () => {
+  const off = () => ({ available: true, started: [] as { display: string; glance: boolean }[], wiped: 0, messages: {} as Record<string, { id: string; role: 'user'; text: string; at: number }[]> })
+
+  it('Agent finished: a Claude Code signal while you’re away offers a look, and the tap goes off the record', () => {
+    const o = off()
+    const h = harness(new MemoryStore(), { offRecord: o, idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+    const n = h.service.view().nudge!
+    expect(n.text).toBe('Claude Code is done. Want ideas for what’s next?')
+    expect(n.choices).toEqual(['Look at my screen', 'Not now'])
+    h.service.choose(n.id, 0)
+    expect(o.started).toEqual([{ display: expect.stringContaining('Suggest 3 next steps'), glance: true }])
+  })
+
+  it('choices that think or look are hidden when the agent CLI can’t run without saving', () => {
+    const o = { ...off(), available: false }
+    const h = harness(new MemoryStore(), { offRecord: o, idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    h.service.onSignal({ agent: 'codex', event: 'stop', pid: 77, at: 0 })
+    expect(h.service.view().nudge?.choices).toEqual(['Not now'])
+  })
+
+  it('Meeting quiet: the mic turning on makes the helper sleepy', () => {
+    const h = harness()
+    h.turnOn()
+    h.service.setRecipeEnabled('builtin-meeting-quiet', true)
+    h.work(1, { mic: false, camera: false })
+    expect(h.service.view().mood).toBeNull()
+    h.work(0.1, { mic: true, camera: false })
+    expect(h.service.view().mood).toBe('sleepy')
+  })
+
+  it('Meeting soon: 3 minutes before, with Join opening the event link on tap', () => {
+    const steps = { ran: [] as { step: unknown; link: string | null }[] }
+    const h = harness(new MemoryStore(), { steps })
+    h.turnOn()
+    h.service.setRecipeEnabled('builtin-meeting-soon', true)
+    const link = 'https://meet.google.com/abc-defg-hij'
+    const startAt = h.now() + 5 * 60_000
+    h.untilNudge(6, { events: [{ startAt, endAt: startAt + 30 * 60_000, hasVideoLink: true, link }] })
+    const n = h.service.view().nudge!
+    expect(n.text).toBe('Your next meeting starts in 3 minutes.')
+    expect(n.choices).toEqual(['Join'])
+    expect(steps.ran).toEqual([])
+    h.service.choose(n.id, 0)
+    expect(steps.ran).toEqual([{ step: { do: 'open', target: { kind: 'eventLink' } }, link }])
+  })
+
+  it('an approved proposal is saved as taught, and only the card sets "without asking"', () => {
+    const store = new MemoryStore()
+    const h = harness(store)
+    h.service.addProposal({ name: 'Notes', when: { on: 'app', bundleId: 'com.figma.Desktop' }, conditions: [], steps: [{ do: 'open', target: { kind: 'url', url: 'https://example.com/' } }], cooldownMin: 30 }, false)
+    const r = h.service.view().recipes.find((x) => x.recipe.name === 'Notes')!
+    expect(r.recipe.origin).toBe('taught')
+    expect(r.recipe.auto).toBe(false)
+    expect(store.bodies).toHaveLength(1)
+  })
+
+  it('the wipe also ends off-the-record chats and forgets agent signals', () => {
+    const o = off()
+    const signals = { working: 2, wiped: 0 }
+    const h = harness(new MemoryStore(), { offRecord: o, signals, idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+    h.service.choose(h.service.view().nudge!.id, 0)
+    expect(Object.keys(h.service.view().offRecord)).toEqual([HELPER])
+    h.service.wipe('lock')
+    expect(o.wiped).toBe(1)
+    expect(signals.wiped).toBe(1)
+    expect(h.service.view().offRecord).toEqual({})
+  })
+})
+
+describe('sentinel (PNFR-2)', () => {
+  let dir = ''
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('a window title seen for an hour is on no disk and in no view after closing the lid', () => {
+    const SENTINEL = 'KIROGO-SENTINEL-7f3a'
+    dir = mkdtempSync(join(tmpdir(), 'kirogo-sentinel-'))
+    const file = join(dir, 'kirogo.db')
+    const store = new Store(file)
+    // A routine that fires on that title, so the sentinel goes all the way through matching.
+    store.saveRecipe('sentinel', {
+      id: 'sentinel',
+      name: 'Sentinel',
+      enabled: true,
+      when: { on: 'title', bundleId: 'browser', contains: 'kirogo-sentinel' },
+      conditions: [],
+      steps: [{ do: 'say', text: 'Saw it.' }],
+      cooldownMin: 5,
+      auto: false,
+      origin: 'form',
+      createdAt: 1,
+    })
+    const h = harness(store)
+    h.turnOn()
+    for (let i = 0; i < 6; i++) {
+      h.work(9, { app: CHROME, title: `${SENTINEL} - Google Chrome` })
+      h.work(1, { app: VSCODE, title: null })
+    }
+    expect(h.service.view().shownToday).toBeGreaterThan(0)
+    h.service.onSample(h.sample({ lidClosed: true }))
+    expect(JSON.stringify(h.service.view())).not.toContain('KIROGO-SENTINEL')
+    store.close()
+    for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+      if (existsSync(f)) expect(readFileSync(f).includes(Buffer.from('KIROGO-SENTINEL'))).toBe(false)
+    }
+  })
+})

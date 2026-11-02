@@ -6,6 +6,7 @@
  */
 
 import type { Action, AppRef } from './protocol'
+import type { ChoiceStep, Step } from './recipes'
 
 export type Decision = 'allow' | 'ask' | 'deny'
 
@@ -17,13 +18,28 @@ export type Decision = 'allow' | 'ask' | 'deny'
 export type ApprovalMode = 'ask_every' | 'ask_risky' | 'run_free'
 
 export const APPROVAL_MODES: readonly { id: ApprovalMode; name: string; help: string }[] = [
-  { id: 'ask_every', name: 'Ask every time', help: 'Approve each click, drag, keystroke and scroll.' },
-  { id: 'ask_risky', name: 'Ask when risky', help: 'Approve Send, Submit, Delete, Return and similar.' },
-  { id: 'run_free', name: 'Run free', help: 'No approvals. Blocked apps and password fields stay off-limits.' },
+  { id: 'ask_risky', name: 'Ask before important steps', help: 'You approve Send, Submit, Pay, Delete, pressing Return and similar.' },
+  { id: 'ask_every', name: 'Ask before every step', help: 'You approve each click, drag, keystroke and scroll.' },
+  { id: 'run_free', name: 'Full access', help: 'No approvals. Blocked apps and password fields stay off-limits.' },
 ]
 
 export function isApprovalMode(v: unknown): v is ApprovalMode {
   return v === 'ask_every' || v === 'ask_risky' || v === 'run_free'
+}
+
+/**
+ * A helper's own approval setting. It can only ask: Run free is never a per-helper or
+ * template setting, only the global one under Settings → Advanced.
+ */
+export type HelperAsk = Exclude<ApprovalMode, 'run_free'>
+
+export function isHelperAsk(v: unknown): v is HelperAsk {
+  return v === 'ask_every' || v === 'ask_risky'
+}
+
+/** The mode a helper's actions are judged under: its own setting, or else the global one. */
+export function effectiveMode(helper: HelperAsk | null | undefined, global: ApprovalMode): ApprovalMode {
+  return isHelperAsk(helper) ? helper : global
 }
 
 export interface Verdict {
@@ -135,8 +151,8 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in KiroGo.')
-  if (ctx.observeOnly && action.kind !== 'observe' && action.kind !== 'wait') return deny('observe_only', 'Glance only looks at the screen; it never clicks or types.')
-  if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another ghost'} is using the desktop right now. Only one ghost can use it at a time.`)
+  if (ctx.observeOnly && action.kind !== 'observe' && action.kind !== 'wait') return deny('observe_only', 'Look-only questions just look at the screen; they never click or type.')
+  if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another agent'} is using your Mac right now. Only one agent can use it at a time.`)
 
   // 2. Limits.
   const { limits } = config
@@ -148,15 +164,15 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   // A drag touches two places; both ends are judged.
   const apps = action.kind === 'drag' ? [app, action.dropApp] : [app]
   // 3. KiroGo itself: the ghost must never click its own approval buttons.
-  if (apps.some((a) => a && ctx.selfPids.includes(a.pid))) return deny('self', 'The ghost can’t operate KiroGo itself.')
+  if (apps.some((a) => a && ctx.selfPids.includes(a.pid))) return deny('self', 'That’s off-limits for helpers: KiroGo itself.')
 
   // 4. Blocked apps, for every kind of action including observation.
   const blocked = apps.find((a) => a && config.blockedApps.includes(a.bundleId))
   if (blocked) return deny('blocked_app', `${appName(blocked)} is blocked in KiroGo’s settings.`)
 
   // 5. Password fields.
-  if ('target' in action && action.target?.secure) return deny('secure_field', 'The ghost never touches password fields.')
-  if (action.kind === 'drag' && action.dropTarget?.secure) return deny('secure_field', 'The ghost never touches password fields.')
+  if ('target' in action && action.target?.secure) return deny('secure_field', 'That’s off-limits for helpers: password fields.')
+  if (action.kind === 'drag' && action.dropTarget?.secure) return deny('secure_field', 'That’s off-limits for helpers: password fields.')
 
   switch (action.kind) {
     case 'observe':
@@ -204,4 +220,73 @@ export function formatKeys(keys: string): string {
     .split('+')
     .map((k) => KEY_LABELS[k] ?? (k.length === 1 ? k.toUpperCase() : k[0]!.toUpperCase() + k.slice(1)))
     .join('')
+}
+
+// ---- proactive routine steps (docs/10-proactive-mode-lld.md, section 7) ------------
+
+export interface StepContext {
+  /** The user tapped this step's choice on a nudge. */
+  tapped: boolean
+  /** The user ticked "Do this without asking" for this recipe. */
+  recipeAuto: boolean
+  homeDir: string
+  /** Shortcut names from `shortcuts list`. */
+  knownShortcuts: readonly string[]
+  /** The next calendar event's video link, for `eventLink` targets. */
+  eventLink?: string | null
+}
+
+/** A file path in a step, with ~ expanded, or null if it isn't a plain path inside home. */
+export function stepFilePath(path: string, homeDir: string): string | null {
+  const home = homeDir.replace(/\/+$/, '')
+  const full = path.startsWith('~/') ? `${home}${path.slice(1)}` : path
+  if (!full.startsWith('/') || full.split('/').includes('..') || full.includes('\0')) return null
+  if (!(full === home || full.startsWith(`${home}/`))) return null
+  if (full === `${home}/Library` || full.startsWith(`${home}/Library/`)) return null
+  return full
+}
+
+/**
+ * Whether a routine step may run. Steps that affect only KiroGo (say, mood, timer) always
+ * may. Steps that affect anything else wait for a tap unless the user ticked "without
+ * asking". Steps that cost tokens (task, glance) never run without a tap. Blocked apps,
+ * odd URL schemes, paths outside home or inside ~/Library, and unknown Shortcuts are
+ * denied whatever the user tapped. Pure, like `evaluate`.
+ */
+export function evaluateStep(step: ChoiceStep | Step, config: PolicyConfig, ctx: StepContext): Verdict {
+  const gate = (): Verdict => (ctx.tapped || ctx.recipeAuto ? { decision: 'allow', reason: '', rule: 'step_allowed' } : { decision: 'ask', reason: 'Tap to run this.', rule: 'step_needs_tap' })
+  switch (step.do) {
+    case 'say':
+    case 'mood':
+    case 'timer':
+      return { decision: 'allow', reason: '', rule: 'internal' }
+    case 'task':
+    case 'glance':
+      return ctx.tapped ? { decision: 'allow', reason: '', rule: 'step_tapped' } : { decision: 'ask', reason: 'This asks your AI app, so it only runs when you tap.', rule: 'tokens_need_tap' }
+    case 'shortcut':
+      if (!ctx.knownShortcuts.includes(step.name)) return { decision: 'deny', reason: `There’s no Shortcut named “${step.name}” on this Mac.`, rule: 'unknown_shortcut' }
+      return gate()
+    case 'open': {
+      const t = step.target
+      if (t.kind === 'url') {
+        let ok = false
+        try {
+          const u = new URL(t.url)
+          ok = u.protocol === 'https:' || u.protocol === 'http:'
+        } catch {
+          ok = false
+        }
+        if (!ok) return { decision: 'deny', reason: 'Routines can only open web pages (https or http).', rule: 'url_scheme' }
+      } else if (t.kind === 'file') {
+        if (stepFilePath(t.path, ctx.homeDir) === null) return { decision: 'deny', reason: 'Routines can only open files in your home folder, outside Library.', rule: 'file_path' }
+      } else if (t.kind === 'eventLink') {
+        if (!ctx.eventLink?.startsWith('https://')) return { decision: 'deny', reason: 'There’s no meeting link to open.', rule: 'url_scheme' }
+        // Meeting links always wait for a tap, whatever "without asking" says.
+        return ctx.tapped ? { decision: 'allow', reason: '', rule: 'step_tapped' } : { decision: 'ask', reason: 'Tap to join.', rule: 'step_needs_tap' }
+      } else if (config.blockedApps.includes(t.bundleId)) {
+        return { decision: 'deny', reason: 'That app is off-limits for agents.', rule: 'blocked_app' }
+      }
+      return gate()
+    }
+  }
 }

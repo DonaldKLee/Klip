@@ -1,20 +1,33 @@
 import { useEffect, useState } from 'react'
-import { COSTUMES, HAIRSTYLES, formatTokens, type CostumeId, type HairId, type Item } from '@shared/achievements'
+import { COSTUMES, HAIRSTYLES, ITEMS, towards, type CostumeId, type HairId, type Item, type Progress } from '@shared/achievements'
 import type { AppSnapshot, SessionView } from '@shared/ipc'
 import { Ghost } from '../ghost/Ghost'
-import { CheckIcon, LockIcon, TokenIcon } from '../shared/icons'
+import { CheckIcon, LockIcon } from '../shared/icons'
 
 type Tab = 'costume' | 'hair'
 
+/** The locked item closest to unlocking, to show what to aim for next. */
+function nextUp(owned: readonly string[], progress: Progress): Item | undefined {
+  let best: { it: Item; left: number } | undefined
+  for (const it of ITEMS) {
+    if (owned.includes(it.id)) continue
+    const t = towards(it, progress)
+    const left = (t.need - t.have) / t.need
+    if (!best || left < best.left) best = { it, left }
+  }
+  return best?.it
+}
+
 export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session: SessionView | null }) {
   const [tab, setTab] = useState<Tab>('costume')
-  const [confirm, setConfirm] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const fresh = snap?.wardrobe.fresh ?? null
+  // Opening Style clears the new-item dot everywhere else; keep it on its card for this visit.
+  const [newHere, setNewHere] = useState<string | null>(null)
   useEffect(() => {
-    if (!confirm) return
-    const t = setTimeout(() => setConfirm(null), 4000)
-    return () => clearTimeout(t)
-  }, [confirm])
+    if (!fresh) return
+    setNewHere(fresh)
+    void window.kirogo.seenStyle()
+  }, [fresh])
 
   if (!snap || !session) {
     return (
@@ -26,20 +39,13 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
   const w = snap.wardrobe
   const items: readonly Item[] = tab === 'costume' ? COSTUMES : HAIRSTYLES
   const worn = tab === 'costume' ? session.costume : session.hair
-  const usesKiro = snap.sessions.some((s) => (s.backend ?? snap.setup.selected) === 'kiro')
+  const unlocked = ITEMS.filter((i) => w.owned.includes(i.id)).length
+  const next = nextUp(w.owned, w.progress)
+  const nextAt = next ? towards(next, w.progress) : null
 
   const wear = (id: string | null) => {
     if (tab === 'costume') void window.kirogo.equipCostume(session.id, id as CostumeId | null)
     else void window.kirogo.equipHair(session.id, id as HairId | null)
-  }
-  const choose = async (it: Item) => {
-    setError(null)
-    if (w.owned.includes(it.id)) return wear(it.id)
-    if (confirm !== it.id) return setConfirm(it.id)
-    setConfirm(null)
-    const r = await window.kirogo.buyItem(it.id)
-    if (r.ok) wear(it.id)
-    else setError(r.error)
   }
 
   return (
@@ -48,18 +54,17 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
         <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} agent={session.backend} size={104} float badge={false} />
         <div className="bank">
           <p className="bank__balance">
-            <TokenIcon />
             <span>
-              <strong>{formatTokens(w.balance)}</strong> tokens to spend
+              <strong>{unlocked}</strong> of {ITEMS.length} styles unlocked
             </span>
           </p>
           <p className="bank__earned">
-            {formatTokens(w.earned)} earned by your ghosts{w.spent > 0 ? ` · ${formatTokens(w.spent)} spent` : ''}
+            {next && nextAt ? `Next: ${next.name}. ${next.hint} (${nextAt.have} of ${nextAt.need}).` : 'You’ve unlocked everything.'}
           </p>
         </div>
       </section>
 
-      <div className="segmented segmented--tabs" role="tablist" aria-label="Wardrobe">
+      <div className="segmented segmented--tabs" role="tablist" aria-label="Style">
         {(['costume', 'hair'] as const).map((t) => (
           <button key={t} type="button" role="tab" className="segmented__opt" aria-selected={tab === t} onClick={() => setTab(t)}>
             <span>{t === 'costume' ? 'Costumes' : 'Hair'}</span>
@@ -67,34 +72,29 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
         ))}
       </div>
 
-      {error && (
-        <p className="wardrobe__error" role="alert">
-          {error}
-        </p>
-      )}
-
       <ul className="wardrobe__grid" aria-label={tab === 'costume' ? 'Costumes' : 'Hairstyles'}>
         <li>
           <button type="button" className="item" aria-pressed={worn === null} onClick={() => wear(null)}>
             <Ghost look={session.look} status="idle" costume={tab === 'costume' ? null : session.costume} hair={tab === 'hair' ? null : session.hair} agent={session.backend} size={56} badge={false} />
             <span className="item__name">{tab === 'costume' ? 'No costume' : 'No hair'}</span>
-            <span className="item__price">Free</span>
+            <span className="item__price">{worn === null ? 'Wearing' : 'Plain'}</span>
           </button>
         </li>
         {items.map((it) => {
           const owned = w.owned.includes(it.id)
-          const affordable = w.balance >= it.price
-          const asking = confirm === it.id
+          const t = towards(it, w.progress)
           return (
             <li key={it.id}>
               <button
                 type="button"
                 className="item"
-                aria-pressed={worn === it.id}
-                data-state={owned ? 'owned' : asking ? 'confirm' : affordable ? 'buy' : 'locked'}
-                onClick={() => void choose(it)}
-                aria-label={owned ? `Wear ${it.name}` : asking ? `Confirm: buy ${it.name} for ${formatTokens(it.price)} tokens` : `${it.name}, ${formatTokens(it.price)} tokens${affordable ? '' : `, ${formatTokens(it.price - w.balance)} more needed`}`}
-                title={it.blurb}
+                aria-pressed={owned ? worn === it.id : undefined}
+                aria-disabled={!owned || undefined}
+                data-state={owned ? 'owned' : 'locked'}
+                data-fresh={newHere === it.id || undefined}
+                onClick={() => owned && wear(it.id)}
+                aria-label={owned ? `Wear ${it.name}` : `${it.name}, locked. ${it.hint}: ${t.have} of ${t.need}.`}
+                title={owned ? it.blurb : it.hint}
               >
                 <Ghost
                   look={session.look}
@@ -103,7 +103,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                   hair={it.kind === 'hair' ? (it.id as HairId) : session.hair}
                   agent={session.backend}
                   size={56}
-                  locked={!owned && !affordable}
+                  locked={!owned}
                   badge={false}
                 />
                 <span className="item__name">{it.name}</span>
@@ -114,28 +114,23 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                         <CheckIcon /> Wearing
                       </>
                     ) : (
-                      'Owned'
+                      'Unlocked'
                     )
-                  ) : asking ? (
-                    `Buy for ${formatTokens(it.price)}?`
                   ) : (
                     <>
-                      {!affordable && <LockIcon />}
-                      {formatTokens(it.price)}
+                      <LockIcon />
+                      {it.hint}
                     </>
                   )}
                 </span>
-                {!owned && !affordable && <span className="item__meter" style={{ '--p': Math.min(1, w.balance / it.price) } as React.CSSProperties} aria-hidden="true" />}
+                {!owned && t.need > 1 && <span className="item__meter" style={{ '--p': t.have / t.need } as React.CSSProperties} aria-hidden="true" />}
               </button>
             </li>
           )
         })}
       </ul>
 
-      <p className="wardrobe__note">
-        Every token your ghosts use goes into the bank, as each agent CLI reports it (new input plus output; cached input doesn’t count).
-        {usesKiro && ' Kiro CLI may not report tokens; then KiroGo estimates about four characters per token.'} Wardrobe items are cosmetic and stay on this Mac.
-      </p>
+      <p className="wardrobe__note">Styles unlock as you and your agents get things done. They’re free and stay on this Mac.</p>
     </div>
   )
 }

@@ -52,29 +52,39 @@ Each ghost's color is who it is. What it is doing shows on its name tag and badg
 | Pulsing purple dot, "Needs you" | Waiting for your approval (60 seconds, then it counts as declined) |
 | Green check | Done |
 
-**Many ghosts, one desktop.** Click + in the panel to add a ghost (five at most). Any number can chat, but only one can use the screen, mouse and keyboard at a time; its name tag shows a cursor. The others are told the desktop is busy and keep chatting. Idle ghosts wander and visit each other.
+**Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: KiroGo blocks every click and keystroke for it.
+
+**Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time; its name tag shows a cursor. The others are told the desktop is busy and keep chatting. Idle ghosts wander and visit each other.
 
 **Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves KiroGo's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
 
-**Approvals:** pick a mode from the menu under the task box, or in Settings.
+**Asking first.** Each helper asks before important steps, or before every step, set in its profile. Helpers set to "Same as Settings" follow Settings.
 
-| Mode | The ghost asks before |
+| Setting | The helper asks before |
 |---|---|
-| Ask every time | every click, keystroke and scroll |
-| Ask when risky (default) | the actions listed under "Asks first" below |
-| Run free | nothing |
+| Important steps (default) | the actions listed under "Important steps" below |
+| Every step | every click, keystroke and scroll |
+| Run free (Settings → Advanced, after a confirmation) | nothing. Only helpers set to "Same as Settings" |
 
-Blocked apps, password fields and the per-task limits apply in every mode.
+Templates never run free. Blocked apps, password fields and the per-task limits apply in every setting.
 
 **Blocked:** Terminal and other terminals, Keychain Access, System Settings, password managers, password fields, and KiroGo itself.
-**Asks first (Ask when risky):** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
+**Important steps:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
 **Limits per task:** 120 actions, 10 minutes, or 5 failures in a row.
 
 During ghost tasks, only ghost-hands is connected to the agent. Tools from your other MCP servers would skip these checks.
 
 Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-level design](docs/02-high-level-design.md).
 
-**Labs.** Crew (one ghost leads and hands parts of a task to the others) is off by default. Turn it on in Settings → Labs.
+**Models.** Each helper can use any model its agent CLI offers: open the helper's profile and pick one under Advanced. KiroGo asks the CLI for the list (`kiro-cli chat --list-models`, `codex debug models`, Claude Code's model aliases), so new models show up without updating KiroGo. You can also type any model name the CLI accepts.
+
+**Moods.** Helpers look how much of their agent CLI's usage limit is left: full of energy under 50% used, OK until 85%, then exhausted. Idle helpers get bored, then nap. KiroGo reads the numbers from each CLI (`kiro-cli … /usage`, `claude -p /usage`, Codex's app-server `account/rateLimits/read`); see them under Settings → Usage limits.
+
+**Style.** Costumes and hairstyles unlock by milestones: your first task, ten tasks, asking about your screen, and so on. They're free and stay on this Mac.
+
+**Shortcuts.** ⌘1–⌘5 pick a helper, ⌘/ lists every shortcut, and ⌥⌘. stops every helper. The menu bar icon shows each helper's status.
+
+**Labs.** Team up (one helper leads and hands parts of a task to the others) is off by default. Turn it on in Settings → Advanced → Labs.
 
 ## Tests
 
@@ -91,8 +101,8 @@ Property-based tests use Hypothesis and fast-check. No test moves the real mouse
 | Path | What |
 |---|---|
 | `app/src/main` | Electron main process: windows, bridge server, approvals, backends, store |
-| `app/src/shared` | Pure, tested logic: protocol schemas, policy engine, ghost state machine, achievements |
-| `app/src/renderer` | Overlay (the ghost) and panel (chat, activity, wardrobe, settings) |
+| `app/src/shared` | Pure, tested logic: protocol schemas, policy engine, ghost state machine, achievements, helper templates |
+| `app/src/renderer` | Overlay (the ghosts) and panel (chat, Tasks, Style, Settings, New helper) |
 | `ghost-hands/src/ghost_hands` | MCP server; `core/` is pure logic, `macos/` is the only code that touches macOS |
 | `.kiro/` | Steering docs and hooks used to build this with Kiro |
 | `docs/assets/ghost-sticker-sheet.png` | Source art for every ghost and status icon |

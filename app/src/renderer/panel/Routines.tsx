@@ -1,0 +1,290 @@
+/**
+ * Routines (docs/10-proactive-mode-lld.md, section 13.3): what proactive mode does by
+ * itself. Each row says, in plain words, when it fires and what it does. The form makes a
+ * new one; main checks it with parseRecipe, so nothing here is trusted.
+ */
+
+import { useState } from 'react'
+import { relativeTime } from '@shared/chats'
+import type { AppSnapshot, RoutineView } from '@shared/ipc'
+
+type TriggerKind = 'state' | 'app' | 'title' | 'agent' | 'time' | 'calendar' | 'meeting'
+type ActionKind = 'none' | 'glance' | 'task' | 'url' | 'shortcut' | 'timer'
+
+const STATES = [
+  ['focused', 'focused'],
+  ['distracted', 'distracted'],
+  ['idle', 'idle'],
+  ['waiting_on_agent', 'waiting on an agent'],
+  ['winding_down', 'winding down'],
+  ['meeting', 'in a meeting'],
+] as const
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+
+export function Routines({ snap }: { snap: AppSnapshot | null }) {
+  const [adding, setAdding] = useState(false)
+  if (!snap) return <div className="routines" aria-busy="true" />
+  const p = snap.proactive
+  const anySnoozed = p.recipes.some((r) => r.snoozed)
+  return (
+    <div className="routines">
+      {!p.settings.on && <p className="section__note">Proactive mode is off, so routines don’t run. Turn it on in Settings → Proactive.</p>}
+      <ul className="routines__list">
+        {p.recipes.map((r) => (
+          <Row key={r.recipe.id} r={r} />
+        ))}
+      </ul>
+      <div className="routines__actions">
+        {anySnoozed && (
+          <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.clearSnoozes()}>
+            Clear snoozes
+          </button>
+        )}
+        {!adding && (
+          <button type="button" className="btn btn--primary btn--small" onClick={() => setAdding(true)}>
+            New routine
+          </button>
+        )}
+      </div>
+      {adding && <RoutineForm onDone={() => setAdding(false)} />}
+      <p className="section__note">You can also ask an agent in plain words, like “when I open Figma, open my design notes”. It shows you the routine to approve first.</p>
+    </div>
+  )
+}
+
+function Row({ r }: { r: RoutineView }) {
+  const [confirm, setConfirm] = useState(false)
+  const builtin = r.recipe.origin === 'builtin'
+  const seen = r.sinceWipe.shown + r.sinceWipe.tapped + r.sinceWipe.dismissed > 0
+  return (
+    <li className="routine" data-off={!r.recipe.enabled || undefined}>
+      <label className="routine__head">
+        <span className="routine__name">{r.recipe.name}</span>
+        <input type="checkbox" role="switch" checked={r.recipe.enabled} onChange={(e) => void window.kirogo.setRecipeEnabled(r.recipe.id, e.target.checked)} aria-label={`${r.recipe.name} on`} />
+      </label>
+      <ul className="routine__lines">
+        {r.lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      <p className="routine__meta">
+        {r.lastFired ? `Last ran ${relativeTime(r.lastFired, Date.now())}.` : 'Hasn’t run since you opened the lid.'}
+        {seen && ` Since then: shown ${r.sinceWipe.shown}, tapped ${r.sinceWipe.tapped}, dismissed ${r.sinceWipe.dismissed}.`}
+        {r.recipe.auto && ' Opens or runs things without asking.'}
+      </p>
+      {r.snoozed && <p className="routine__flag">Snoozed for a week after two dismissals.</p>}
+      {r.problem && <p className="routine__flag routine__flag--bad">{r.problem}</p>}
+      <div className="routine__actions">
+        {confirm ? (
+          <>
+            <span>{builtin ? 'Put it back how it shipped?' : 'Delete this routine?'}</span>
+            <button type="button" className="linkbtn" onClick={() => setConfirm(false)}>
+              Cancel
+            </button>
+            <button type="button" className="linkbtn linkbtn--danger" onClick={() => void window.kirogo.deleteRecipe(r.recipe.id)}>
+              {builtin ? 'Reset' : 'Delete'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="linkbtn" onClick={() => setConfirm(true)}>
+            {builtin ? 'Reset' : 'Delete'}
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function RoutineForm({ onDone }: { onDone: () => void }) {
+  const [name, setName] = useState('')
+  const [trigger, setTrigger] = useState<TriggerKind>('state')
+  const [state, setState] = useState<string>('focused')
+  const [forMin, setForMin] = useState(30)
+  const [bundleId, setBundleId] = useState('')
+  const [contains, setContains] = useState('')
+  const [agent, setAgent] = useState<'any' | 'claude' | 'codex' | 'helper'>('any')
+  const [at, setAt] = useState('09:00')
+  const [days, setDays] = useState<string[]>(['mon', 'tue', 'wed', 'thu', 'fri'])
+  const [before, setBefore] = useState(5)
+  const [edge, setEdge] = useState<'start' | 'end'>('start')
+  const [say, setSay] = useState('')
+  const [mood, setMood] = useState<'' | 'glow' | 'droop' | 'sleepy' | 'cheer'>('')
+  const [action, setAction] = useState<ActionKind>('none')
+  const [label, setLabel] = useState('')
+  const [detail, setDetail] = useState('')
+  const [auto, setAuto] = useState(false)
+  const [cooldown, setCooldown] = useState(60)
+  const [error, setError] = useState<string | null>(null)
+
+  const when = (): unknown => {
+    switch (trigger) {
+      case 'state':
+        return { on: 'state', state, forMin }
+      case 'app':
+        return { on: 'app', bundleId: bundleId.trim() }
+      case 'title':
+        return { on: 'title', bundleId: 'browser', contains }
+      case 'agent':
+        return { on: 'agent', agent, event: 'stop' }
+      case 'time':
+        return { on: 'time', at, days }
+      case 'calendar':
+        return { on: 'calendar', minutesBefore: before }
+      case 'meeting':
+        return { on: 'meeting', edge }
+    }
+  }
+  const then = (): unknown => {
+    switch (action) {
+      case 'glance':
+        return { do: 'glance', question: detail }
+      case 'task':
+        return { do: 'task', prompt: detail }
+      case 'url':
+        return { do: 'open', target: { kind: 'url', url: detail.trim() } }
+      case 'shortcut':
+        return { do: 'shortcut', name: detail.trim() }
+      case 'timer':
+        return { do: 'timer', minutes: Number(detail) || 25 }
+      default:
+        return null
+    }
+  }
+  const save = async () => {
+    const steps: unknown[] = []
+    if (mood) steps.push({ do: 'mood', mood })
+    const choice = then()
+    if (say.trim()) steps.push({ do: 'say', text: say, ...(choice ? { choices: [{ label: label || 'Do it', then: choice }, { label: 'Not now', then: null }] } : {}) })
+    else if (choice) steps.push(choice)
+    const r = await window.kirogo.saveRecipe({ name, when: when(), conditions: [], steps, cooldownMin: cooldown, auto: auto && (action === 'url' || action === 'shortcut') })
+    if (r.ok) onDone()
+    else setError(r.error)
+  }
+
+  return (
+    <form
+      className="routine-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <label className="field">
+        <span>Name</span>
+        <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Stretch break" required />
+      </label>
+
+      <fieldset className="field">
+        <legend>When</legend>
+        <select className="select" value={trigger} onChange={(e) => setTrigger(e.target.value as TriggerKind)}>
+          <option value="state">I’ve been…</option>
+          <option value="app">An app comes to the front</option>
+          <option value="title">A browser tab title contains…</option>
+          <option value="agent">An agent finishes</option>
+          <option value="time">At a time</option>
+          <option value="calendar">Before a calendar event</option>
+          <option value="meeting">A call starts or ends</option>
+        </select>
+        {trigger === 'state' && (
+          <span className="field__row">
+            <select className="select" value={state} onChange={(e) => setState(e.target.value)} aria-label="State">
+              {STATES.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            for <input type="number" min={1} max={240} value={forMin} onChange={(e) => setForMin(Number(e.target.value))} aria-label="Minutes" /> min
+          </span>
+        )}
+        {trigger === 'app' && <input value={bundleId} onChange={(e) => setBundleId(e.target.value)} placeholder="Bundle id, like com.figma.Desktop" aria-label="App bundle id" />}
+        {trigger === 'title' && <input value={contains} maxLength={64} onChange={(e) => setContains(e.target.value)} placeholder="Words in the title, like “inbox (”" aria-label="Title contains" />}
+        {trigger === 'agent' && (
+          <select className="select" value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)} aria-label="Which agent">
+            <option value="any">Any agent</option>
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex</option>
+            <option value="helper">One of my agents</option>
+          </select>
+        )}
+        {trigger === 'time' && (
+          <span className="field__row">
+            <input type="time" value={at} onChange={(e) => setAt(e.target.value)} aria-label="Time" />
+            {DAYS.map((d) => (
+              <label key={d} className="day">
+                <input type="checkbox" checked={days.includes(d)} onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} />
+                {d}
+              </label>
+            ))}
+          </span>
+        )}
+        {trigger === 'calendar' && (
+          <span className="field__row">
+            <input type="number" min={1} max={60} value={before} onChange={(e) => setBefore(Number(e.target.value))} aria-label="Minutes before" /> minutes before (turn on “Use my calendar”)
+          </span>
+        )}
+        {trigger === 'meeting' && (
+          <select className="select" value={edge} onChange={(e) => setEdge(e.target.value as 'start' | 'end')} aria-label="Start or end">
+            <option value="start">A call starts</option>
+            <option value="end">A call ends</option>
+          </select>
+        )}
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>Then</legend>
+        <input value={say} maxLength={140} onChange={(e) => setSay(e.target.value)} placeholder="Say something (optional)" aria-label="What the agent says" />
+        <select className="select" value={mood} onChange={(e) => setMood(e.target.value as typeof mood)} aria-label="Mood">
+          <option value="">No mood change</option>
+          <option value="glow">Glow</option>
+          <option value="cheer">Cheer</option>
+          <option value="sleepy">Sleepy</option>
+          <option value="droop">Droop</option>
+        </select>
+        <select className="select" value={action} onChange={(e) => setAction(e.target.value as ActionKind)} aria-label="Action">
+          <option value="none">Nothing else</option>
+          <option value="glance">Offer to look at my screen</option>
+          <option value="task">Offer to ask the agent something</option>
+          <option value="url">Open a web page</option>
+          <option value="shortcut">Run a Shortcut</option>
+          <option value="timer">Start a timer</option>
+        </select>
+        {action !== 'none' && (
+          <input
+            value={detail}
+            onChange={(e) => setDetail(e.target.value)}
+            aria-label="Details"
+            placeholder={{ glance: 'Question about the screen', task: 'What to ask the agent', url: 'https://…', shortcut: 'Shortcut name', timer: 'Minutes', none: '' }[action]}
+          />
+        )}
+        {action !== 'none' && say.trim() && <input value={label} maxLength={32} onChange={(e) => setLabel(e.target.value)} placeholder="Button label, like “Look”" aria-label="Button label" />}
+        {(action === 'url' || action === 'shortcut') && (
+          <label className="day">
+            <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Do this without asking
+          </label>
+        )}
+        {(action === 'glance' || action === 'task') && <p className="setting__help">Only runs when you tap. It asks your AI app, so it uses tokens.</p>}
+      </fieldset>
+
+      <label className="field field--inline">
+        <span>At most once every</span>
+        <input type="number" min={5} max={10080} value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} aria-label="Cooldown minutes" />
+        <span>minutes</span>
+      </label>
+
+      {error && (
+        <p className="section__error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="pact__actions">
+        <button type="button" className="btn btn--secondary btn--small" onClick={onDone}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn--primary btn--small">
+          Save routine
+        </button>
+      </div>
+    </form>
+  )
+}

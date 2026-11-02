@@ -1,27 +1,35 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { WORKING } from '@shared/ghost-state'
 import type { AppSnapshot, SessionView } from '@shared/ipc'
+import { template } from '@shared/templates'
 import { personalityLabel } from '@shared/traits'
 import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
 import { formatAccelerator } from '../shared/describe'
 import { BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, ListIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
+import { moodOf, moodText, useNow, windowOf } from '../shared/useMood'
+import { MOOD_LABELS, leftOf, liveUse, whenFull, type Mood, type UsageWindow } from '@shared/usage'
 import { useTint } from '../shared/useTint'
-import { Activity } from './Activity'
 import { Chat } from './Chat'
 import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
-import { Settings } from './Settings'
+import { NewHelper } from './NewHelper'
+import { Settings, type SettingsPage } from './Settings'
+import { Shortcuts } from './Shortcuts'
+import { Tasks } from './Tasks'
 import { Wardrobe } from './Wardrobe'
 
-/** Chat is home. The other views open from the header and come back with Back or Esc. */
+/** Chat is home. The other views open from the sidebar (or the header when narrow) and come back with Back or Esc. */
 const VIEWS = [
-  { id: 'activity', label: 'Activity', Icon: ListIcon },
-  { id: 'wardrobe', label: 'Wardrobe', Icon: HangerIcon },
+  { id: 'tasks', label: 'Tasks', Icon: ListIcon },
+  { id: 'style', label: 'Style', Icon: HangerIcon },
   { id: 'settings', label: 'Settings', Icon: GearIcon },
 ] as const
 
-type ViewId = 'chat' | 'ghost' | (typeof VIEWS)[number]['id']
+/** Views without a nav button: a helper's profile, the template gallery, the shortcut sheet. */
+const OTHER_TITLES = { new: 'New agent', shortcuts: 'Shortcuts' } as const
+
+type ViewId = 'chat' | 'ghost' | keyof typeof OTHER_TITLES | (typeof VIEWS)[number]['id']
 
 function useRovingKeys<T extends string>(ids: readonly T[], current: T, onMove: (id: T) => void) {
   return (e: KeyboardEvent) => {
@@ -40,6 +48,7 @@ function useRovingKeys<T extends string>(ids: readonly T[], current: T, onMove: 
 export function Panel() {
   const snap = useSnapshot()
   const [view, setView] = useState<ViewId>('chat')
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)
   const backRef = useRef<HTMLButtonElement>(null)
 
   // Opened from a ghost, ⌥⌘G or the Dock: show the requested view with the cursor in the
@@ -67,29 +76,58 @@ export function Panel() {
     if (view !== 'chat') return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (document.querySelector('.mode__menu, .chatbar__menu, [role="alertdialog"]')) return
+      if (document.querySelector('.chatbar__menu, [role="alertdialog"]')) return
       void window.kirogo.hidePanel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [view])
 
+  // ⌘1–⌘5 pick a helper, ⌘⇧N opens New helper, ⌘/ shows every shortcut.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented) return
+      const n = Number(e.key)
+      if (!e.shiftKey && n >= 1 && n <= 5 && snap) {
+        const s = snap.sessions[n - 1]
+        if (!s) return
+        e.preventDefault()
+        void window.kirogo.selectGhost(s.id)
+        setView('chat')
+      } else if (e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        setView('new')
+      } else if (e.key === '/' || e.key === '?') {
+        e.preventDefault()
+        setView((v) => (v === 'shortcuts' ? 'chat' : 'shortcuts'))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [snap])
+
   useEffect(() => {
     if (view !== 'chat') backRef.current?.focus()
     if (view === 'chat') return
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setView('chat')
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      setView('chat')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [view])
+  }, [view, settingsPage])
 
   const session = snap?.sessions.find((s) => s.id === snap.selectedId) ?? snap?.sessions[0] ?? null
   const anyApproval = snap?.sessions.some((s) => s.approval)
-  const current = view === 'ghost' && session ? { label: session.name } : VIEWS.find((v) => v.id === view)
+  const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' ? { label: OTHER_TITLES[view] } : VIEWS.find((v) => v.id === view)
+  const fresh = Boolean(snap?.wardrobe.fresh)
+  const now = useNow()
+  const mood = snap && session ? moodOf(snap, session, now) : null
+  const agentNow = session ? (session.backend ?? snap?.setup.selected ?? null) : null
+  const shown = snap && session ? windowOf(snap, session, now) : null
+  const others = shown && agentNow ? (snap?.usage?.[agentNow]?.windows ?? []).filter((w) => w.id !== shown.id) : []
   const agentOf = (s: SessionView) => s.backend ?? snap?.setup.selected ?? null
   useTint(session?.look, session ? agentOf(session) : null)
-  const agentName = (s: SessionView) => snap?.setup.backends.find((b) => b.id === agentOf(s))?.name ?? null
 
   return (
     <MascotContext.Provider value={snap?.setup.selected ?? null}>
@@ -109,10 +147,10 @@ export function Panel() {
           {snap && (
             <button
               type="button"
-              className="panel__navbtn"
+              className="panel__navbtn panel__hide"
               aria-pressed={snap.allHidden}
-              aria-label={snap.allHidden ? 'Show ghosts on the desktop' : 'Hide ghosts from the desktop'}
-              title={`${snap.allHidden ? 'Show ghosts' : 'Hide ghosts'}${snap.shortcuts.hideAll ? ` (${formatAccelerator(snap.shortcuts.hideAll)})` : ''}. A ghost using your mouse or asking for approval always shows.`}
+              aria-label={snap.allHidden ? 'Show agents on the desktop' : 'Hide agents from the desktop'}
+              title={hideTitle(snap)}
               onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}
             >
               {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
@@ -120,48 +158,84 @@ export function Panel() {
           )}
           <nav className="panel__nav" aria-label="KiroGo views">
             {VIEWS.map(({ id, label, Icon }) => {
-              const dot = id === 'activity' && anyApproval
+              const ask = id === 'tasks' && anyApproval
+              const dot = ask || (id === 'style' && fresh)
               return (
                 <button
                   key={id}
                   type="button"
                   className="panel__navbtn"
                   aria-pressed={view === id}
-                  aria-label={`${label}${id === 'activity' && anyApproval ? ', approval waiting' : ''}`}
+                  aria-label={`${label}${ask ? ', approval waiting' : id === 'style' && fresh ? ', new style unlocked' : ''}`}
                   title={label}
-                  onClick={() => setView(view === id ? 'chat' : id)}
+                  onClick={() => {
+                    setSettingsPage(null)
+                    setView(view === id ? 'chat' : id)
+                  }}
                 >
                   <Icon />
-                  {dot && <span className="panel__navdot" data-ask={id === 'activity' || undefined} aria-hidden="true" />}
+                  {dot && <span className="panel__navdot" data-ask={ask || undefined} aria-hidden="true" />}
                 </button>
               )
             })}
           </nav>
         </header>
 
-        <aside className="sidebar" aria-label="Ghosts and chats">
-          {snap ? <GhostSwitcher snap={snap} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
+        <aside className="sidebar" aria-label="Agents and chats">
+          <p className="sidebar__title" aria-hidden="true">
+            Agents
+          </p>
+          {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
           {session && <SideChats session={session} onOpen={() => setView('chat')} />}
+          {snap && (
+            <nav className="sidenav" aria-label="KiroGo views">
+              {VIEWS.map(({ id, label, Icon }) => {
+                const ask = id === 'tasks' && anyApproval
+                return (
+                  <button key={id} type="button" className="sidenav__item" aria-current={view === id ? 'page' : undefined} onClick={() => {
+                    setSettingsPage(null)
+                    setView(view === id && !settingsPage ? 'chat' : id)
+                  }}>
+                    <Icon />
+                    <span className="sidenav__label">{label}</span>
+                    {ask && <span className="sidenav__badge sidenav__badge--ask">Needs you</span>}
+                    {id === 'style' && fresh && <span className="sidenav__badge">New</span>}
+                  </button>
+                )
+              })}
+              <button type="button" className="sidenav__item" aria-pressed={snap.allHidden} title={hideTitle(snap)} onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}>
+                {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
+                <span className="sidenav__label">{snap.allHidden ? 'Show agents' : 'Hide agents'}</span>
+              </button>
+            </nav>
+          )}
         </aside>
 
         {session && view === 'chat' && (
-          <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${personalityLabel(session.personality)}, ${agentName(session) ?? 'no agent'}. Edit name, personality and agent`}>
+          <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${whoLine(session)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
             <span className="who__text">
               <span className="who__line">
                 <span className="who__name">{session.name}</span>
-                <span className="who__traits">{personalityLabel(session.personality)}</span>
+                <span className="who__traits">{whoLine(session)}</span>
               </span>
               <span className="who__status" data-status={session.ghost.status} aria-live="polite">
                 <span className="who__dot" aria-hidden="true" />
-                <span className="who__status-text">{session.taskRunning ? session.ghost.message : STATUS_LABELS[session.ghost.status]}</span>
+                <span className="who__status-text">{session.taskRunning ? session.ghost.message : session.ghost.status === 'idle' && (mood === 'bored' || mood === 'sleeping') ? MOOD_LABELS[mood] : STATUS_LABELS[session.ghost.status]}</span>
+                {shown && (
+                  <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
+                    <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
+                    {Math.max(0, Math.round(100 - liveUse(shown, now)))}% left
+                    <UsageTip shown={shown} others={others} now={now} />
+                  </span>
+                )}
                 {session.crewRole && (
                   <span className="who__chip who__chip--crew" title={session.crewRole === 'helper' ? `Helping ${session.crewLead} with a crew task` : 'Leading a crew'}>
-                    <CrewIcon /> {session.crewRole === 'helper' ? `For ${session.crewLead}` : 'Lead'}
+                    <CrewIcon /> {session.crewRole === 'helper' ? `For ${session.crewLead}` : 'Leading'}
                   </span>
                 )}
                 {session.hasDesktop && (
-                  <span className="who__chip who__chip--desk" title="Using the desktop">
-                    <CursorIcon /> Desktop
+                  <span className="who__chip who__chip--desk" title="Using your Mac">
+                    <CursorIcon /> Using your Mac
                   </span>
                 )}
                 {session.hidden && !snap?.allHidden && (
@@ -171,7 +245,6 @@ export function Panel() {
                 )}
               </span>
             </span>
-            {agentName(session) && <span className="who__agent">{agentName(session)}</span>}
             <ChevronIcon />
           </button>
         )}
@@ -179,20 +252,54 @@ export function Panel() {
         <main className="panel__body" aria-label={current?.label ?? 'Chat'}>
           {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
           {view === 'ghost' && <Profile snap={snap} session={session} />}
-          {view === 'activity' && <Activity snap={snap} />}
-          {view === 'wardrobe' && <Wardrobe snap={snap} session={session} />}
-          {view === 'settings' && <Settings snap={snap} session={session} />}
+          {view === 'tasks' && <Tasks snap={snap} />}
+          {view === 'style' && <Wardrobe snap={snap} session={session} />}
+          {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
+          {view === 'shortcuts' && <Shortcuts snap={snap} />}
+          {view === 'settings' && <Settings snap={snap} session={session} page={settingsPage} onPage={setSettingsPage} />}
         </main>
       </div>
     </MascotContext.Provider>
   )
 }
 
-/** One tab per ghost, plus a button for a new one. Arrow keys move between ghosts. */
-function GhostSwitcher({ snap }: { snap: AppSnapshot }) {
+function hideTitle(snap: AppSnapshot): string {
+  const keys = snap.shortcuts.hideAll ? ` (${formatAccelerator(snap.shortcuts.hideAll)})` : ''
+  return `${snap.allHidden ? 'Show agents' : 'Hide agents'}${keys}. An agent using your Mac or asking you something always shows.`
+}
+
+/** The battery's hover card: which limit, when it's full again, and the other limits. */
+function UsageTip({ shown, others, now }: { shown: UsageWindow; others: UsageWindow[]; now: number }) {
+  const when = whenFull(shown, now)
+  return (
+    <span className="usagetip" role="tooltip">
+      <span className="usagetip__main">{leftOf(shown, now).replace(/^./, (c) => c.toUpperCase())}</span>
+      {when && liveUse(shown, now) > 0 && <span className="usagetip__when">Back to 100% {when}</span>}
+      {others.map((o) => {
+        const w = whenFull(o, now)
+        return (
+          <span key={o.id} className="usagetip__more">
+            {o.label}: {Math.max(0, Math.round(100 - liveUse(o, now)))}% left{w && liveUse(o, now) > 0 ? `, full ${w}` : ''}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+/** Under the name: the template it came from, else its personality. */
+function whoLine(s: SessionView): string {
+  const t = template(s.template)
+  const p = personalityLabel(s.personality)
+  if (t && t.id !== 'blank') return p === 'General' ? t.name : `${t.name} · ${p}`
+  // No personality set: say nothing rather than a label that means nothing.
+  return p === 'General' ? '' : p
+}
+
+/** One tab per helper, plus New helper. Arrow keys move between helpers. */
+function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot; now: number; adding: boolean; onNew: () => void; onPick: () => void }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [confirmClose, setConfirmClose] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
   const ids = snap.sessions.map((s) => s.id)
   const current = snap.selectedId ?? ids[0] ?? ''
   const onKey = useRovingKeys(ids, current, (id) => {
@@ -207,23 +314,17 @@ function GhostSwitcher({ snap }: { snap: AppSnapshot }) {
     return () => clearTimeout(t)
   }, [confirmClose])
 
-  const create = async () => {
-    setCreating(true)
-    try {
-      await window.kirogo.createGhost()
-    } finally {
-      setCreating(false)
-    }
-  }
-
   return (
     <div className="switcher">
-      <div className="switcher__list" role="tablist" aria-label="Ghosts" onKeyDown={onKey}>
+      <div className="switcher__list" role="tablist" aria-label="Agents" onKeyDown={onKey}>
         {snap.sessions.map((s) => (
           <GhostTab
             key={s.id}
             session={s}
             selected={s.id === current}
+            index={snap.sessions.indexOf(s)}
+            mood={moodOf(snap, s, now)}
+            onPick={onPick}
             closable={snap.sessions.length > 1}
             confirming={confirmClose === s.id}
             refCb={(el) => {
@@ -241,20 +342,22 @@ function GhostSwitcher({ snap }: { snap: AppSnapshot }) {
       <button
         type="button"
         className="switcher__add"
-        onClick={() => void create()}
-        disabled={full || creating}
-        aria-label={full ? `Five ghosts is the limit` : 'New ghost'}
-        title={full ? `Five ghosts is the limit` : 'New ghost'}
+        onClick={onNew}
+        data-full={full || undefined}
+        aria-pressed={adding}
+        aria-label={full ? 'Five agents is the limit' : 'New agent'}
+        title={full ? 'Five agents is the limit' : 'New agent (⌘⇧N)'}
       >
-        {creating ? <span className="spinner" aria-hidden="true" /> : <PlusIcon />}
+        <PlusIcon />
+        <span className="switcher__add-label">New agent</span>
       </button>
     </div>
   )
 }
 
-function GhostTab({ session: s, selected, closable, confirming, refCb, onClose }: { session: SessionView; selected: boolean; closable: boolean; confirming: boolean; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void }) {
+function GhostTab({ session: s, selected, index, mood, closable, confirming, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; mood: Mood; closable: boolean; confirming: boolean; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
   const working = WORKING.has(s.ghost.status)
-  const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : null
+  const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : mood === 'ok' ? null : MOOD_LABELS[mood]
   return (
     <div className="ghosttab" data-selected={selected || undefined} data-look={s.look}>
       <button
@@ -264,15 +367,19 @@ function GhostTab({ session: s, selected, closable, confirming, refCb, onClose }
         aria-selected={selected}
         tabIndex={selected ? 0 : -1}
         className="ghosttab__main"
-        onClick={() => void window.kirogo.selectGhost(s.id)}
+        onClick={() => {
+          void window.kirogo.selectGhost(s.id)
+          onPick()
+        }}
         aria-label={`${s.name}${state ? `, ${state}` : ''}`}
+        title={`${s.name} (⌘${index + 1})`}
       >
-        <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} agent={s.backend} size={32} />
+        <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} agent={s.backend} size={32} mood={mood} />
         <span className="ghosttab__name">{s.name}</span>
         {s.approval ? <span className="ghosttab__flag ghosttab__flag--ask" aria-hidden="true" /> : s.unread ? <span className="ghosttab__flag" aria-hidden="true" /> : null}
       </button>
       {selected && closable && (
-        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={confirming ? `Close ${s.name} and delete its chat` : `Close ${s.name}`}>
+        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={confirming ? `Close ${s.name} and delete its chats` : `Close ${s.name}`}>
           {confirming ? 'Close?' : <CloseIcon />}
         </button>
       )}

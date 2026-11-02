@@ -214,6 +214,9 @@ dependencies = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-coreaudio", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-coremediaio", marker = "sys_platform == 'darwin'" },
+    { name = "pyobjc-framework-eventkit", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'" },
     { name = "pyobjc-framework-speech", marker = "sys_platform == 'darwin'" },
 ]
@@ -232,6 +235,9 @@ requires-dist = [
     { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
     { name = "pyobjc-framework-cocoa", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
+    { name = "pyobjc-framework-coreaudio", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
+    { name = "pyobjc-framework-coremediaio", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
+    { name = "pyobjc-framework-eventkit", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
     { name = "pyobjc-framework-speech", marker = "sys_platform == 'darwin'", specifier = ">=11.0" },
 ]
@@ -837,6 +843,25 @@ wheels = [
 ]
 
 [[package]]
+name = "pyobjc-framework-coremediaio"
+version = "13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/37/28/b56a88e730ef91024648fa31a3c4987bdb808c8ec877dd680d7cde7a232a/pyobjc_framework_coremediaio-13.0.tar.gz", hash = "sha256:94782f1240efec6c8913b6a5eb8314924c0d6a0e8282b4efab47e1bfbadb927d", size = 56483, upload-time = "2026-10-30T10:46:15.734Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4d/43/715c748d21f5854e523c05d8cd48e7413839a62890072d6f6e5c2f0fa11f/pyobjc_framework_coremediaio-13.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:f8c81c611de70286ad739f620c6a1c93df13892ca509bd7a964528711bfa579e", size = 17212, upload-time = "2026-10-30T10:36:26.074Z" },
+    { url = "https://files.pythonhosted.org/packages/51/7e/cb4b9b8110cac5ef8ee78247d37ce66c9d1c14cb1fd0b98f17b8f3c0faec/pyobjc_framework_coremediaio-13.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:001e2bda48f44418f6bc973cc5ee2fca7e39e2ee7665139c9517d02dd709e918", size = 17217, upload-time = "2026-10-30T10:36:27.144Z" },
+    { url = "https://files.pythonhosted.org/packages/25/30/b786114af3ff6df848ea8ed0a52c7b69ccef9e90382a9ab606d5adecb862/pyobjc_framework_coremediaio-13.0-cp313-cp313t-macosx_10_13_universal2.whl", hash = "sha256:65b499334cd5700adb3ceb2a65c0b72ac9e18a7e87ebad4a25a35e5250f2e9db", size = 17497, upload-time = "2026-10-30T10:36:27.937Z" },
+    { url = "https://files.pythonhosted.org/packages/95/b3/ff99013f1fcbbd7e99567d63ca3018963caca229600034cee4bd2a97fcab/pyobjc_framework_coremediaio-13.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:a0aa00511c51adb8d084bd066e9c9441490ed7b9584ef2f6f7b0e96045b110fa", size = 17218, upload-time = "2026-10-30T10:36:28.997Z" },
+    { url = "https://files.pythonhosted.org/packages/02/48/53af71dead3f75c3fe63cb7e09c8a5a100113be9668dcc2ee5ab5ed2440f/pyobjc_framework_coremediaio-13.0-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:82eb00c5863185db0401e97d28de6c41050ba983e26e0d81f817b2ccbf45720a", size = 17487, upload-time = "2026-10-30T10:36:29.809Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/cc/774b94c9b8d6e40fa25bafc4bd98bf31cdba6f823eb5cc33a4e9f089afad/pyobjc_framework_coremediaio-13.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:0926e98d01cfec6f84b65fd6587c46ceddedbe472d1290ead872cb70f7e91c13", size = 17229, upload-time = "2026-10-30T10:36:30.864Z" },
+    { url = "https://files.pythonhosted.org/packages/53/79/b2becf599785ffee7f12385a5acefdae4de190fda09f78346e0d2d625b25/pyobjc_framework_coremediaio-13.0-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:7ffc1c4a0c581d329289a11010289707137884ba20980d27a4db9cf234d42454", size = 17502, upload-time = "2026-10-30T10:36:31.658Z" },
+]
+
+[[package]]
 name = "pyobjc-framework-coretext"
 version = "13.0"
 source = { registry = "https://pypi.org/simple" }
@@ -854,6 +879,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/c9/0d0ab483254a753e8bdfe801fd5b2822448d3f3460c40290c8baef6ba46d/pyobjc_framework_coretext-13.0-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:e954c63241fa450dff15984f10e1e70a20f631100c5335d9857d1a156e80d04c", size = 31725, upload-time = "2026-10-30T10:37:10.805Z" },
     { url = "https://files.pythonhosted.org/packages/e5/56/8421ad521d80f2ddd41415e86475fbb4b68d7f4bae7ecbb7bb140937123d/pyobjc_framework_coretext-13.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:cc5e05ed2dc532cabf0a595230eb6ab39de13055239d9dfc08751225de6d7da5", size = 31211, upload-time = "2026-10-30T10:37:11.61Z" },
     { url = "https://files.pythonhosted.org/packages/d5/93/9ed600f6f68e60726b6e98f183d4de1f91a463cfffca1bdaadb33f7454cd/pyobjc_framework_coretext-13.0-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:5eba0d51a810ef36a031ebba1b2c39d2c48b545ddb071b6b4827c4c11a04b498", size = 31752, upload-time = "2026-10-30T10:37:12.409Z" },
+]
+
+[[package]]
+name = "pyobjc-framework-eventkit"
+version = "13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/76/2c/c6c311619c099ae622f8c6815854888154db0439785619013ad9ba10453c/pyobjc_framework_eventkit-13.0.tar.gz", hash = "sha256:77d8cd18ff038b6e88bb54461cd769cb1e45ae36eecc780adf51fc53adc397b2", size = 33168, upload-time = "2026-10-30T10:46:28.952Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a0/2f/3e993e3b98f186e7c123cd6a8fdfacc140c8a0ea2ff41c27ec33ee7b1138/pyobjc_framework_eventkit-13.0-py2.py3-none-any.whl", hash = "sha256:c897d7054bfdaf35e11ef4b920d43ddbee241da94b19735191793ca5c9199d73", size = 6926, upload-time = "2026-10-30T10:37:40.861Z" },
 ]
 
 [[package]]

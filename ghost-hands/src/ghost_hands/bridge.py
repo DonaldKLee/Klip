@@ -44,6 +44,7 @@ class Bridge(Protocol):
     def report_abort(self, reason: str) -> None: ...
     def check_abort(self) -> None: ...
     def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]: ...
+    def recipe(self, recipe: dict[str, Any], timeout_s: float) -> tuple[str, str]: ...
     @property
     def abort_event(self) -> threading.Event: ...
 
@@ -73,6 +74,7 @@ class BridgeClient:
         self._state_lock = threading.Lock()
         self._pending: dict[str, _Pending] = {}
         self._crew_pending: dict[str, _CrewPending] = {}
+        self._recipe_pending: dict[str, _CrewPending] = {}
         self._abort = threading.Event()
         self._abort_reason = ""
 
@@ -121,8 +123,9 @@ class BridgeClient:
                 self._sock = None
             pending = list(self._pending.values())
             self._pending.clear()
-            crew = list(self._crew_pending.values())
+            crew = list(self._crew_pending.values()) + list(self._recipe_pending.values())
             self._crew_pending.clear()
+            self._recipe_pending.clear()
         for c in crew:
             c.response = (False, None, "bridge disconnected")
             c.event.set()
@@ -174,7 +177,7 @@ class BridgeClient:
                 p.decision = Decision(False, "aborted")
                 p.event.set()
             with self._state_lock:
-                crew = list(self._crew_pending.values())
+                crew = list(self._crew_pending.values()) + list(self._recipe_pending.values())
             for c in crew:
                 c.response = (False, None, "the user stopped the task")
                 c.event.set()
@@ -185,6 +188,15 @@ class BridgeClient:
             if waiting is not None:
                 error = msg.get("error")
                 waiting.response = (msg.get("ok") is True, msg.get("data"), error if isinstance(error, str) else "")
+                waiting.event.set()
+        elif kind == "recipe.response":
+            rid = msg.get("id")
+            with self._state_lock:
+                waiting = self._recipe_pending.get(rid) if isinstance(rid, str) else None
+            if waiting is not None:
+                status, error = msg.get("status"), msg.get("error")
+                ok_status = status if status in ("saved", "declined", "expired", "refused", "invalid") else "refused"
+                waiting.response = (msg.get("ok") is True, ok_status, error if isinstance(error, str) else "")
                 waiting.event.set()
         elif kind == "abort.clear":
             self._abort.clear()
@@ -250,6 +262,26 @@ class BridgeClient:
         finally:
             with self._state_lock:
                 self._crew_pending.pop(rid, None)
+
+    def recipe(self, recipe: dict[str, Any], timeout_s: float) -> tuple[str, str]:
+        """Propose a routine. Blocks until the user answers the card (or it expires).
+        Returns (status, error): saved, declined, expired, refused or invalid."""
+        self._ensure_connected()
+        self.check_abort()
+        rid = uuid.uuid4().hex
+        waiting = _CrewPending()
+        with self._state_lock:
+            self._recipe_pending[rid] = waiting
+        try:
+            self._send({"type": "recipe.propose", "id": rid, "recipe": recipe})
+            if not waiting.event.wait(timeout_s):
+                return "expired", "no answer from KiroGo in time"
+            assert waiting.response is not None
+            _ok, status, error = waiting.response
+            return status, error
+        finally:
+            with self._state_lock:
+                self._recipe_pending.pop(rid, None)
 
     def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None:
         try:

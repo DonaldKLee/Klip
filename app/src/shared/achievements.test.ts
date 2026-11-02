@@ -1,73 +1,73 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { COSTUMES, EMPTY_BANK, HAIRSTYLES, ITEMS, MAX_TURN_TOKENS, addUsage, balance, buy, formatTokens, parseBank, type ItemId, type TokenBank } from './achievements'
+import { ITEMS, NO_PROGRESS, afterTask, earned, newlyUnlocked, parseProgress, type ItemId, type Progress } from './achievements'
 
-const itemArb = fc.constantFrom(...ITEMS.map((i) => i.id))
-const step = fc.oneof(fc.record({ use: fc.oneof(fc.nat(300_000), fc.double(), fc.constant(-5)) }), fc.record({ buy: fc.oneof(itemArb, fc.string()) }))
+const progressArb: fc.Arbitrary<Progress> = fc.record({
+  tasks: fc.nat(80),
+  desktopTasks: fc.nat(20),
+  screenQuestions: fc.nat(10),
+  mostApps: fc.nat(6),
+  approved: fc.nat(20),
+  declined: fc.nat(3),
+  helpers: fc.nat(5),
+})
+const taskArb = fc.record({
+  outcome: fc.constantFrom('ok' as const, 'error' as const, 'cancelled' as const),
+  desktop: fc.boolean(),
+  screenQuestion: fc.boolean(),
+  apps: fc.nat(5),
+  approved: fc.nat(4),
+  declined: fc.nat(2),
+})
 
-describe('wardrobe properties', () => {
-  it('the bank never goes negative, never pays twice, and spends exactly the prices of what was bought', () => {
+describe('style unlock properties', () => {
+  it('evaluating the same progress twice unlocks nothing new', () => {
     fc.assert(
-      fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
-        let bank: TokenBank = EMPTY_BANK
-        let owned: ItemId[] = []
-        for (const s of steps) {
-          if ('use' in s) bank = addUsage(bank, s.use)
-          else {
-            const before = balance(bank)
-            const r = buy(bank, owned, s.buy)
-            if (r.ok) {
-              expect(before).toBeGreaterThanOrEqual(ITEMS.find((i) => i.id === s.buy)!.price)
-              bank = r.bank
-              owned = r.owned
-            }
-          }
-          expect(balance(bank)).toBeGreaterThanOrEqual(0)
-          expect(bank.earned).toBeGreaterThanOrEqual(bank.spent)
+      fc.property(progressArb, fc.subarray(ITEMS.map((i) => i.id)), (p, start) => {
+        const unlocked: ItemId[] = [...start, ...newlyUnlocked(p, start)]
+        expect(newlyUnlocked(p, unlocked)).toEqual([])
+      }),
+    )
+  })
+
+  it('more progress never loses an item, and only real items unlock', () => {
+    fc.assert(
+      fc.property(progressArb, fc.array(taskArb, { maxLength: 30 }), (p, tasks) => {
+        let cur = p
+        let have = new Set(earned(cur))
+        for (const t of tasks) {
+          cur = afterTask(cur, t)
+          const now = new Set(earned(cur))
+          for (const id of have) expect(now.has(id)).toBe(true)
+          have = now
         }
-        expect(new Set(owned).size).toBe(owned.length)
-        expect(bank.spent).toBe(owned.reduce((sum, id) => sum + ITEMS.find((i) => i.id === id)!.price, 0))
+        for (const id of have) expect(ITEMS.some((i) => i.id === id)).toBe(true)
       }),
     )
   })
 
-  it('a usage report adds at most the per-turn cap', () => {
+  it('a task that didn’t finish counts toward nothing but approvals and declines', () => {
     fc.assert(
-      fc.property(fc.anything(), (v) => {
-        const after = addUsage(EMPTY_BANK, v)
-        expect(after.earned).toBeGreaterThanOrEqual(0)
-        expect(after.earned).toBeLessThanOrEqual(MAX_TURN_TOKENS)
+      fc.property(progressArb, taskArb, (p, t) => {
+        const after = afterTask(p, { ...t, outcome: 'error' })
+        expect({ ...after, approved: 0, declined: 0 }).toEqual({ ...p, approved: 0, declined: 0 })
       }),
     )
   })
 
-  it('parsing a stored bank never gives negative or fractional counts', () => {
+  it('stored progress is read defensively', () => {
     fc.assert(
       fc.property(fc.anything(), (v) => {
-        const b = parseBank(v)
-        expect(Number.isInteger(b.earned) && b.earned >= 0).toBe(true)
-        expect(Number.isInteger(b.spent) && b.spent >= 0).toBe(true)
+        const p = parseProgress(v)
+        for (const n of Object.values(p)) expect(Number.isInteger(n) && n >= 0).toBe(true)
       }),
     )
   })
 })
 
-describe('wardrobe examples', () => {
-  it('has at least ten costumes and five hairstyles, all with distinct ids', () => {
-    expect(COSTUMES.length).toBeGreaterThanOrEqual(10)
-    expect(HAIRSTYLES.length).toBeGreaterThanOrEqual(5)
-    expect(new Set(ITEMS.map((i) => i.id)).size).toBe(ITEMS.length)
-  })
-
-  it('says how many tokens are missing', () => {
-    const r = buy({ earned: 3_000, spent: 0 }, [], 'bow-tie')
-    expect(r).toEqual({ ok: false, error: 'You need 2k more tokens.' })
-  })
-
-  it('formats token counts compactly', () => {
-    expect(formatTokens(950)).toBe('950')
-    expect(formatTokens(12_540)).toBe('12.5k')
-    expect(formatTokens(250_000)).toBe('250k')
-    expect(formatTokens(1_250_000)).toBe('1.2M')
+describe('style examples', () => {
+  it('a first finished task unlocks the bow tie, and nothing at zero', () => {
+    expect(earned(NO_PROGRESS)).toEqual([])
+    expect(earned(afterTask(NO_PROGRESS, { outcome: 'ok', desktop: false, screenQuestion: false, apps: 0, approved: 0, declined: 0 }))).toEqual(['bow-tie'])
   })
 })

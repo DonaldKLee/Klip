@@ -11,7 +11,7 @@ import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ghostBrief } from './types'
+import { ephemeralArgs, ghostBrief } from './types'
 
 function toml(value: unknown): string {
   // JSON strings and arrays of strings are valid TOML.
@@ -60,11 +60,16 @@ export class CodexBackend implements Backend {
       `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
       ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
     ].flatMap((c) => ['-c', c])
-    const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...config]
-    const args = this.threadId ? ['exec', 'resume', this.threadId, ...common, text] : ['exec', ...common, ghostBrief(ctx.ghostName) + text]
+    const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
+    const args = ctx.ephemeral
+      ? ['exec', ...ephemeralArgs('codex')!, ...common, ghostBrief(ctx.ghostName) + text]
+      : this.threadId
+        ? ['exec', 'resume', this.threadId, ...common, text]
+        : ['exec', ...common, ghostBrief(ctx.ghostName) + text]
 
     this.cancelled = false
-    const child = spawn(bin, args, { cwd: ctx.cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] })
+    // KIROGO_HELPER tells KiroGo's own agent-signal hook to stay quiet: this run is a helper's.
+    const child = spawn(bin, args, { cwd: ctx.cwd, env: childEnv({ KIROGO_HELPER: '1' }), stdio: ['ignore', 'pipe', 'pipe'] })
     this.child = child
     let buffer = ''
     let ended = false

@@ -9,6 +9,7 @@
  */
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { parseClaudeRateLimit } from '@shared/usage'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,7 +17,7 @@ import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ghostBrief } from './types'
+import { ephemeralArgs, ghostBrief } from './types'
 
 const READ_ONLY_TOOLS = 'Read,Glob,Grep'
 
@@ -68,11 +69,14 @@ export class ClaudeBackend implements Backend {
       // KiroGo's own policy engine decides on every ghost-hands action.
       `--allowedTools=mcp__${m.name}`,
       '--permission-mode', 'dontAsk',
-      ...(ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
-      ...(this.sessionId ? ['--resume', this.sessionId] : []),
+      // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
+      ...(ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
+      ...(ctx.ephemeral ? ephemeralArgs('claude')! : this.sessionId ? ['--resume', this.sessionId] : []),
     ]
     const env = {
       ...childEnv(),
+      // Tells KiroGo's own agent-signal hook to stay quiet: this run is a helper's.
+      KIROGO_HELPER: '1',
       // uv may need to build ghost-hands' environment on first start.
       MCP_TIMEOUT: '120000',
       // A tool call can wait up to 60 s for the user's approval.
@@ -83,7 +87,7 @@ export class ClaudeBackend implements Backend {
     const child = spawn(bin, args, { cwd: ctx.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     // The prompt goes on stdin: the variadic flags above would swallow a trailing argument.
-    child.stdin!.end(this.sessionId ? text : ghostBrief(ctx.ghostName) + text)
+    child.stdin!.end(this.sessionId && !ctx.ephemeral ? text : ghostBrief(ctx.ghostName) + text)
     let buffer = ''
     let ended = false
     let stderrTail = ''
@@ -121,6 +125,11 @@ export class ClaudeBackend implements Backend {
                 handlers.onAgentText(`${String(message.id ?? Math.random())}-${i}`, b.text.trim(), false)
               }
             })
+            break
+          }
+          case 'rate_limit_event': {
+            const limits = parseClaudeRateLimit(ev)
+            if (limits) handlers.onLimits?.(limits)
             break
           }
           case 'result':

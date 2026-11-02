@@ -365,3 +365,38 @@ def test_empty_crew_task_is_rejected():
     with pytest.raises(ToolError) as err:
         act.crew_delegate("   ")
     assert err.value.code == ErrorCode.INVALID_ARGUMENT
+
+
+# ---- apps on other desktops ---------------------------------------------------
+
+
+def test_open_app_says_when_no_window_reached_this_desktop():
+    from ghost_hands.core.placement import Placement
+
+    act, desktop, _ = make()
+    desktop.placements[900] = Placement.AWAY
+    result = act.open_app("Finder")
+    assert "none of its windows is on this desktop" in result
+    assert "cmd+n" in result
+    # Only the open itself happened: no keys were pressed on the agent's behalf.
+    assert [i for i in desktop.inputs if i[0] != "open"] == []
+
+
+def test_open_app_reports_plainly_when_the_window_is_here():
+    act, _, _ = make()
+    assert act.open_app("Finder") == "opened Finder"
+
+
+def test_observe_notes_an_active_app_with_no_window_here():
+    from ghost_hands.core.placement import Placement
+    from ghost_hands.core.snapshot import AppInfo
+
+    chrome = AppInfo("Google Chrome", "com.google.Chrome", 777)
+    act, _, _ = make(active_app=chrome, placements={777: Placement.AWAY})
+    summary = act.observe().summary
+    assert "Google Chrome is open, but none of its windows is on this desktop" in summary["note"]
+
+
+def test_observe_has_no_note_when_the_active_app_is_in_view():
+    act, _, _ = make()
+    assert "note" not in act.observe().summary

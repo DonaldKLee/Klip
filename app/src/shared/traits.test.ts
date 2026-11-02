@@ -49,7 +49,7 @@ describe('trait examples', () => {
 
   it('labels and prompts name the pace and traits', () => {
     const p = parsePersonality({ pace: 'deep', traits: ['thrifty', 'blunt', 'bogus'] })
-    expect(personalityLabel(p)).toBe('Deep · Thrifty · Blunt')
+    expect(personalityLabel(p)).toBe('Smartest · Thrifty · Blunt')
     expect(personalityPrompt(p)).toContain('fewest tool calls')
     expect(personalityPrompt(p)).toContain('never overrides the safety rules')
   })

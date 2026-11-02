@@ -10,16 +10,20 @@
 
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { app, globalShortcut, shell } from 'electron'
+import { app, globalShortcut, powerMonitor, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
-import { addUsage, balance, buy, costume, hairstyle, item, parseBank, type ItemId, type TokenBank } from '@shared/achievements'
+import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { MAX_GHOSTS, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
-import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, type ApprovalMode } from '@shared/policy'
-import type { Action, InboundMessage } from '@shared/protocol'
+import { parseModelChoice, resolveModel } from '@shared/models'
+import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, isHelperAsk, type ApprovalMode } from '@shared/policy'
+import { parseRole, rolePrompt, template } from '@shared/templates'
+import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
+import { errorOf, parseProposal } from '@shared/recipes'
 import { parsePersonality, personalityPrompt } from '@shared/traits'
 import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
@@ -29,12 +33,22 @@ import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
 import { DictationHost } from './dictation'
 import { locateUv, probe, serverSpec } from './ghost-hands'
-import { Session, type SessionRecord, type Task } from './session'
+import { Session, makeBackend, type SessionRecord, type Task } from './session'
 import { Store, type ChatRecord } from './store'
+import { ModelCatalogs } from './models'
+import { AgentHooks, type HookAgent } from './proactive/hooks'
+import { OffRecordChats } from './proactive/off-record'
+import { RecipeCards } from './proactive/recipe-cards'
+import { SensorHost } from './proactive/sensor-host'
+import { SignalWatcher } from './proactive/signals'
+import { StepRunner, realEffects } from './proactive/steps'
+import { ProactiveService } from './proactive/service'
+import { UsageMonitor } from './usage'
+import { MenuBar } from './tray'
 import { Windows } from './windows'
 
 const SETTLE_MS = 2600
-const SETUP_MESSAGE = 'Finish setup in the panel to wake the ghost.'
+const SETUP_MESSAGE = 'Finish setup in KiroGo to wake your agent.'
 const MAX_PROMPT_CHARS = 4000
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
@@ -69,12 +83,13 @@ export class Controller {
   private desktopHolderId: string | null = null
   private setup: Setup
   private activity: ActivityItem[]
-  /** Costumes and hairstyles bought, and the token bank that pays for them. */
+  /** Costumes and hairstyles unlocked, and the milestone counts that unlock them. */
   private owned: ItemId[]
-  private bank: TokenBank
-  private lastEarned = 0
+  private progress: Progress
+  private freshItem: ItemId | null = null
   private uv: string | null = null
   private emitQueued = false
+  private menuBar: MenuBar | null = null
   private workDir: string
   private setupPoll: NodeJS.Timeout | null = null
   private approvalMode: ApprovalMode
@@ -84,10 +99,20 @@ export class Controller {
   private allHidden: boolean
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
+  /** What each agent CLI says it offers. */
+  private models: ModelCatalogs
+  private usage: UsageMonitor
+  private usagePoll: NodeJS.Timeout | null = null
   private jobs = new Map<string, CrewJob>()
   /** Called whenever a crew job finishes or a lead stops, to wake crew_wait calls. */
   private jobListeners = new Set<() => void>()
-  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null }
+  /** Proactive mode: nudges from what the user is doing. Its context is memory only. */
+  readonly proactive: ProactiveService
+  private offRecord: OffRecordChats
+  private recipeCards: RecipeCards
+  private agentHooks: AgentHooks
+  private hookStatus: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' } = { claude: 'unknown', codex: 'unknown' }
+  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null }
   private dictation: DictationHost
   private dictationListening = false
 
@@ -107,13 +132,24 @@ export class Controller {
     }
     // 'unlocked' predates tokens: costumes earned from milestones stay owned.
     this.owned = this.store.get<unknown[]>('unlocked', []).filter((id): id is ItemId => item(id) !== undefined)
-    this.bank = parseBank(this.store.get('tokens', null))
+    // Items bought with tokens before milestones replaced them stay unlocked.
+    // Before milestones, only finished tasks were counted: start from that count.
+    const savedProgress = this.store.get<unknown>('progress', null)
+    this.progress = savedProgress ? parseProgress(savedProgress) : { ...NO_PROGRESS, tasks: Math.max(0, Math.floor(Number(this.store.get('completedTotal', 0)) || 0)) }
     const savedMode = this.store.get<unknown>('approvalMode', 'ask_risky')
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
     this.labs = { crew: savedLabs.crew === true }
+    this.models = new ModelCatalogs(this.store.get<unknown>('modelCatalogs', {}), (all) => {
+      this.store.set('modelCatalogs', all)
+      this.emit()
+    })
+    this.usage = new UsageMonitor(this.store.get<unknown>('usageReports', {}), join(data, 'usage'), (all) => {
+      this.store.set('usageReports', all)
+      this.emit()
+    })
     this.windows = new Windows(() => (this.selected() ? this.selected()!.record.home : null))
     this.bridge = new BridgeServer(join(data, 'run'), {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
@@ -121,6 +157,7 @@ export class Controller {
       onResult: (sid, msg) => this.onResult(sid, msg),
       onAbort: (sid, reason) => this.abort(sid, reason),
       onCrew: (sid, msg) => this.onCrew(sid, msg),
+      onRecipe: (sid, msg) => this.onRecipe(sid, msg),
       onInvalid: () => {},
     })
     this.dictation = new DictationHost(
@@ -131,6 +168,51 @@ export class Controller {
       },
     )
     this.loadSessions()
+    const warn = (code: string) => console.warn(`proactive: ${code}`)
+    this.offRecord = new OffRecordChats(join(data, 'proactive-tmp'), makeBackend)
+    this.recipeCards = new RecipeCards(() => this.emit())
+    this.agentHooks = new AgentHooks(homedir(), join(data, 'bin', 'kirogo-signal'))
+    this.hookStatus = { claude: this.agentHooks.status('claude'), codex: this.agentHooks.status('codex') }
+    const steps = new StepRunner(realEffects(shell, homedir()))
+    this.proactive = new ProactiveService({
+      store: this.store,
+      signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
+      steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
+      offRecord: {
+        available: (id) => this.offRecord.available(this.sessions.get(id)?.record.backend ?? this.setup.selected),
+        start: (id, display, prompt, opts) => this.startProactiveTask(id, display, prompt, opts),
+        all: () => this.offRecord.all(),
+        wipe: () => this.offRecord.wipe(),
+      },
+      cards: () => this.recipeCards.views(),
+      hooks: () => this.hookStatus,
+      sensors: new SensorHost(
+        () => this.uv,
+        (sample) => this.proactive.onSample(sample),
+        warn,
+      ),
+      now: () => Date.now(),
+      emit: () => this.emit(),
+      helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null, hidden: this.allHidden || s.record.hidden === true })),
+      desktopHeld: () => this.desktopHolderId !== null,
+      helperTasksRunning: () => [...this.sessions.values()].filter((s) => s.task).length,
+      system: () => ({ idleS: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === 'locked' }),
+      excludePids: () => this.selfPids(),
+      // Error codes only: never a sample, a title or a nudge.
+      log: warn,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
+    })
+    // Catch up quietly on milestones reached before they were tracked (helpers open now,
+    // tasks finished before): unlock them without announcing each one.
+    const caughtUp = { ...this.progress, helpers: Math.max(this.progress.helpers, this.sessions.size) }
+    const earnedNow = newlyUnlocked(caughtUp, this.owned)
+    this.progress = caughtUp
+    this.store.set('progress', caughtUp)
+    if (earnedNow.length > 0) {
+      this.owned = [...this.owned, ...earnedNow]
+      this.store.set('unlocked', this.owned)
+    }
   }
 
   // ---- sessions --------------------------------------------------------------
@@ -253,10 +335,15 @@ export class Controller {
     return this.selectedId ? (this.sessions.get(this.selectedId) ?? null) : null
   }
 
-  createGhost(select = true): Session | null {
+  /** A new helper. A template sets its role, Brain level, traits and approval setting. */
+  createGhost(select = true, templateId?: unknown): Session | null {
     const taken = [...this.sessions.values()].map((s) => ({ name: s.record.name, look: s.record.look }))
-    const identity = pickIdentity(taken, this.looks, Math.random)
-    if (!identity) return null
+    const remembered = pickIdentity(taken, this.looks, Math.random)
+    if (!remembered) return null
+    const t = template(templateId)
+    const identity = t
+      ? { ...remembered, template: t.id, role: t.role, personality: { pace: t.pace, traits: [...t.traits] }, ask: t.ask, lookOnly: t.lookOnly, model: null }
+      : remembered
     const used = new Set([...this.sessions.values()].map((s) => `${s.record.home.x},${s.record.home.y}`))
     let index = 0
     let home = this.windows.defaultHome(0)
@@ -265,6 +352,7 @@ export class Controller {
     if (this.isReady()) s.reduce({ type: 'backend.ready' })
     else s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
     this.saveSessions()
+    if (this.sessions.size > this.progress.helpers) this.advance(select ? s : null, { ...this.progress, helpers: this.sessions.size })
     if (select) {
       this.selectGhost(s.id)
       this.windows.showPanel(true)
@@ -283,6 +371,7 @@ export class Controller {
     this.bridge.revoke(id)
     this.store.deleteChatsOf(id)
     this.sessions.delete(id)
+    this.proactive.helperClosed(id)
     if (this.selectedId === id) this.selectedId = [...this.sessions.keys()][0] ?? null
     this.store.set('selectedSession', this.selectedId)
     this.saveSessions()
@@ -313,9 +402,23 @@ export class Controller {
 
   async start(): Promise<void> {
     await this.bridge.listen()
-    this.windows.createOverlay()
+    this.windows.onDisplaysChanged = () => this.emit()
+    this.windows.createOverlays()
     this.windows.createPanel()
     this.windows.createQuickBar()
+    this.menuBar = new MenuBar({
+      open: (id) => (id ? this.openPanel(id) : this.windows.showPanel(true)),
+      stopAll: () => this.stopAll(),
+      setAllHidden: (hidden) => this.setAllHidden(hidden),
+      setProactive: (on) => {
+        const r = on ? this.proactive.setSettings({ on: true }) : this.proactive.setSettings({ on: false })
+        // First time, or no helper picked: the pact and the picker are in Settings.
+        if (!r.ok) this.windows.showPanel(true, 'settings')
+      },
+      wipeProactive: () => this.proactive.wipe('user'),
+      quit: () => app.quit(),
+    })
+    this.menuBar.create()
     // First free combination wins; the panel shows which ones work.
     const register = (keys: string[], fn: () => void) => keys.find((k) => globalShortcut.register(k, fn)) ?? null
     this.shortcuts = {
@@ -323,17 +426,29 @@ export class Controller {
       quickBar: register(['Alt+Space', 'Control+Alt+Space'], () => this.toggleQuickBar()),
       dictate: register(['Alt+Shift+Space', 'Control+Alt+Shift+Space'], () => this.dictateShortcut()),
       hideAll: register(['Control+Alt+H', 'Control+Alt+CommandOrControl+H'], () => this.setAllHidden(!this.allHidden)),
+      stopAll: register(['Alt+CommandOrControl+.', 'Control+Alt+CommandOrControl+.'], () => this.stopAll()),
     }
     await this.recheckSetup()
+    // Sensing needs the desktop tools, which setup just found.
+    this.proactive.start()
     if (!this.isReady() || this.setup.permissions === null) this.windows.showPanel(true)
     // Permissions granted in System Settings show up without pressing Check again.
+    // Usage limits move as helpers work (and in the user's own CLI sessions): check every ten minutes.
+    this.usagePoll = setInterval(() => {
+      for (const b of this.setup.backends) if (b.installed && !b.problem) void this.usage.refresh(b.id)
+    }, 10 * 60_000)
     this.setupPoll = setInterval(() => {
       if (!this.isReady() && !this.setup.checking && this.windows.panel?.isVisible()) void this.recheckSetup()
     }, 5000)
   }
 
   shutdown(): void {
+    // First: forget proactive context before anything else can stall (section 8.6).
+    this.proactive.dispose()
     if (this.setupPoll) clearInterval(this.setupPoll)
+    if (this.usagePoll) clearInterval(this.usagePoll)
+    this.usage.dispose()
+    this.menuBar?.dispose()
     this.dictation.dispose()
     for (const s of this.sessions.values()) {
       this.abort(s.id, 'quit')
@@ -351,7 +466,7 @@ export class Controller {
         const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
         const lead = job ? this.sessions.get(job.leadId) : undefined
         const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
-        return s.view(s.id === this.desktopHolderId, lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+        return s.view(this.approvalMode, s.id === this.desktopHolderId, lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
       }),
       selectedId: this.selectedId,
       desktopHolderId: this.desktopHolderId,
@@ -360,10 +475,14 @@ export class Controller {
       wardrobe: this.wardrobeState(),
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
+      displays: this.windows.displays(),
       allHidden: this.allHidden,
       labs: this.labs,
+      models: this.models.all(),
+      usage: this.usage.all(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
+      proactive: this.proactive.view(),
     }
   }
 
@@ -373,7 +492,9 @@ export class Controller {
     queueMicrotask(() => {
       this.emitQueued = false
       this.windows.setForceClickThrough([...this.sessions.values()].some((s) => isPossessing(s.ghost)))
-      this.windows.broadcast(CH.snapshot, this.snapshot())
+      const snap = this.snapshot()
+      this.windows.broadcast(CH.snapshot, snap)
+      this.menuBar?.update(snap)
     })
   }
 
@@ -420,6 +541,10 @@ export class Controller {
     this.store.set('backend', selected)
     this.syncReadiness()
     this.emit()
+    // Learn what each installed CLI offers, in the background.
+    for (const b of backends) if (b.installed && !b.problem) void this.models.refresh(b.id)
+    // And how much of its usage limit is left, for the helpers' moods.
+    for (const b of backends) if (b.installed && !b.problem) void this.usage.refresh(b.id)
   }
 
   /** Ghosts are awake only when every setup step is done. */
@@ -458,8 +583,9 @@ export class Controller {
     if (!isApprovalMode(mode)) return
     this.approvalMode = mode
     this.store.set('approvalMode', mode)
-    // Switching to Run free answers waiting cards; stricter modes leave them.
-    if (mode === 'run_free') for (const s of this.sessions.values()) if (s.approvals.current) s.approvals.resolve(s.approvals.current.id, true)
+    // Switching to Run free answers the waiting cards of helpers that follow it; helpers
+    // with their own setting keep asking.
+    if (mode === 'run_free') for (const s of this.sessions.values()) if (s.approvals.current && s.mode(mode) === 'run_free') s.approvals.resolve(s.approvals.current.id, true)
     this.emit()
   }
 
@@ -467,6 +593,12 @@ export class Controller {
 
   private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID()): ChatMessage {
     const m: ChatMessage = { id, role, text, at: Date.now() }
+    // An off-the-record task's messages live in memory only (proactive section 8.7).
+    if (s.task?.offRecord) {
+      this.offRecord.put(s.id, m)
+      this.emit()
+      return m
+    }
     s.messages = [...s.messages, m].slice(-300)
     this.store.saveMessage(s.chatId, m)
     this.touchChat(s, role === 'user' && !this.currentChat(s).title ? { title: chatTitle(text) } : {})
@@ -477,6 +609,12 @@ export class Controller {
 
   private agentText(s: Session, taskId: string, segment: string, text: string, append: boolean): void {
     const id = `${taskId}:${segment}`
+    if (s.task?.offRecord && s.task.id === taskId) {
+      const prev = this.offRecord.messages(s.id).find((m) => m.id === id)
+      this.offRecord.put(s.id, { id, role: 'ghost', text: prev && append ? prev.text + text : append ? text.replace(/^\s+/, '') : text, at: prev?.at ?? Date.now(), streaming: append })
+      this.emit()
+      return
+    }
     const i = s.messages.findIndex((m) => m.id === id)
     if (i < 0) {
       const m = this.addMessage(s, 'ghost', append ? text.replace(/^\s+/, '') : text, id)
@@ -502,7 +640,7 @@ export class Controller {
       // Code enforces look-only (policy observeOnly); the prompt just explains it.
       this.startTask(
         s,
-        `Glance: ${text}`,
+        `About my screen: ${text}`,
         `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
         { glance: true },
       )
@@ -517,10 +655,10 @@ export class Controller {
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
-      this.addMessage(s, 'system', 'Finish setup first: the ghost needs an agent CLI and both macOS permissions.')
+      this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app and both macOS permissions.')
       return null
     }
     const agent = s.record.backend ?? this.setup.selected!
@@ -529,11 +667,17 @@ export class Controller {
       this.addMessage(s, 'system', `${s.name} uses ${info?.name ?? 'an agent CLI'}, which isn’t ready: ${info?.problem ?? 'it isn’t installed.'} Pick another agent for ${s.name}, or fix it and check again in Settings.`)
       return null
     }
-    const backend = s.backendFor(agent)
-    this.attachChat(s, agent, backend)
-    this.addMessage(s, 'user', display)
+    // Off the record: its own backend and folder, run without saving; the normal chat is untouched.
+    const off = kind.offRecord === true ? this.offRecord.entry(s.id, agent) : null
+    const backend = off ? off.backend : s.backendFor(agent)
+    if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'user', text: display, at: Date.now() })
+    else {
+      this.attachChat(s, agent, backend)
+      this.addMessage(s, 'user', display)
+    }
     const task: Task = {
       id: randomUUID(),
+      title: display,
       startedAt: Date.now(),
       actions: 0,
       consecutiveErrors: 0,
@@ -546,13 +690,16 @@ export class Controller {
       crew: kind.crew === true,
       glance: kind.glance === true,
       delegated: 0,
+      approved: 0,
+      typed: false,
       jobId: kind.jobId ?? null,
+      offRecord: off !== null,
     }
     s.task = task
     this.bridge.send(s.id, { type: 'abort.clear' })
     this.dispatch(s, { type: 'task.started' })
 
-    const cwd = join(this.workDir, s.id)
+    const cwd = off ? off.dir : join(this.workDir, s.id)
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
     const mcp = serverSpec(this.uv, this.bridge.endpointFor(s.id), this.selfPids())
     // A renamed ghost is told once, in the same turn, so it answers to its new name.
@@ -560,11 +707,17 @@ export class Controller {
     s.renamedFrom = null
     // The personality goes with every turn, so a change applies from the next message.
     const personality = parsePersonality(s.record.personality)
-    const full = `${renamed}${personalityPrompt(personality)}${renamed || personalityPrompt(personality) ? '\n' : ''}${prompt}`
-    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace }, {
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: KiroGo blocks every click, keystroke, scroll and app launch for you.)\n' : ''}`
+    const full = `${preamble}${preamble ? '\n' : ''}${prompt}`
+    // The model the user picked, if it belongs to this CLI (and Kiro still offers it).
+    const model = resolveModel(parseModelChoice(s.record.model), agent, this.models.get(agent))
+    if (model.notice) this.addMessage(s, 'system', model.notice)
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, ...(off ? { ephemeral: true } : {}) }, {
       onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
       onNotice: (notice) => this.addMessage(s, 'system', notice),
-      onUsage: (tokens) => this.addTokens(tokens),
+      // Token counts no longer drive anything the user sees; usage limits drive moods.
+      onUsage: () => {},
+      onLimits: (limits) => this.usage.report(agent, limits),
       onEnd: (result) => this.endTask(s, task, result),
     })
     return task
@@ -572,18 +725,91 @@ export class Controller {
 
   private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void {
     if (s.task !== task) return
+    const off = task.offRecord === true
+    this.recipeCards.cancelFor(s.id)
+    if (off) for (const m of this.offRecord.messages(s.id)) if (m.streaming) this.offRecord.put(s.id, { ...m, streaming: false })
     s.task = null
     this.releaseDesktop(s.id)
     s.approvals.cancelAll()
     s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
-    // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart.
-    if (s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
+    // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
+    if (!off && s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
-    if (outcome === 'error') this.addMessage(s, 'system', result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.')
+    if (outcome === 'error') {
+      // A picked model the CLI refuses: say how to fix it, instead of only the raw error.
+      const badModel = s.record.model && /model_not_found|model[^.]{0,60}(not supported|not found|unavailable|does not exist)/i.test(result.message ?? '')
+      const hint = badModel ? ` Pick another model, or Default, in ${s.name}’s profile.` : ''
+      const text = result.message ? `The agent stopped: ${result.message}${hint}` : `The agent stopped unexpectedly.${hint}`
+      if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
+      else this.addMessage(s, 'system', text)
+    }
     this.finishCrewWork(s, task, outcome)
 
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
+    // The task used some of the limit: check again in a minute.
+    if (s.backendId) this.usage.afterTask(s.backendId)
+    this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined }))
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
+    if (!off) this.proactive.onHelperTaskEnded(s.id)
+    this.emit()
+  }
+
+  /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */
+  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean }): boolean {
+    const s = this.sessions.get(helperId)
+    if (!s || s.task || !this.isReady() || !this.uv) return false
+    const agent = s.record.backend ?? this.setup.selected
+    if (!this.offRecord.available(agent)) return false
+    return this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true }) !== null
+  }
+
+  /** propose_recipe from a helper's task: refuse what may not become a lasting rule, else ask with a card. */
+  private async onRecipe(sessionId: string, msg: Extract<InboundMessage, { type: 'recipe.propose' }>): Promise<{ status: RecipeStatus; error: string | null }> {
+    const s = this.sessions.get(sessionId)
+    const task = s?.task
+    if (!s || !task) return { status: 'refused', error: 'NO_TASK: propose routines only while working on the user’s request.' }
+    if (!this.proactive.enabledOnce()) return { status: 'refused', error: 'RECIPES_OFF: the user hasn’t turned on proactive mode. Tell them it’s in Settings → Proactive.' }
+    if (task.glance) return { status: 'refused', error: 'GLANCE_ONLY: a Glance can’t create routines.' }
+    // What's on screen in an off-the-record task must not turn into a rule that outlives the wipe.
+    if (task.offRecord) return { status: 'refused', error: 'OFF_RECORD: this task is off the record, so it can’t save routines.' }
+    let proposal
+    try {
+      proposal = parseProposal(msg.recipe)
+    } catch (err) {
+      return { status: 'invalid', error: errorOf(err) }
+    }
+    const answer = await this.recipeCards.request(s.id, proposal)
+    if (answer.outcome === 'approved') {
+      this.proactive.addProposal(proposal, answer.auto)
+      return { status: 'saved', error: null }
+    }
+    return { status: answer.outcome === 'declined' ? 'declined' : 'expired', error: null }
+  }
+
+  // ---- proactive routines and agent hooks (IPC) -----------------------------------
+
+  resolveRecipeCard(id: unknown, approved: unknown, auto: unknown): void {
+    this.recipeCards.resolve(id, approved, auto)
+  }
+
+  prepareAgentHooks(agent: unknown): { diff: string; confirmId: string } | { error: string } {
+    if (agent !== 'claude' && agent !== 'codex') return { error: 'Unknown agent.' }
+    return this.agentHooks.prepare(agent)
+  }
+
+  confirmAgentHooks(confirmId: unknown): { ok: true } | { ok: false; error: string } {
+    const r = this.agentHooks.confirm(confirmId)
+    this.refreshHooks()
+    return r
+  }
+
+  removeAgentHooks(agent: unknown): void {
+    if (agent === 'claude' || agent === 'codex') this.agentHooks.remove(agent as HookAgent)
+    this.refreshHooks()
+  }
+
+  private refreshHooks(): void {
+    this.hookStatus = { claude: this.agentHooks.status('claude'), codex: this.agentHooks.status('codex') }
     this.emit()
   }
 
@@ -602,12 +828,12 @@ export class Controller {
     this.releaseDesktop(s.id)
     this.notifyJobs()
     this.dispatch(s, { type: 'aborted', reason })
-    if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the ghost let go.' : reason === 'user_key' ? 'You pressed Esc, so the ghost let go.' : 'Stopped.')
+    if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the agent let go.' : reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.')
   }
 
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof raw !== 'string') return { ok: false, error: 'That ghost is gone.' }
+    if (!s || typeof raw !== 'string') return { ok: false, error: 'That agent is gone.' }
     const result = validateName(raw, s.record.look, this.looks)
     if (!result.ok) return result
     if (result.name !== s.record.name) {
@@ -625,6 +851,36 @@ export class Controller {
     s.record = { ...s.record, hidden }
     this.saveSessions()
     this.emit()
+  }
+
+  /** A helper's own approval setting; null follows Settings. Takes effect from the next action. */
+  setGhostAsk(sessionId: unknown, ask: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || (ask !== null && !isHelperAsk(ask))) return
+    s.record = { ...s.record, ask }
+    this.saveSessions()
+    this.emit()
+  }
+
+  setGhostRole(sessionId: unknown, role: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof role !== 'string') return
+    s.record = { ...s.record, role: parseRole(role) }
+    this.saveSessions()
+    this.emit()
+  }
+
+  setGhostLookOnly(sessionId: unknown, lookOnly: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof lookOnly !== 'boolean') return
+    s.record = { ...s.record, lookOnly }
+    this.saveSessions()
+    this.emit()
+  }
+
+  /** Stop every helper's task at once. */
+  stopAll(): void {
+    for (const s of this.sessions.values()) if (s.task) this.abort(s.id, 'stop_button')
   }
 
   setLab(id: unknown, on: unknown): void {
@@ -791,27 +1047,26 @@ export class Controller {
   // ---- wardrobe & ghost position ---------------------------------------------
 
   private wardrobeState(): WardrobeState {
-    return { owned: this.owned, earned: this.bank.earned, spent: this.bank.spent, balance: balance(this.bank), lastEarned: this.lastEarned }
+    return { owned: this.owned, progress: this.progress, fresh: this.freshItem }
   }
 
-  private addTokens(tokens: number): void {
-    const before = this.bank.earned
-    this.bank = addUsage(this.bank, tokens)
-    if (this.bank.earned === before) return
-    this.lastEarned = this.bank.earned - before
-    this.store.set('tokens', this.bank)
-    this.emit()
-  }
-
-  buyItem(id: unknown): { ok: true } | { ok: false; error: string } {
-    const r = buy(this.bank, this.owned, id)
-    if (!r.ok) return r
-    this.bank = r.bank
-    this.owned = r.owned
-    this.store.set('tokens', this.bank)
+  /** Save new progress, unlock what it earned, and tell the helper's chat once. */
+  private advance(s: Session | null, next: Progress): void {
+    this.progress = next
+    this.store.set('progress', next)
+    const fresh = newlyUnlocked(next, this.owned)
+    if (fresh.length === 0) return
+    this.owned = [...this.owned, ...fresh]
     this.store.set('unlocked', this.owned)
+    this.freshItem = fresh.at(-1)!
+    const names = fresh.map((id) => item(id)!.name)
+    if (s) this.addMessage(s, 'system', `New style unlocked: ${names.join(', ')}. Try it on in Style.`)
+  }
+
+  seenStyle(): void {
+    if (!this.freshItem) return
+    this.freshItem = null
     this.emit()
-    return { ok: true }
   }
 
   equip(sessionId: unknown, id: unknown): void {
@@ -839,6 +1094,28 @@ export class Controller {
     s.record = { ...s.record, backend: id as BackendId | null }
     this.saveSessions()
     this.emit()
+  }
+
+  /** A model from the CLI's own list, or null for the CLI's default. Applies from the next turn. */
+  setGhostModel(sessionId: unknown, raw: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s) return
+    const choice = raw === null ? null : parseModelChoice(raw)
+    if (raw !== null && !choice) return
+    s.record = { ...s.record, model: choice }
+    this.saveSessions()
+    this.emit()
+  }
+
+  /** Check usage limits now: one agent CLI, or every installed one. */
+  refreshUsage(agent: unknown): Promise<void> {
+    const ids: BackendId[] = agent === 'kiro' || agent === 'claude' || agent === 'codex' ? [agent] : this.setup.backends.filter((b) => b.installed && !b.problem).map((b) => b.id)
+    return Promise.all(ids.map((id) => this.usage.refresh(id, true))).then(() => undefined)
+  }
+
+  refreshModels(agent: unknown, force: unknown): Promise<void> | undefined {
+    if (agent !== 'kiro' && agent !== 'claude' && agent !== 'codex') return
+    return this.models.refresh(agent, force === true)
   }
 
   setPersonality(sessionId: unknown, raw: unknown): void {
@@ -905,8 +1182,8 @@ export class Controller {
     this.dictation.cancel()
   }
 
-  setOverlayInteractive(v: unknown): void {
-    this.windows.setInteractive(v === true)
+  setOverlayInteractive(webContentsId: number, v: unknown): void {
+    this.windows.setInteractive(webContentsId, v === true)
   }
 
   resolveApproval(id: unknown, approved: unknown): void {
@@ -925,7 +1202,9 @@ export class Controller {
   private record(item: ActivityItem): void {
     const i = this.activity.findIndex((a) => a.id === item.id)
     this.activity = i < 0 ? [...this.activity, item].slice(-300) : [...this.activity.slice(0, i), item, ...this.activity.slice(i + 1)]
-    this.store.saveAction(item)
+    // Off the record, looking isn't logged to disk; input actions still are, for the audit trail.
+    const offRecordLook = this.sessions.get(item.sessionId)?.task?.offRecord === true && item.action.kind === 'observe'
+    if (!offRecordLook) this.store.saveAction(item)
     this.emit()
   }
 
@@ -944,14 +1223,16 @@ export class Controller {
       now: Date.now(),
       consecutiveErrors: task?.consecutiveErrors ?? 0,
       selfPids: this.selfPids(),
-      mode: this.approvalMode,
+      mode: s ? s.mode(this.approvalMode) : this.approvalMode,
       desktopBusy: active && !holds,
       desktopHolder: holder?.name,
-      observeOnly: task?.glance === true,
+      observeOnly: task?.glance === true || s?.record.lookOnly === true,
     })
     const item: ActivityItem = {
       id: msg.id,
       sessionId,
+      taskId: task?.id,
+      taskTitle: task?.title,
       at: Date.now(),
       action: msg.action,
       decision: verdict.decision,
@@ -980,6 +1261,7 @@ export class Controller {
       const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason)
       if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
       this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
+      if (outcome === 'approved') task.approved += 1
       if (outcome !== 'approved') {
         task.declined += outcome === 'declined' ? 1 : 0
         task.consecutiveErrors += 1
@@ -1007,7 +1289,8 @@ export class Controller {
     if (task?.requests.has(msg.id)) {
       if (msg.ok) {
         task.consecutiveErrors = 0
-        if (item.action.kind === 'click') task.clicks += 1
+        if (item.action.kind === 'click' || item.action.kind === 'drag') task.clicks += 1
+        if (item.action.kind === 'type' || item.action.kind === 'keys') task.typed = true
         if (INPUT_KINDS.has(item.action.kind) && item.action.app) task.apps.add(item.action.app.bundleId)
       } else {
         task.consecutiveErrors += 1

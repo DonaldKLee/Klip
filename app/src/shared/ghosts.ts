@@ -4,7 +4,10 @@
  * name, costume, hairstyle and personality, even after the ghost is closed.
  */
 
+import type { ModelChoice } from './models'
 import type { CostumeId, HairId } from './achievements'
+import type { HelperAsk } from './policy'
+import type { TemplateId } from './templates'
 import type { Personality } from './traits'
 
 export const MAX_GHOSTS = 5
@@ -36,7 +39,15 @@ export interface Identity {
   costume: CostumeId | null
   hair?: HairId | null
   personality?: Personality
+  model?: ModelChoice | null
+  /** The helper template it started from, its role, and how it asks. */
+  template?: TemplateId | null
+  role?: string
+  ask?: HelperAsk | null
+  lookOnly?: boolean
 }
+
+type Kept = 'hair' | 'personality' | 'model' | 'template' | 'role' | 'ask' | 'lookOnly'
 
 /** What each color is called and wears, kept across closing and reopening ghosts. */
 export type RememberedLooks = Partial<Record<LookId, Identity>>
@@ -50,12 +61,12 @@ export function pickIdentity(
   taken: readonly { name: string; look: LookId }[],
   remembered: RememberedLooks,
   rand: () => number,
-): ({ name: string; look: LookId; costume: CostumeId | null } & Pick<Identity, 'hair' | 'personality'>) | null {
+): ({ name: string; look: LookId; costume: CostumeId | null } & Pick<Identity, Kept>) | null {
   if (taken.length >= MAX_GHOSTS) return null
   const usedLooks = new Set(taken.map((t) => t.look))
   const look = LOOKS.find((l) => !usedLooks.has(l.id))!.id
   const known = remembered[look]
-  if (known) return { look, name: known.name, costume: known.costume, hair: known.hair ?? null, personality: known.personality }
+  if (known) return { look, name: known.name, costume: known.costume, hair: known.hair ?? null, personality: known.personality, model: known.model ?? null, template: known.template ?? null, role: known.role ?? '', ask: known.ask ?? null, lookOnly: known.lookOnly === true }
   const usedNames = new Set([...taken.map((t) => t.name), ...Object.values(remembered).map((r) => r!.name)])
   const free = HALLOWEEN_NAMES.filter((n) => !usedNames.has(n))
   const name = free[Math.min(free.length - 1, Math.floor(rand() * free.length))]!
@@ -63,9 +74,9 @@ export function pickIdentity(
 }
 
 /** The remembered identities, updated with what the given ghosts are called and wear now. */
-export function rememberLooks(remembered: RememberedLooks, ghosts: readonly ({ look: LookId; name: string; costume: CostumeId | null } & Pick<Identity, 'hair' | 'personality'>)[]): RememberedLooks {
+export function rememberLooks(remembered: RememberedLooks, ghosts: readonly ({ look: LookId; name: string; costume: CostumeId | null } & Pick<Identity, Kept>)[]): RememberedLooks {
   const next: RememberedLooks = { ...remembered }
-  for (const g of ghosts) next[g.look] = { name: g.name, costume: g.costume, hair: g.hair ?? null, personality: g.personality }
+  for (const g of ghosts) next[g.look] = { name: g.name, costume: g.costume, hair: g.hair ?? null, personality: g.personality, model: g.model ?? null, template: g.template ?? null, role: g.role ?? '', ask: g.ask ?? null, lookOnly: g.lookOnly === true }
   return next
 }
 
@@ -79,10 +90,10 @@ export function validateName(raw: string, look: LookId, remembered: RememberedLo
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(raw)) return { ok: false, error: 'Names can’t contain line breaks or control characters.' }
   const name = raw.trim().replace(/\s+/g, ' ')
-  if (!name) return { ok: false, error: 'Give your ghost a name.' }
+  if (!name) return { ok: false, error: 'Give your agent a name.' }
   if ([...name].length > MAX_NAME_LENGTH) return { ok: false, error: `Keep it to ${MAX_NAME_LENGTH} characters or fewer.` }
   const clash = (Object.entries(remembered) as [LookId, Identity][]).find(([l, id]) => l !== look && id.name.toLocaleLowerCase() === name.toLocaleLowerCase())
-  if (clash) return { ok: false, error: `${clash[1].name} is already another ghost’s name.` }
+  if (clash) return { ok: false, error: `${clash[1].name} is already another agent’s name.` }
   return { ok: true, name }
 }
 

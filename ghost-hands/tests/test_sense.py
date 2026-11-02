@@ -1,0 +1,174 @@
+"""Proactive sensing: facts only, titles only for watched apps, bounded and clean."""
+
+import io
+import json
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+from ghost_hands.actions import Actuator
+from ghost_hands.core.errors import ErrorCode, ToolError
+from ghost_hands.core.sensing import MAX_TITLE, build_sample, clean_title
+from ghost_hands.core.snapshot import AppInfo
+from ghost_hands.sense import SenseLoop
+
+from .fakes import BROWSER, FakeBridge, FakeDesktop, FakeSensors
+
+import pytest
+
+
+def loop(sensors):
+    out = io.StringIO()
+    return SenseLoop(sensors, out, clock=lambda: 1_793_500_000.0), out
+
+
+def test_one_well_formed_line_per_tick():
+    lp, out = loop(FakeSensors())
+    lp.configure({"watch": [BROWSER.bundle_id], "exclude_pids": [999]})
+    lp.tick()
+    lp.tick()
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 2
+    msg = json.loads(lines[0])
+    assert msg["type"] == "sample" and msg["v"] == 1
+    assert msg["title"] == "Inbox (3) - Gmail"
+    assert msg["app"]["bundleId"] == BROWSER.bundle_id
+    assert msg["mic"] is None and msg["camera"] is None and msg["events"] is None
+
+
+def test_title_is_skipped_for_unwatched_apps():
+    sensors = FakeSensors()
+    lp, out = loop(sensors)
+    lp.configure({"watch": ["com.apple.mail"], "exclude_pids": []})
+    lp.tick()
+    assert json.loads(out.getvalue())["title"] is None
+    assert sensors.titles_read == []
+
+
+def test_no_titles_or_full_screen_without_accessibility():
+    sensors = FakeSensors(ax=False)
+    lp, out = loop(sensors)
+    lp.configure({"watch": [BROWSER.bundle_id]})
+    lp.tick()
+    msg = json.loads(out.getvalue())
+    assert msg["title"] is None and msg["permissions"]["accessibility"] is False
+    assert sensors.titles_read == []
+
+
+def test_kirogo_windows_are_never_the_front_app():
+    sensors = FakeSensors(app=AppInfo("KiroGo", "com.kirogo.app", 4242))
+    lp, out = loop(sensors)
+    lp.configure({"watch": [], "exclude_pids": [4242]})
+    lp.tick()
+    assert json.loads(out.getvalue())["app"] is None
+
+
+def test_bad_config_is_ignored():
+    lp, _ = loop(FakeSensors())
+    lp.configure({"watch": "com.google.Chrome", "exclude_pids": ["1", True, -3, 7]})
+    assert lp.watch == set() and lp.exclude == {7}
+
+
+@given(st.text(max_size=2000))
+def test_titles_are_bounded_clean_and_valid_json(title):
+    out = clean_title(title)
+    if out is not None:
+        assert len(out) <= MAX_TITLE
+        assert not any(ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or c in "\u2028\u2029" for c in out)
+    sample = build_sample(1, BROWSER, title, False, 1.0, None, True)
+    line = json.dumps(sample, ensure_ascii=False)
+    assert json.loads(line)["title"] == out
+    assert len(line) < 4096
+
+
+@given(st.floats(allow_nan=True, allow_infinity=True))
+def test_key_idle_is_always_in_range(value):
+    try:
+        s = build_sample(1, None, None, False, value, None, True)
+    except (ValueError, OverflowError):
+        return
+    assert s["keyIdleS"] != s["keyIdleS"] or 0 <= s["keyIdleS"] <= 86_400
+
+
+def test_propose_recipe_fails_closed_without_the_bridge():
+    act = Actuator(FakeDesktop(), FakeBridge(connected=False), sleep=lambda s: None, exclude_pids=set())
+    with pytest.raises(ToolError) as e:
+        act.propose_recipe({"name": "x"})
+    assert e.value.code == ErrorCode.BRIDGE_UNAVAILABLE
+
+
+def test_propose_recipe_checks_shape_and_reports_status():
+    bridge = FakeBridge()
+    act = Actuator(FakeDesktop(), bridge, sleep=lambda s: None, exclude_pids=set())
+    with pytest.raises(ToolError) as e:
+        act.propose_recipe(["not", "a", "dict"])
+    assert e.value.code == ErrorCode.INVALID_ARGUMENT
+    with pytest.raises(ToolError):
+        act.propose_recipe({"name": "x" * 9000})
+    assert json.loads(act.propose_recipe({"name": "ok"})) == {"status": "saved"}
+    bridge.recipe_reply = ("refused", "only during a task you started")
+    with pytest.raises(ToolError) as e:
+        act.propose_recipe({"name": "ok"})
+    assert e.value.code == ErrorCode.RECIPE_REFUSED
+    # Proposing never synthesizes input.
+    assert act.desktop.synthesized == []
+
+
+# ---- phase D: meetings and calendar ------------------------------------------------
+
+
+def test_mic_and_camera_pass_through_and_unknown_stays_unknown():
+    sensors = FakeSensors(mic=True, camera=None)
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: 1000.0)
+    s = loop.tick()
+    assert s["mic"] is True and s["camera"] is None
+
+
+def test_calendar_is_off_until_the_user_turns_it_on():
+    sensors = FakeSensors(access="granted", scheduled=[{"startAt": 1, "endAt": 2, "link": None}])
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: 1000.0)
+    assert loop.tick()["events"] is None
+    assert sensors.events_read == 0 and sensors.asked == 0
+
+
+def test_turning_calendar_on_asks_once_only_when_undecided():
+    sensors = FakeSensors(access="not_determined")
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: 1000.0)
+    loop.configure({"calendar": True})
+    loop.configure({"calendar": True})
+    assert sensors.asked == 2  # the fake counts calls; the real sensor asks macOS once
+    granted = FakeSensors(access="granted")
+    SenseLoop(granted, io.StringIO()).configure({"calendar": True})
+    assert granted.asked == 0
+
+
+def test_calendar_is_read_every_30_seconds_not_every_tick():
+    t = [1000.0]
+    sensors = FakeSensors(access="granted", scheduled=[])
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: t[0])
+    loop.configure({"calendar": True})
+    for _ in range(10):
+        loop.tick()
+        t[0] += 2
+    assert sensors.events_read == 1
+
+
+def test_events_carry_no_title_and_only_https_video_links():
+    from ghost_hands.core.sensing import clean_events, meeting_link
+
+    assert meeting_link(None, "Room 4", "Join: https://us02web.zoom.us/j/123?pwd=x.") == "https://us02web.zoom.us/j/123?pwd=x"
+    assert meeting_link("http://meet.google.com/abc", "https://example.com/agenda") is None
+    out = clean_events([{"startAt": 5, "endAt": 9, "link": "javascript:alert(1)", "title": "Secret"}])
+    assert out == [{"startAt": 5, "endAt": 9, "hasVideoLink": False, "link": None}]
+
+
+@given(st.lists(st.fixed_dictionaries({"startAt": st.integers(0, 2**41), "endAt": st.integers(0, 2**41), "link": st.one_of(st.none(), st.text(max_size=400))}), max_size=12))
+def test_event_lists_are_bounded_and_links_https(events):
+    from ghost_hands.core.sensing import MAX_EVENTS, clean_events
+
+    out = clean_events(events)
+    assert len(out) <= MAX_EVENTS
+    for e in out:
+        assert set(e) == {"startAt", "endAt", "hasVideoLink", "link"}
+        assert e["link"] is None or (e["link"].startswith("https://") and len(e["link"]) <= 300)
+    assert len(json.dumps(out)) < 4096

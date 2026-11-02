@@ -14,6 +14,9 @@ dependencies = [
     "pyobjc-framework-Cocoa>=11.0; sys_platform == 'darwin'",
     "pyobjc-framework-AVFoundation>=11.0; sys_platform == 'darwin'",
     "pyobjc-framework-Speech>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-CoreAudio>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-CoreMediaIO>=11.0; sys_platform == 'darwin'",
+    "pyobjc-framework-EventKit>=11.0; sys_platform == 'darwin'",
 ]
 
 [project.scripts]

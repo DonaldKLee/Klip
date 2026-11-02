@@ -47,6 +47,12 @@ class FakeApp:
                     return
                 out = {"type": "crew.response", "id": msg["id"], "ok": True, "data": {"echo": msg["request"]}, "error": None}
                 conn.sendall((json.dumps(out) + "\n").encode())
+            elif msg["type"] == "recipe.propose":
+                if self.drop_after_request:
+                    conn.close()
+                    return
+                out = {"type": "recipe.response", "id": msg["id"], "ok": True, "status": "saved", "error": None}
+                conn.sendall((json.dumps(out) + "\n").encode())
             elif msg["type"] == "action.request":
                 if self.drop_after_request:
                     conn.close()
@@ -109,3 +115,15 @@ def test_disconnect_during_crew_wait_fails_closed():
     app = FakeApp(drop_after_request=True)
     ok, _, error = BridgeClient(app.path, TOKEN).crew({"op": "wait", "jobs": None, "timeoutS": 60}, 30)
     assert ok is False and "disconnected" in error
+
+
+def test_recipe_round_trip():
+    app = FakeApp()
+    status, error = BridgeClient(app.path, TOKEN).recipe({"name": "x"}, 5)
+    assert status == "saved" and not error
+
+
+def test_disconnect_during_recipe_card_fails_closed():
+    app = FakeApp(drop_after_request=True)
+    status, error = BridgeClient(app.path, TOKEN).recipe({"name": "x"}, 30)
+    assert status != "saved"

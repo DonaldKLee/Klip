@@ -22,9 +22,15 @@ from PIL import Image
 
 from ..core.coords import DisplayGeometry, ImageGeometry, Rect
 from ..core.keys import KeyCombo
+from ..core.placement import Placement, WindowFact, placement
 from ..core.snapshot import ACTIONABLE_ROLES, AppInfo, RawElement
 
 AX_TIMEOUT_S = 1.0
+# Switching desktops (Spaces) animates for up to about a second; wait for it to finish
+# before anything looks at the screen.
+ARRIVE_TIMEOUT_S = 2.5
+ARRIVE_POLL_S = 0.1
+SPACE_SETTLE_S = 0.35
 MAX_AX_NODES = 4000
 MAX_AX_DEPTH = 40
 ELEMENT_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXPosition", "AXSize", "AXEnabled", "AXChildren"]
@@ -113,7 +119,41 @@ def _raw_element(element) -> RawElement | None:
     return raw
 
 
+def _active_displays() -> list[int]:
+    err, ids, count = Quartz.CGGetActiveDisplayList(16, None, None)
+    return list(ids[:count]) if err == 0 and ids else [Quartz.CGMainDisplayID()]
+
+
+def _display_rect(did: int) -> Rect:
+    b = Quartz.CGDisplayBounds(did)
+    return Rect(float(b.origin.x), float(b.origin.y), float(b.size.width), float(b.size.height))
+
+
+def _display_holding(frame: Rect) -> int | None:
+    """The display showing the largest part of `frame`."""
+    best, best_area = None, 0.0
+    for did in _active_displays():
+        r = _display_rect(did)
+        w = min(frame.x + frame.width, r.x + r.width) - max(frame.x, r.x)
+        h = min(frame.y + frame.height, r.y + r.height) - max(frame.y, r.y)
+        if w > 0 and h > 0 and w * h > best_area:
+            best, best_area = did, w * h
+    return best
+
+
 class QuartzDesktop:
+    """ghost-hands works on one display at a time: the one holding the window it last
+    looked at or brought forward (the main display until then). Snapshots record their
+    display, so switching displays makes older snapshots stale."""
+
+    def __init__(self) -> None:
+        self._display_id: int | None = None
+
+    def _work_display(self) -> int:
+        if self._display_id is not None and self._display_id in _active_displays():
+            return self._display_id
+        return Quartz.CGMainDisplayID()
+
     def permissions(self) -> dict[str, bool]:
         return {
             "accessibility": bool(AX.AXIsProcessTrusted()),
@@ -121,7 +161,7 @@ class QuartzDesktop:
         }
 
     def display(self) -> DisplayGeometry:
-        did = Quartz.CGMainDisplayID()
+        did = self._work_display()
         bounds = Quartz.CGDisplayBounds(did)
         mode = Quartz.CGDisplayCopyDisplayMode(did)
         scale = 1.0
@@ -141,18 +181,19 @@ class QuartzDesktop:
             try:
                 import mss
 
+                r = _display_rect(self._work_display())
                 with mss.mss() as sct:
-                    shot = sct.grab(sct.monitors[1])
+                    shot = sct.grab({"left": int(r.x), "top": int(r.y), "width": int(r.width), "height": int(r.height)})
                     frame = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
             except Exception:
-                frame = self._capture_with_screencapture()
+                frame = self._capture_with_screencapture(_display_rect(self._work_display()))
         frame = frame.resize((image.width_px, image.height_px), Image.Resampling.LANCZOS)
         out = io.BytesIO()
         frame.save(out, format="JPEG", quality=quality, optimize=True)
         return out.getvalue()
 
     def _capture_without(self, exclude_pids: set[int]) -> Image.Image | None:
-        """Composite every on-screen window except KiroGo's into one image of the main
+        """Composite every on-screen window except KiroGo's into one image of the work
         display. Returns None if macOS refuses, and the caller falls back to a full grab."""
         try:
             own = {os.getpid(), *exclude_pids}
@@ -161,7 +202,7 @@ class QuartzDesktop:
             ids = [int(w[Quartz.kCGWindowNumber]) for w in infos if int(w.get(Quartz.kCGWindowOwnerPID, 0)) not in own]
             if not ids:
                 return None
-            bounds = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+            bounds = Quartz.CGDisplayBounds(self._work_display())
             cg = Quartz.CGWindowListCreateImageFromArray(bounds, ids, Quartz.kCGWindowImageDefault)
             if cg is None or Quartz.CGImageGetWidth(cg) == 0:
                 return None
@@ -173,14 +214,15 @@ class QuartzDesktop:
             return None
 
     @staticmethod
-    def _capture_with_screencapture() -> Image.Image:
+    def _capture_with_screencapture(r: Rect) -> Image.Image:
         # Fallback when CoreGraphics capture is unavailable. The file is private to this
         # user and deleted immediately after it is read.
         fd, path = tempfile.mkstemp(prefix="kirogo-", suffix=".png")
         os.close(fd)
         try:
             os.chmod(path, 0o600)
-            subprocess.run(["screencapture", "-x", "-m", "-t", "png", path], check=True, timeout=10)
+            region = f"{int(r.x)},{int(r.y)},{int(r.width)},{int(r.height)}"
+            subprocess.run(["screencapture", "-x", "-R", region, "-t", "png", path], check=True, timeout=10)
             with Image.open(path) as img:
                 return img.convert("RGB")
         finally:
@@ -199,6 +241,8 @@ class QuartzDesktop:
                 continue
             info = _app_info(pid)
             if info is not None:
+                # Work on the display showing this window.
+                self._display_id = _display_holding(Rect(float(bounds.get("X", 0)), float(bounds.get("Y", 0)), float(bounds["Width"]), float(bounds["Height"]))) or self._display_id
                 return info
         return None
 
@@ -358,8 +402,22 @@ class QuartzDesktop:
         return app
 
     def activate(self, app: AppInfo) -> None:
+        """Bring the app forward with a window on this desktop, when it has one anywhere.
+        macOS switches to the desktop (Space) holding the app's windows; this waits for
+        that to finish. If no window arrives, it raises one through Accessibility, the
+        way clicking the app's Dock icon does (un-minimizing it if needed)."""
+        self._bring_forward(app)
+        if self._wait_until_here(app.pid):
+            return
+        if self._raise_a_window(app.pid):
+            self._bring_forward(app)
+            self._wait_until_here(app.pid)
+
+    def _bring_forward(self, app: AppInfo) -> None:
         running = NSRunningApplication.runningApplicationWithProcessIdentifier_(app.pid)
         if running is not None:
+            if running.isHidden():
+                running.unhide()
             # 1 | 2: all windows, ignoring other apps. macOS 14+ may refuse while another
             # app is active, so fall back to Launch Services, which always brings it forward.
             running.activateWithOptions_(3)
@@ -367,3 +425,61 @@ class QuartzDesktop:
         front = NSWorkspace.sharedWorkspace().frontmostApplication()
         if (front is None or int(front.processIdentifier()) != app.pid) and app.bundle_id:
             subprocess.run(["open", "-b", app.bundle_id], check=False, timeout=5)
+
+    def _wait_until_here(self, pid: int) -> bool:
+        deadline = time.monotonic() + ARRIVE_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if self.window_placement(pid) is Placement.HERE:
+                time.sleep(SPACE_SETTLE_S)
+                self._follow_window(pid)
+                return True
+            time.sleep(ARRIVE_POLL_S)
+        return False
+
+    def _raise_a_window(self, pid: int) -> bool:
+        root = AX.AXUIElementCreateApplication(pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        windows = _ax_value(root, "AXWindows") or []
+        for window in windows:
+            if _ax_value(window, "AXRole") != "AXWindow":
+                continue
+            if _ax_value(window, "AXMinimized") is True:
+                AX.AXUIElementSetAttributeValue(window, "AXMinimized", False)
+            AX.AXUIElementSetAttributeValue(window, "AXMain", True)
+            AX.AXUIElementPerformAction(window, "AXRaise")
+            return True
+        return False
+
+    def window_placement(self, pid: int) -> Placement:
+        infos = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID) or []
+        facts = []
+        for w in infos:
+            if int(w.get(Quartz.kCGWindowOwnerPID, 0)) != pid:
+                continue
+            b = w.get(Quartz.kCGWindowBounds) or {}
+            frame = Rect(float(b.get("X", 0)), float(b.get("Y", 0)), float(b.get("Width", 0)), float(b.get("Height", 0)))
+            facts.append(WindowFact(pid, int(w.get(Quartz.kCGWindowLayer, 1)), float(w.get(Quartz.kCGWindowAlpha, 1)), True, frame))
+        return placement(pid, facts, [_display_rect(did) for did in _active_displays()])
+
+    def _follow_window(self, pid: int) -> None:
+        """Work on the display showing the app's largest visible window."""
+        infos = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID) or []
+        best, best_area = None, 0.0
+        for w in infos:
+            if int(w.get(Quartz.kCGWindowOwnerPID, 0)) != pid or w.get(Quartz.kCGWindowLayer, 1) != 0:
+                continue
+            b = w.get(Quartz.kCGWindowBounds) or {}
+            area = float(b.get("Width", 0)) * float(b.get("Height", 0))
+            if area > best_area:
+                best, best_area = Rect(float(b.get("X", 0)), float(b.get("Y", 0)), float(b.get("Width", 0)), float(b.get("Height", 0))), area
+        if best is not None:
+            self._display_id = _display_holding(best) or self._display_id
+
+    def frontmost_app(self, exclude_pids: set[int]) -> AppInfo | None:
+        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        if front is None:
+            return None
+        pid = int(front.processIdentifier())
+        if pid in exclude_pids or pid == os.getpid():
+            return None
+        return _app_info(pid)

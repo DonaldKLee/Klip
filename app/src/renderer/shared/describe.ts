@@ -1,4 +1,4 @@
-/** Plain-language descriptions of actions, shared by the approval UI and the activity log. */
+/** Plain-language descriptions of actions, shared by the approval UI and the Tasks view. */
 
 import { formatKeys } from '@shared/policy'
 import type { Action } from '@shared/protocol'
@@ -41,8 +41,9 @@ export function describeAction(action: Action): string {
   }
 }
 
-const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+const TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
+/** "Fri 4:05 PM": minutes are enough to find a task. */
 export function formatTime(at: number): string {
   return TIME.format(at)
 }

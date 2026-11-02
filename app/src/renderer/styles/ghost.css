@@ -88,3 +88,172 @@
     animation: none !important;
   }
 }
+
+/* Normalizes mascot size (see mascot-geometry.ts); the layers inside fill it. */
+.ghost__fit {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- Moods (usage limits and idle time; see shared/usage.ts) ----
+ * One pose wrapper inside .ghost__fit moves the whole body (sprite, hair, costume and
+ * effects together), on top of the overlay's own motion and the panel's idle float.
+ */
+
+.ghost__pose {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 95%;
+}
+
+.ghost[data-mood='energetic'] .ghost__pose {
+  animation: mood-bounce 1.4s var(--ease-wave) infinite;
+}
+
+.ghost[data-mood='exhausted'] .ghost__pose {
+  animation: mood-slump 3.2s ease-in-out infinite;
+}
+
+/* Exhausted also looks a little washed out. */
+.ghost[data-mood='exhausted'] .ghost__sprite {
+  filter: drop-shadow(0 4px 8px rgb(20 12 50 / 0.28)) saturate(0.7) brightness(0.96);
+}
+
+.ghost[data-mood='bored'] .ghost__pose {
+  animation: mood-sway 5s ease-in-out infinite;
+}
+
+.ghost[data-mood='sleeping'] .ghost__pose {
+  animation: mood-breathe 4.5s ease-in-out infinite;
+}
+
+.mood {
+  overflow: visible;
+}
+
+.mood__sparkle {
+  animation: mood-twinkle 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+}
+
+.mood__drop {
+  animation: mood-drip 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+}
+
+.mood__dots circle {
+  animation: mood-dot 1.8s ease-in-out infinite;
+}
+
+.mood__z {
+  fill: #ffffff;
+  stroke: #2a2238;
+  stroke-width: 5px;
+  paint-order: stroke;
+  font-family: var(--font-heading, system-ui);
+  font-weight: 800;
+  animation: mood-z 2.1s ease-in-out infinite;
+}
+
+@keyframes mood-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-4%) scale(0.98, 1.02);
+  }
+  55% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+}
+
+@keyframes mood-slump {
+  0%,
+  100% {
+    transform: translateY(3%) scale(1.02, 0.95);
+  }
+  50% {
+    transform: translateY(2%) scale(1.01, 0.97);
+  }
+}
+
+@keyframes mood-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes mood-breathe {
+  0%,
+  100% {
+    transform: translateY(2%) scale(1.01, 0.97);
+  }
+  50% {
+    transform: translateY(1%) scale(0.99, 1.01);
+  }
+}
+
+@keyframes mood-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.6) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1) rotate(20deg);
+  }
+}
+
+/* Always visible, so a still frame (or reduced motion) still shows it. */
+@keyframes mood-drip {
+  0% {
+    opacity: 0.55;
+    transform: translateY(-4px);
+  }
+  25%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes mood-dot {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes mood-z {
+  0% {
+    opacity: 0.3;
+    transform: translate(0, 6px);
+  }
+  30%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.3;
+    transform: translate(6px, -10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost .ghost__pose,
+  .ghost .mood * {
+    animation: none !important;
+  }
+}

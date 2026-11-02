@@ -1,6 +1,6 @@
 /**
  * Three windows:
- * - overlay: transparent, click-through, covers the primary display, sits above
+ * - overlay: one per display; transparent, click-through, sits above
  *   full-screen apps on every Space. It never takes focus, so clicking the ghost or its
  *   approval bubble leaves the app the ghost is working in focused.
  * - panel: an ordinary window for chat, activity, wardrobe and settings. It always opens
@@ -43,13 +43,25 @@ const webPreferences = {
   backgroundThrottling: false,
 }
 
+export interface DisplayRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export class Windows {
-  overlay: BrowserWindow | null = null
+  /** One overlay per display, keyed by display id. Each draws every ghost in global coordinates. */
+  private overlays = new Map<number, BrowserWindow>()
   panel: BrowserWindow | null = null
   quickBar: BrowserWindow | null = null
   private quickBarLoaded = false
-  private interactive = false
+  /** Overlays (by webContents id) whose pointer is over a ghost or its bubble. */
+  private interactive = new Set<number>()
   private forceClickThrough = false
+  private watchingDisplays = false
+  /** Called after displays are added, removed or rearranged. */
+  onDisplaysChanged: () => void = () => {}
 
   /** `getAnchor` gives the selected ghost's position, used as a default home. */
   constructor(private getAnchor: () => { x: number; y: number } | null) {}
@@ -65,10 +77,15 @@ export class Windows {
     return { x: wa.x + wa.width - GHOST_SIZE - EDGE - d.bounds.x - index * (GHOST_SIZE + 40), y: wa.y + wa.height - GHOST_SIZE - EDGE - d.bounds.y }
   }
 
-  /** Keep a saved position on the current display. */
+  /** Every display's bounds, in global points (the primary display's top-left is 0, 0). */
+  displays(): DisplayRect[] {
+    return screen.getAllDisplays().map((d) => ({ ...d.bounds }))
+  }
+
+  /** Keep a saved position if it is still on some display. */
   fitHome(saved: { x: number; y: number } | null, index: number): { x: number; y: number } {
-    const b = this.displayBounds()
-    if (saved && saved.x >= 0 && saved.y >= 0 && saved.x <= b.width - GHOST_SIZE && saved.y <= b.height - GHOST_SIZE) return saved
+    const on = (b: Rectangle) => saved && saved.x >= b.x && saved.y >= b.y && saved.x <= b.x + b.width - GHOST_SIZE && saved.y <= b.y + b.height - GHOST_SIZE
+    if (saved && screen.getAllDisplays().some((d) => on(d.bounds))) return saved
     return this.defaultHome(index)
   }
 
@@ -76,8 +93,34 @@ export class Windows {
     return this.getAnchor() ?? this.defaultHome()
   }
 
-  createOverlay(): BrowserWindow {
-    const b = this.displayBounds()
+  /** Create an overlay for each display, and keep them matched as displays come and go. */
+  createOverlays(): void {
+    this.syncOverlays()
+    if (this.watchingDisplays) return
+    this.watchingDisplays = true
+    const sync = () => this.syncOverlays()
+    screen.on('display-metrics-changed', sync)
+    screen.on('display-added', sync)
+    screen.on('display-removed', sync)
+  }
+
+  private syncOverlays(): void {
+    const displays = screen.getAllDisplays()
+    for (const [id, win] of this.overlays) {
+      if (displays.some((d) => d.id === id) && !win.isDestroyed()) continue
+      this.interactive.delete(win.webContents.id)
+      if (!win.isDestroyed()) win.destroy()
+      this.overlays.delete(id)
+    }
+    for (const d of displays) {
+      const win = this.overlays.get(d.id)
+      if (win) win.setBounds(d.bounds)
+      else this.overlays.set(d.id, this.createOverlay(d.bounds))
+    }
+    this.onDisplaysChanged()
+  }
+
+  private createOverlay(b: Rectangle): BrowserWindow {
     const win = new BrowserWindow({
       x: b.x,
       y: b.y,
@@ -106,15 +149,6 @@ export class Windows {
     win.setIgnoreMouseEvents(true, { forward: true })
     win.once('ready-to-show', () => win.showInactive())
     load(win, 'overlay')
-    this.overlay = win
-
-    const fit = () => {
-      const nb = this.displayBounds()
-      win.setBounds(nb)
-    }
-    screen.on('display-metrics-changed', fit)
-    screen.on('display-added', fit)
-    screen.on('display-removed', fit)
     return win
   }
 
@@ -263,9 +297,10 @@ export class Windows {
   /** The panel stays where it is when the selected ghost changes (it used to follow). */
   followSelection(): void {}
 
-  /** The renderer reports when the pointer is over the ghost or its bubble. */
-  setInteractive(interactive: boolean): void {
-    this.interactive = interactive
+  /** An overlay reports when the pointer is over a ghost or its bubble. */
+  setInteractive(webContentsId: number, interactive: boolean): void {
+    if (interactive) this.interactive.add(webContentsId)
+    else this.interactive.delete(webContentsId)
     this.applyMouse()
   }
 
@@ -277,14 +312,15 @@ export class Windows {
   }
 
   private applyMouse(): void {
-    const win = this.overlay
-    if (!win || win.isDestroyed()) return
-    if (this.interactive && !this.forceClickThrough) win.setIgnoreMouseEvents(false)
-    else win.setIgnoreMouseEvents(true, { forward: true })
+    for (const win of this.overlays.values()) {
+      if (win.isDestroyed()) continue
+      if (this.interactive.has(win.webContents.id) && !this.forceClickThrough) win.setIgnoreMouseEvents(false)
+      else win.setIgnoreMouseEvents(true, { forward: true })
+    }
   }
 
   broadcast(channel: string, payload: AppSnapshot | unknown): void {
-    for (const win of [this.overlay, this.panel, this.quickBar]) {
+    for (const win of [...this.overlays.values(), this.panel, this.quickBar]) {
       if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
     }
   }

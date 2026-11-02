@@ -3,8 +3,8 @@
  * answer streams in right here, approvals included, so short tasks never need the panel.
  *
  * Modes, picked by the user here and enforced in main and the policy engine:
- * - Glance: the ghost looks at the screen once and answers. It can't act.
- * - Crew: the ghost leads, and may hand parts of the task to other ghosts.
+ * - About my screen (glance): the helper looks at the screen once and answers. It can't act.
+ * - Team up (crew, Labs): the helper leads, and may hand parts of the task to other helpers.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -18,6 +18,7 @@ import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
+import { moodOf, moodText } from '../shared/useMood'
 
 type Mode = 'task' | 'glance' | 'crew'
 
@@ -150,27 +151,30 @@ export function QuickBar() {
   }
 
   if (!snap) return <div ref={rootRef} className="qb" aria-busy="true" />
-  const name = target?.name ?? 'your ghost'
+  const moodNow = Date.now()
+  const name = target?.name ?? 'your agent'
   const placeholder = !ready
     ? 'Finish setup in the KiroGo panel first'
     : dictation.listening
       ? 'Listening…'
       : busy
-        ? `${name} is busy. Pick another ghost with ⌘1–⌘5`
+        ? `${name} is busy. Pick another agent with ⌘1–⌘5`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
           : mode === 'crew'
-            ? `Give ${name}’s crew a task`
+            ? `Give ${name}’s team a task`
             : `Ask ${name}, or give it a task`
   const otherAsking = sessions.find((s) => s.approval && s.id !== watched?.id)
+  // A question about "this" or "here" is probably about the screen: offer that mode.
+  const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
 
   return (
     <MascotContext.Provider value={snap.setup.selected}>
       <div ref={rootRef} className="qb" data-mode={mode} data-listening={dictation.listening || undefined} onKeyDown={onKeyDown}>
         <div className="qb__main">
           {target && (
-            <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}`}>
-              <Ghost look={target.look} status={target.ghost.status} costume={target.costume} hair={target.hair} agent={target.backend} size={36} />
+            <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}. ${moodText(snap, target, moodNow)}`}>
+              <Ghost look={target.look} status={target.ghost.status} costume={target.costume} hair={target.hair} agent={target.backend} size={36} mood={moodOf(snap, target, moodNow)} />
             </span>
           )}
           <label htmlFor="qb-input" className="sr-only">
@@ -220,7 +224,7 @@ export function QuickBar() {
         </div>
 
         <div className="qb__tools">
-          <div className="qb__ghosts" role="radiogroup" aria-label="Ghost">
+          <div className="qb__ghosts" role="radiogroup" aria-label="Agent">
             {sessions.map((s, i) => (
               <button
                 key={s.id}
@@ -241,12 +245,12 @@ export function QuickBar() {
             ))}
           </div>
           <div className="qb__modes" role="group" aria-label="Mode">
-            <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} title="Glance: look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
-              <EyeIcon /> Glance
+            <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
+              <EyeIcon /> About my screen
             </button>
             {snap?.labs.crew && (
-              <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Crew: this ghost leads and can hand parts to other ghosts (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
-                <CrewIcon /> Crew
+              <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Team up: this agent leads and can hand parts to your other agents (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
+                <CrewIcon /> Team up
               </button>
             )}
           </div>

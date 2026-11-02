@@ -63,6 +63,12 @@ export type InboundMessage =
   | { type: 'action.result'; id: string; ok: boolean; summary: string; error: string | null }
   | { type: 'abort'; reason: string }
   | { type: 'crew.request'; id: string; request: CrewRequest }
+  /** A routine the agent proposes with propose_recipe. Checked field by field by parseProposal. */
+  | { type: 'recipe.propose'; id: string; recipe: Record<string, unknown> }
+
+export const MAX_RECIPE_BYTES = 8 * 1024
+
+export type RecipeStatus = 'saved' | 'declined' | 'expired' | 'refused' | 'invalid'
 
 export type OutboundMessage =
   | { type: 'hello.ack'; version: number }
@@ -70,6 +76,7 @@ export type OutboundMessage =
   | { type: 'abort'; reason: string }
   | { type: 'abort.clear' }
   | { type: 'crew.response'; id: string; ok: boolean; data: unknown; error: string | null }
+  | { type: 'recipe.response'; id: string; ok: boolean; status: RecipeStatus; error: string | null }
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -207,7 +214,7 @@ function id(o: Obj): string {
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
-    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request'] as const)
+    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose'] as const)
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
@@ -228,6 +235,11 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
         return { ok: true, value: { type, reason: str(o, 'reason', 64) } }
       case 'crew.request':
         return { ok: true, value: { type, id: id(o), request: parseCrewRequest(o.request) } }
+      case 'recipe.propose': {
+        const recipe = obj(o.recipe, 'recipe')
+        if (JSON.stringify(recipe).length > MAX_RECIPE_BYTES) throw new Invalid('recipe is too big')
+        return { ok: true, value: { type, id: id(o), recipe } }
+      }
     }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'invalid message' }

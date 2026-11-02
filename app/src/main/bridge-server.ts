@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
-import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage } from '@shared/protocol'
+import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage, type RecipeStatus } from '@shared/protocol'
 import type { BridgeEndpoint } from './ghost-hands'
 
 const HELLO_TIMEOUT_MS = 3000
@@ -21,6 +21,8 @@ export interface BridgeHandlers {
   onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void
   onAbort(sessionId: string, reason: string): void
   onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }>
+  /** A routine proposed with propose_recipe; resolves when the user answers its card. */
+  onRecipe(sessionId: string, msg: Extract<InboundMessage, { type: 'recipe.propose' }>): Promise<{ status: RecipeStatus; error: string | null }>
   onInvalid(error: string): void
 }
 
@@ -174,6 +176,12 @@ export class BridgeServer {
           .onCrew(sessionId, msg)
           .then((r) => this.write(peer, { type: 'crew.response', id: msg.id, ...r }))
           .catch(() => this.write(peer, { type: 'crew.response', id: msg.id, ok: false, data: null, error: 'KiroGo could not handle this crew request.' }))
+        return
+      case 'recipe.propose':
+        this.handlers
+          .onRecipe(sessionId, msg)
+          .then((r) => this.write(peer, { type: 'recipe.response', id: msg.id, ok: r.status === 'saved', ...r }))
+          .catch(() => this.write(peer, { type: 'recipe.response', id: msg.id, ok: false, status: 'refused', error: 'KiroGo could not handle this routine.' }))
         return
     }
   }

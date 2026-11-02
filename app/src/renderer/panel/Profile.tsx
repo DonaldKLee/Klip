@@ -1,29 +1,39 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { MAX_NAME_LENGTH } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, SessionView } from '@shared/ipc'
+import { APPROVAL_MODES, type HelperAsk } from '@shared/policy'
+import { MAX_ROLE_LENGTH, template } from '@shared/templates'
 import { GENERAL, MAX_TRAITS, PACES, TRAITS, isGeneral, toggleTrait, type PaceId } from '@shared/traits'
 import { Ghost } from '../ghost/Ghost'
-import { PencilIcon } from '../shared/icons'
+import { ChevronIcon, PencilIcon } from '../shared/icons'
+import { ModelPicker } from './ModelPicker'
+import { moodOf, useNow } from '../shared/useMood'
 
 const MODEL_NAMES = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' } as const
 
-/** What a pace changes for this ghost's agent CLI, in one line. */
-function paceNote(pace: PaceId | null, agent: BackendId | null): string {
+/** What a Brain level changes for this helper, in one line. */
+function paceNote(pace: PaceId | null, agent: BackendId | null, modelPicked: boolean, name: string): string {
   const p = PACES.find((x) => x.id === pace)
-  if (!p) return 'General uses the agent CLI’s own default model and effort.'
-  if (agent === 'claude') return `Runs on Claude ${MODEL_NAMES[p.claudeModel]}.${p.id === 'deep' ? ' Deep tasks use more of your Claude plan.' : ''}`
-  if (agent === 'codex') return `Runs Codex with ${p.codexEffort} reasoning effort.`
-  return 'Kiro CLI picks its own model, so pace only changes how the ghost works.'
+  if (!p) return 'Uses your AI app’s default model.'
+  if (modelPicked && agent !== 'codex') return `A model is picked under Advanced, so this only changes how ${name} works.`
+  if (agent === 'claude') return `Runs on Claude ${MODEL_NAMES[p.claudeModel]}.${p.id === 'deep' ? ' Smartest uses more of your Claude plan.' : ''}`
+  if (agent === 'codex') return p.id === 'deep' ? 'Thinks longer before each step.' : p.id === 'quick' ? 'Thinks briefly before each step.' : 'Thinks a moderate amount before each step.'
+  return `Changes how ${name} works. To pick a model, open Advanced.`
 }
 
-/** The selected ghost: its name, which agent CLI it runs on, its personality, and whether it shows on the desktop. */
+const ASK_NAMES: Record<HelperAsk, string> = { ask_risky: 'Important steps', ask_every: 'Every step' }
+
+/** The selected helper: its name and role, Brain level, when it asks, how it works, and Advanced. */
 export function Profile({ snap, session }: { snap: AppSnapshot | null; session: SessionView | null }) {
   const [name, setName] = useState(session?.name ?? '')
+  const [role, setRole] = useState(session?.role ?? '')
   const [error, setError] = useState<string | null>(null)
+  const now = useNow()
   useEffect(() => {
     setName(session?.name ?? '')
     setError(null)
   }, [session?.id, session?.name])
+  useEffect(() => setRole(session?.role ?? ''), [session?.id, session?.role])
 
   if (!snap || !session) {
     return (
@@ -36,6 +46,8 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
   const p = session.personality
   const agent = session.backend ?? snap.setup.selected
   const defaultName = snap.setup.backends.find((b) => b.id === snap.setup.selected)?.name ?? 'Default'
+  const tpl = template(session.template)
+  const globalMode = APPROVAL_MODES.find((m) => m.id === snap.approvalMode)!
 
   const commitName = async () => {
     if (name.trim() === session.name) return setError(null)
@@ -51,12 +63,15 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
       setError(null)
     }
   }
+  const commitRole = () => {
+    if (role.trim() !== session.role) void window.kirogo.setGhostRole(session.id, role)
+  }
   const setPace = (pace: PaceId | null) => void window.kirogo.setPersonality(session.id, { ...p, pace })
 
   return (
     <div className="profile">
       <section className="profile__hero" aria-label="Name">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} agent={session.backend} size={96} float badge={false} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} agent={session.backend} size={96} float badge={false} mood={moodOf(snap, session, now)} />
         <label className="profile__name">
           <span className="sr-only">Name</span>
           <input
@@ -71,6 +86,7 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
           />
           <PencilIcon />
         </label>
+        {tpl && tpl.id !== 'blank' && <span className="profile__template">{tpl.name}</span>}
         {error && (
           <p id="name-error" className="profile__error" role="alert">
             {error}
@@ -78,67 +94,94 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         )}
       </section>
 
-      <section className="group" aria-labelledby="p-agent">
-        <h2 id="p-agent" className="group__title">
-          Agent
+      <section className="group" aria-labelledby="p-role">
+        <h2 id="p-role" className="group__title">
+          What {session.name} does
         </h2>
-        <fieldset className="segmented" disabled={session.taskRunning}>
-          <legend className="sr-only">Agent CLI {session.name} runs on</legend>
-          {[{ id: null, label: 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
-            <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
-              <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
-              <span>{o.label}</span>
-            </label>
-          ))}
-        </fieldset>
-        <p className="group__note">
-          {session.taskRunning
-            ? `You can switch once ${session.name} finishes.`
-            : session.backend === null
-              ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
-              : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
-        </p>
+        <label className="sr-only" htmlFor="p-role-input">
+          Role
+        </label>
+        <textarea
+          id="p-role-input"
+          className="role__input"
+          rows={3}
+          maxLength={MAX_ROLE_LENGTH}
+          value={role}
+          placeholder="For example: Keeps my Downloads folder tidy and files receipts into Documents/Receipts."
+          onChange={(e) => setRole(e.target.value)}
+          onBlur={commitRole}
+        />
+        <p className="group__note">Said to {session.name} before every task. It shapes the work, never what {session.name} is allowed to do.</p>
       </section>
 
       <section className="group" aria-labelledby="p-pace">
-        <div className="group__head">
-          <h2 id="p-pace" className="group__title">
-            Personality
-          </h2>
-          {!isGeneral(p) && (
-            <button type="button" className="group__reset" onClick={() => void window.kirogo.setPersonality(session.id, GENERAL)}>
-              Reset to General
-            </button>
-          )}
-        </div>
+        <h2 id="p-pace" className="group__title">
+          Model
+        </h2>
         <fieldset className="segmented">
-          <legend className="sr-only">Pace</legend>
-          {[{ id: null, name: 'General', help: 'The agent CLI’s defaults.' }, ...PACES].map((o) => (
-            <label key={o.id ?? 'general'} className="segmented__opt" title={o.help}>
+          <legend className="sr-only">Model</legend>
+          {[{ id: null, name: 'Default', help: 'Your AI app’s default model.' }, ...PACES].map((o) => (
+            <label key={o.id ?? 'usual'} className="segmented__opt" title={o.help}>
               <input type="radio" name="pace" checked={p.pace === o.id} onChange={() => setPace(o.id)} />
               <span>{o.name}</span>
             </label>
           ))}
         </fieldset>
-        <p className="group__note">{paceNote(p.pace, agent)}</p>
+        <p className="group__note">{paceNote(p.pace, agent, session.model?.agent === agent, session.name)}</p>
+      </section>
 
+      <section className="group" aria-labelledby="p-ask">
+        <h2 id="p-ask" className="group__title">
+          Asks you before
+        </h2>
+        <fieldset className="segmented">
+          <legend className="sr-only">When {session.name} asks before acting</legend>
+          {([null, 'ask_risky', 'ask_every'] as const).map((id) => (
+            <label key={id ?? 'follow'} className="segmented__opt" title={id ? APPROVAL_MODES.find((m) => m.id === id)!.help : `Follow Settings: ${globalMode.name}`}>
+              <input type="radio" name="ask" checked={session.ask === id} onChange={() => void window.kirogo.setGhostAsk(session.id, id)} />
+              <span>{id ? ASK_NAMES[id] : 'Same as Settings'}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="group__note" data-warn={session.mode === 'run_free' || undefined}>
+          {session.mode === 'run_free'
+            ? `Settings is on Full access, so ${session.name} doesn’t ask before anything. Pick Important steps to keep it asking.`
+            : (APPROVAL_MODES.find((m) => m.id === session.mode)?.help ?? '')}
+        </p>
+        <label className="switch">
+          <span className="switch__text">
+            <span className="switch__label">Only look at the screen</span>
+            <span className="switch__help">{session.name} can see the screen and answer, but can’t click, type, scroll or open apps.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={session.lookOnly} onChange={(e) => void window.kirogo.setGhostLookOnly(session.id, e.target.checked)} />
+        </label>
+      </section>
+
+      <section className="group" aria-labelledby="p-traits">
+        <div className="group__head">
+          <h2 id="p-traits" className="group__title">
+            How {session.name} works
+          </h2>
+          {!isGeneral(p) && p.traits.length > 0 && (
+            <button type="button" className="group__reset" onClick={() => void window.kirogo.setPersonality(session.id, { ...GENERAL, pace: p.pace })}>
+              Clear
+            </button>
+          )}
+        </div>
         <ul className="traits" aria-label={`Traits, up to ${MAX_TRAITS}`}>
           {TRAITS.map((t) => {
             const on = p.traits.includes(t.id)
             return (
               <li key={t.id}>
                 <button type="button" className="trait" aria-pressed={on} onClick={() => void window.kirogo.setPersonality(session.id, toggleTrait(p, t.id))}>
-                  <span className="trait__name">
-                    {t.name}
-                    <span className="trait__sin">{t.sin}</span>
-                  </span>
+                  <span className="trait__name">{t.name}</span>
                   <span className="trait__help">{t.help}</span>
                 </button>
               </li>
             )
           })}
         </ul>
-        <p className="group__note">Up to {MAX_TRAITS} traits; a fourth replaces the oldest. Traits shape how {session.name} works and talks. They never change what it is allowed to do.</p>
+        <p className="group__note">Up to {MAX_TRAITS}; a fourth replaces the oldest.</p>
       </section>
 
       <section className="group" aria-labelledby="p-desk">
@@ -148,11 +191,40 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         <label className="switch">
           <span className="switch__text">
             <span className="switch__label">Show {session.name}</span>
-            <span className="switch__help">Hidden ghosts still chat, and always appear while using your mouse or asking for approval.</span>
+            <span className="switch__help">Hidden agents still chat, and always appear while using your Mac or asking you something.</span>
           </span>
           <input type="checkbox" role="switch" checked={!session.hidden} onChange={(e) => void window.kirogo.setGhostHidden(session.id, !e.target.checked)} />
         </label>
       </section>
+
+      <details className="advanced">
+        <summary className="advanced__summary">
+          <ChevronIcon />
+          Advanced
+        </summary>
+        <section className="group" aria-labelledby="p-agent">
+          <h2 id="p-agent" className="group__title">
+            Connected app
+          </h2>
+          <fieldset className="segmented" disabled={session.taskRunning}>
+            <legend className="sr-only">Agent CLI {session.name} runs on</legend>
+            {[{ id: null, label: 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
+              <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
+                <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
+                <span>{o.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="group__note">
+            {session.taskRunning
+              ? `You can switch once ${session.name} finishes.`
+              : session.backend === null
+                ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
+                : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
+          </p>
+          {agent && <ModelPicker snap={snap} session={session} agent={agent} />}
+        </section>
+      </details>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import type { BackendId, BackendInfo } from '@shared/ipc'
 import type { PaceId } from '@shared/traits'
+import type { UsageReport } from '@shared/usage'
 import type { McpServerSpec } from '../ghost-hands'
 
 export interface TurnHandlers {
@@ -9,6 +10,8 @@ export interface TurnHandlers {
   onNotice(text: string): void
   /** Tokens this turn used, as the CLI reports them (uncached input plus output). */
   onUsage(tokens: number): void
+  /** Usage-limit numbers the CLI reported during the turn (Claude Code's rate_limit_event). */
+  onLimits?(parsed: Omit<UsageReport, 'agent' | 'fetchedAt' | 'error'>): void
   onEnd(result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void
 }
 
@@ -18,6 +21,16 @@ export interface TurnContext {
   ghostName: string
   /** The ghost's pace, for CLIs that let KiroGo pick the model or effort. null: the CLI's default. */
   pace: PaceId | null
+  /**
+   * The model the user picked for this ghost, from the CLI's own list (checked with
+   * isModelId). null: the CLI's default, or the pace's model where pace picks one.
+   */
+  model: string | null
+  /**
+   * Off the record (proactive taps): the CLI must not save the session or a transcript.
+   * Only set when `ephemeralArgs(agent)` isn't null; each such turn is a fresh conversation.
+   */
+  ephemeral?: boolean
 }
 
 export interface Backend {
@@ -51,7 +64,18 @@ The user's message:
 `
 }
 
-const GHOST_TOOLS = ['observe_screen', 'click_element', 'click_point', 'drag', 'type_text', 'press_keys', 'scroll', 'open_app', 'wait', 'crew_delegate', 'crew_wait']
+const GHOST_TOOLS = ['observe_screen', 'click_element', 'click_point', 'drag', 'type_text', 'press_keys', 'scroll', 'open_app', 'wait', 'crew_delegate', 'crew_wait', 'propose_recipe']
+
+/**
+ * Flags that run one turn without saving a session or transcript (spike SP-8, verified
+ * Nov 1, 2026: no new session file, and the prompt text in no file the CLI touched).
+ * null: no verified way, so off-the-record choices are hidden for that CLI.
+ */
+export function ephemeralArgs(agent: BackendId): string[] | null {
+  if (agent === 'claude') return ['--no-session-persistence']
+  if (agent === 'codex') return ['--ephemeral']
+  return null
+}
 
 export function isGhostHandsTool(text: string): boolean {
   return text.includes('ghost-hands') || GHOST_TOOLS.some((t) => text.includes(t))

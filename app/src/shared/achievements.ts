@@ -1,46 +1,70 @@
 /**
- * The wardrobe economy. Tokens the ghosts use are the currency: every token an agent CLI
- * reports for a ghost's turn is added to the bank, and costumes and hairstyles cost
- * tokens. Buying is pure and checked here, so a price can't be paid twice or overdrawn.
- * Items unlocked under the old milestone rules stay owned.
+ * Style (costumes and hairstyles) unlocks by milestones: things you and your helpers do
+ * together, like finishing a first task. Nothing is bought, and nothing costs money or
+ * tokens. Unlocking is pure and idempotent: the same progress always unlocks the same
+ * items, and more progress never takes one away. Items unlocked or bought under older
+ * rules stay unlocked.
  */
-
 export type CostumeId = 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
 export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves'
 export type ItemId = CostumeId | HairId
+
+/** What counts toward milestones. Only counts; never task content. */
+export interface Progress {
+  /** Tasks that finished. */
+  tasks: number
+  /** Finished tasks where a helper used the Mac (clicked, typed). */
+  desktopTasks: number
+  /** Finished "about my screen" questions. */
+  screenQuestions: number
+  /** Most different apps one finished task worked in. */
+  mostApps: number
+  /** Steps you approved, and steps you declined. */
+  approved: number
+  declined: number
+  /** Most helpers you've had at once. */
+  helpers: number
+}
+
+export const NO_PROGRESS: Progress = { tasks: 0, desktopTasks: 0, screenQuestions: 0, mostApps: 0, approved: 0, declined: 0, helpers: 0 }
+
+type Counter = keyof Progress
 
 export interface Item<Id extends ItemId = ItemId> {
   id: Id
   kind: 'costume' | 'hair'
   name: string
-  /** Price in tokens. */
-  price: number
-  /** One line for the wardrobe card. */
+  /** One line for the style card. */
   blurb: string
+  /** Unlocked once `progress[count] >= need`. */
+  count: Counter
+  need: number
+  /** How to earn it, in the user's words. */
+  hint: string
 }
 
 export const COSTUMES: readonly Item<CostumeId>[] = [
-  { id: 'bow-tie', kind: 'costume', name: 'Bow tie', price: 5_000, blurb: 'Dressed for the meeting it wasn’t invited to.' },
-  { id: 'scarf', kind: 'costume', name: 'Scarf', price: 10_000, blurb: 'Ghosts run cold.' },
-  { id: 'shades', kind: 'costume', name: 'Shades', price: 15_000, blurb: 'Too cool to be seen.' },
-  { id: 'headphones', kind: 'costume', name: 'Headphones', price: 20_000, blurb: 'Lo-fi beats to haunt to.' },
-  { id: 'witch-hat', kind: 'costume', name: 'Witch hat', price: 25_000, blurb: 'Classic.' },
-  { id: 'bolts', kind: 'costume', name: 'Neck bolts', price: 30_000, blurb: 'Stitched together from three apps.' },
-  { id: 'pumpkin', kind: 'costume', name: 'Pumpkin pail', price: 40_000, blurb: 'Holds exactly zero candy.' },
-  { id: 'cape', kind: 'costume', name: 'Vampire cape', price: 60_000, blurb: 'Dramatic exits only.' },
-  { id: 'top-hat', kind: 'costume', name: 'Top hat', price: 80_000, blurb: 'A gentleghost.' },
-  { id: 'horns', kind: 'costume', name: 'Little horns', price: 100_000, blurb: 'Mostly harmless.' },
-  { id: 'halo', kind: 'costume', name: 'Halo', price: 150_000, blurb: 'Never once skipped an approval.' },
-  { id: 'crown', kind: 'costume', name: 'Crown', price: 250_000, blurb: 'Ruler of the desktop.' },
+  { id: 'bow-tie', kind: 'costume', name: 'Bow tie', blurb: 'Dressed for the meeting it wasn’t invited to.', count: 'tasks', need: 1, hint: 'Finish your first task' },
+  { id: 'scarf', kind: 'costume', name: 'Scarf', blurb: 'Ghosts run cold.', count: 'tasks', need: 3, hint: 'Finish 3 tasks' },
+  { id: 'witch-hat', kind: 'costume', name: 'Witch hat', blurb: 'Classic.', count: 'desktopTasks', need: 1, hint: 'Let an agent use your Mac once' },
+  { id: 'shades', kind: 'costume', name: 'Shades', blurb: 'Too cool to be seen.', count: 'screenQuestions', need: 1, hint: 'Ask about your screen' },
+  { id: 'headphones', kind: 'costume', name: 'Headphones', blurb: 'Lo-fi beats to haunt to.', count: 'tasks', need: 5, hint: 'Finish 5 tasks' },
+  { id: 'bolts', kind: 'costume', name: 'Neck bolts', blurb: 'Stitched together from three apps.', count: 'mostApps', need: 3, hint: 'Finish a task across 3 apps' },
+  { id: 'cape', kind: 'costume', name: 'Vampire cape', blurb: 'Dramatic exits only.', count: 'declined', need: 1, hint: 'Say no to an agent once' },
+  { id: 'pumpkin', kind: 'costume', name: 'Pumpkin pail', blurb: 'Holds exactly zero candy.', count: 'tasks', need: 10, hint: 'Finish 10 tasks' },
+  { id: 'top-hat', kind: 'costume', name: 'Top hat', blurb: 'A gentleghost.', count: 'approved', need: 10, hint: 'Approve 10 important steps' },
+  { id: 'horns', kind: 'costume', name: 'Little horns', blurb: 'Mostly harmless.', count: 'tasks', need: 25, hint: 'Finish 25 tasks' },
+  { id: 'halo', kind: 'costume', name: 'Halo', blurb: 'Never once skipped an approval.', count: 'tasks', need: 50, hint: 'Finish 50 tasks' },
+  { id: 'crown', kind: 'costume', name: 'Crown', blurb: 'Ruler of the desktop.', count: 'helpers', need: 5, hint: 'Have 5 agents' },
 ]
 
 export const HAIRSTYLES: readonly Item<HairId>[] = [
-  { id: 'middle-part', kind: 'hair', name: 'Middle part', price: 8_000, blurb: 'Curtains, center stage.' },
-  { id: 'quiff', kind: 'hair', name: 'Quiff', price: 10_000, blurb: 'Swept up and back.' },
-  { id: 'curly-bob', kind: 'hair', name: 'Curly bob', price: 12_000, blurb: 'Bouncy, chin length.' },
-  { id: 'space-buns', kind: 'hair', name: 'Space buns', price: 15_000, blurb: 'Two buns, zero gravity.' },
-  { id: 'mohawk', kind: 'hair', name: 'Mohawk', price: 20_000, blurb: 'Punk spirit.' },
-  { id: 'long-waves', kind: 'hair', name: 'Long waves', price: 25_000, blurb: 'Floats on its own breeze.' },
+  { id: 'middle-part', kind: 'hair', name: 'Middle part', blurb: 'Curtains, center stage.', count: 'tasks', need: 2, hint: 'Finish 2 tasks' },
+  { id: 'quiff', kind: 'hair', name: 'Quiff', blurb: 'Swept up and back.', count: 'helpers', need: 2, hint: 'Have 2 agents' },
+  { id: 'curly-bob', kind: 'hair', name: 'Curly bob', blurb: 'Bouncy, chin length.', count: 'tasks', need: 7, hint: 'Finish 7 tasks' },
+  { id: 'space-buns', kind: 'hair', name: 'Space buns', blurb: 'Two buns, zero gravity.', count: 'screenQuestions', need: 5, hint: 'Ask about your screen 5 times' },
+  { id: 'mohawk', kind: 'hair', name: 'Mohawk', blurb: 'Punk spirit.', count: 'desktopTasks', need: 10, hint: 'Let agents use your Mac 10 times' },
+  { id: 'long-waves', kind: 'hair', name: 'Long waves', blurb: 'Floats on its own breeze.', count: 'tasks', need: 20, hint: 'Finish 20 tasks' },
 ]
 
 export const ITEMS: readonly Item[] = [...COSTUMES, ...HAIRSTYLES]
@@ -57,52 +81,41 @@ export function hairstyle(id: unknown): Item<HairId> | undefined {
   return HAIRSTYLES.find((h) => h.id === id)
 }
 
-/** Tokens earned by ghost turns and spent in the wardrobe. */
-export interface TokenBank {
-  earned: number
-  spent: number
+/** Every item that `progress` has earned. */
+export function earned(progress: Progress): ItemId[] {
+  return ITEMS.filter((i) => progress[i.count] >= i.need).map((i) => i.id)
 }
 
-export const EMPTY_BANK: TokenBank = { earned: 0, spent: 0 }
-
-/** Most tokens one turn can add, so a garbled usage report can't fill the bank. */
-export const MAX_TURN_TOKENS = 5_000_000
-
-export function balance(bank: TokenBank): number {
-  return Math.max(0, bank.earned - bank.spent)
+/** Items `progress` earns that aren't in `unlocked` yet, in wardrobe order. */
+export function newlyUnlocked(progress: Progress, unlocked: readonly ItemId[]): ItemId[] {
+  const have = new Set(unlocked)
+  return earned(progress).filter((id) => !have.has(id))
 }
 
-/** The bank after a turn that used `tokens`. Anything that isn't a sane count adds nothing. */
-export function addUsage(bank: TokenBank, tokens: unknown): TokenBank {
-  if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0) return bank
-  return { ...bank, earned: bank.earned + Math.min(MAX_TURN_TOKENS, Math.floor(tokens)) }
+/** How far along an item is, for its card: 3 of 5. */
+export function towards(it: Item, progress: Progress): { have: number; need: number } {
+  return { have: Math.min(it.need, Math.max(0, progress[it.count])), need: it.need }
 }
 
-/** A bank read from storage. */
-export function parseBank(v: unknown): TokenBank {
+/** Progress read from storage: unknown or bad fields count as zero. */
+export function parseProgress(v: unknown): Progress {
   const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0)
-  return { earned: n(r.earned), spent: n(r.spent) }
+  const out = { ...NO_PROGRESS }
+  for (const k of Object.keys(NO_PROGRESS) as Counter[]) out[k] = n(r[k])
+  return out
 }
 
-export type Purchase = { ok: true; bank: TokenBank; owned: ItemId[] } | { ok: false; error: string }
-
-export function buy(bank: TokenBank, owned: readonly ItemId[], id: unknown): Purchase {
-  const it = item(id)
-  if (!it) return { ok: false, error: 'That item isn’t in the wardrobe.' }
-  if (owned.includes(it.id)) return { ok: false, error: `You already own the ${it.name.toLocaleLowerCase()}.` }
-  const short = it.price - balance(bank)
-  if (short > 0) return { ok: false, error: `You need ${formatTokens(short)} more tokens.` }
-  return { ok: true, bank: { ...bank, spent: bank.spent + it.price }, owned: [...owned, it.id] }
-}
-
-/** 950, 12.5k, 1.2M. */
-export function formatTokens(n: number): string {
-  if (n < 1000) return String(Math.max(0, Math.round(n)))
-  if (n < 1_000_000) return `${trim(n / 1000)}k`
-  return `${trim(n / 1_000_000)}M`
-}
-
-function trim(x: number): string {
-  return (x >= 100 ? Math.floor(x) : Math.floor(x * 10) / 10).toString()
+/** Progress after a finished task. Each count only ever grows. */
+export function afterTask(p: Progress, t: { outcome: 'ok' | 'error' | 'cancelled'; desktop: boolean; screenQuestion: boolean; apps: number; approved: number; declined: number }): Progress {
+  const ok = t.outcome === 'ok'
+  return {
+    ...p,
+    tasks: p.tasks + (ok ? 1 : 0),
+    desktopTasks: p.desktopTasks + (ok && t.desktop ? 1 : 0),
+    screenQuestions: p.screenQuestions + (ok && t.screenQuestion ? 1 : 0),
+    mostApps: ok ? Math.max(p.mostApps, t.apps) : p.mostApps,
+    approved: p.approved + Math.max(0, t.approved),
+    declined: p.declined + Math.max(0, t.declined),
+  }
 }

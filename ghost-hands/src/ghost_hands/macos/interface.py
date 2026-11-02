@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from ..core.coords import DisplayGeometry, ImageGeometry
 from ..core.keys import KeyCombo
+from ..core.placement import Placement
 from ..core.snapshot import AppInfo, RawElement
 
 
@@ -58,4 +59,49 @@ class Desktop(Protocol):
 
     def open_app(self, app: AppInfo) -> AppInfo: ...
 
-    def activate(self, app: AppInfo) -> None: ...
+    def activate(self, app: AppInfo) -> None:
+        """Bring the app forward and, when it has a window anywhere, onto this desktop."""
+
+    def window_placement(self, pid: int) -> Placement:
+        """Whether the app has a usable window ghost-hands can see."""
+
+    def frontmost_app(self, exclude_pids: set[int]) -> AppInfo | None:
+        """The active app (even with no window on this desktop), skipping KiroGo's own."""
+
+
+class Sensors(Protocol):
+    """Facts about what the user is doing, for proactive mode. Never content: no
+    keystroke values, no page text, no screenshots. See docs/10-proactive-mode-lld.md."""
+
+    def permissions(self) -> dict[str, bool]:
+        """{"accessibility": bool}. Screen Recording is not used by sensing."""
+
+    def frontmost(self, exclude_pids: set[int]) -> AppInfo | None:
+        """App owning the front-most normal window, skipping KiroGo's own windows."""
+
+    def window_title(self, app: AppInfo) -> str | None:
+        """AXTitle of the app's focused window. Only called for apps on the watch list."""
+
+    def is_full_screen(self, app: AppInfo) -> bool:
+        """The app's focused window is full screen."""
+
+    def lid_closed(self) -> bool | None:
+        """AppleClamshellState from the IO registry. None on Macs without a lid."""
+
+    def seconds_since_key(self) -> float:
+        """Seconds since the last key press (not which key)."""
+
+    def mic_in_use(self) -> bool | None:
+        """Any app is recording from the default input. None: unknown."""
+
+    def camera_in_use(self) -> bool | None:
+        """Any app is using a camera. None: unknown."""
+
+    def calendar_access(self) -> str:
+        """granted, denied or not_determined."""
+
+    def request_calendar(self) -> None:
+        """Ask macOS for calendar access, once."""
+
+    def events(self, within_s: int) -> list[dict[str, Any]] | None:
+        """Timed events under way or starting within `within_s`: {startAt, endAt, link}. None: not allowed."""

@@ -13,6 +13,7 @@ import type { CostumeId, HairId } from '@shared/achievements'
 import type { GhostStatus } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
 import type { BackendId } from '@shared/ipc'
+import type { Mood } from '@shared/usage'
 import alertIcon from '../assets/icons/alert.png'
 import checkIcon from '../assets/icons/check.png'
 import cyanDot from '../assets/icons/dot-cyan.png'
@@ -38,6 +39,8 @@ import codexMist from '../assets/mascots/codex/mist.png'
 import codexMoss from '../assets/mascots/codex/moss.png'
 import codexRose from '../assets/mascots/codex/rose.png'
 import { CostumeLayer, HairLayer } from './Costume'
+import { MASCOT_GEOMETRY } from './mascot-geometry'
+import { MoodEffects, MoodLids } from './Mood'
 
 export const LOOK_SPRITES: Record<LookId, string> = { mist, frost, ember, moss, dusk, rose }
 
@@ -98,27 +101,47 @@ interface GhostProps {
   locked?: boolean
   /** Hide the status badge (for small avatars and previews). */
   badge?: boolean
+  /** How much energy it has (usage limits) or how idle it is. Shown as eyelids, effects and motion. */
+  mood?: Mood | null
 }
 
-export function Ghost({ look, status, costume, hair = null, agent = null, size, float = false, locked = false, badge = true }: GhostProps) {
+export function Ghost({ look, status, costume, hair = null, agent = null, size, float = false, locked = false, badge = true, mood = null }: GhostProps) {
+  // Effects need room to read: tiny avatars get the motion and eyelids only.
+  const effects = size >= 40
   const icon = badge ? BADGES[status] : undefined
   const fallback = useContext(MascotContext)
   const mascot = agent ?? fallback ?? 'kiro'
+  const g = MASCOT_GEOMETRY[mascot][look]
+  // Every mascot at the same visual size, standing on the same baseline. The whole body
+  // (sprite, hair, costume) scales together, so anchors stay put.
+  const fit = { transform: `translate(${(g.fit.dx / 256) * 100}%, ${(g.fit.dy / 256) * 100}%) scale(${g.fit.scale})`, transformOrigin: '0 0' }
   return (
-    <span className="ghost" data-status={status} data-mascot={mascot} data-float={float || undefined} data-locked={locked || undefined} style={{ width: size, height: size }} aria-hidden="true">
+    <span className="ghost" data-status={status} data-mascot={mascot} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} style={{ width: size, height: size }} aria-hidden="true">
       <span className="ghost__body">
+        <span className="ghost__fit" style={fit}>
+        <span className="ghost__pose">
         <span className="ghost__layer">
-          <CostumeLayer id={costume} layer="back" />
+          <CostumeLayer id={costume} layer="back" g={g} mascot={mascot} />
         </span>
         <span className="ghost__layer">
-          <HairLayer id={hair} layer="back" />
+          <HairLayer id={hair} layer="back" g={g} mascot={mascot} />
         </span>
         <img className="ghost__sprite" src={MASCOT_SPRITES[mascot][look]} width={size} height={size} alt="" draggable={false} />
         <span className="ghost__layer">
-          <HairLayer id={hair} layer="front" />
+          <MoodLids mood={mood} g={g} />
         </span>
         <span className="ghost__layer">
-          <CostumeLayer id={costume} layer="front" />
+          <HairLayer id={hair} layer="front" g={g} mascot={mascot} />
+        </span>
+        <span className="ghost__layer">
+          <CostumeLayer id={costume} layer="front" g={g} mascot={mascot} />
+        </span>
+        {effects && (
+          <span className="ghost__layer">
+            <MoodEffects mood={mood} g={g} />
+          </span>
+        )}
+        </span>
         </span>
       </span>
       {icon && size >= 28 && <img key={status} className="ghost__badge" data-status={status} src={icon} width={Math.round(size * 0.34)} height={Math.round(size * 0.34)} alt="" draggable={false} />}

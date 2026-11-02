@@ -1,5 +1,6 @@
 /**
- * Ghost personalities. A ghost is General (no traits, the CLI's own defaults) until the
+ * Helper personalities. The pace is shown as the Brain level (Fast, Smart, Smartest).
+ * A helper is General (no traits, the CLI's own defaults) until the
  * user gives it a pace and up to three traits. Pace also picks the model where the agent
  * CLI lets KiroGo choose: Claude Code's Haiku, Sonnet or Opus, or Codex's reasoning
  * effort. Traits only change how the ghost works, through one line added to each prompt.
@@ -30,28 +31,26 @@ export interface Pace {
 }
 
 export const PACES: readonly Pace[] = [
-  { id: 'quick', name: 'Quick', help: 'Answers fast, acts in few steps.', prompt: 'move fast: take the most direct route and keep replies to one sentence', claudeModel: 'haiku', codexEffort: 'low' },
-  { id: 'balanced', name: 'Balanced', help: 'Weighs speed against care.', prompt: 'balance speed and care', claudeModel: 'sonnet', codexEffort: 'medium' },
-  { id: 'deep', name: 'Deep', help: 'Thinks it through before acting.', prompt: 'think the task through before acting and plan each step', claudeModel: 'opus', codexEffort: 'high' },
+  { id: 'quick', name: 'Fast', help: 'Answers fast, acts in few steps.', prompt: 'move fast: take the most direct route and keep replies to one sentence', claudeModel: 'haiku', codexEffort: 'low' },
+  { id: 'balanced', name: 'Smart', help: 'Weighs speed against care.', prompt: 'balance speed and care', claudeModel: 'sonnet', codexEffort: 'medium' },
+  { id: 'deep', name: 'Smartest', help: 'Thinks it through before acting. Slower.', prompt: 'think the task through before acting and plan each step', claudeModel: 'opus', codexEffort: 'high' },
 ]
 
 export interface Trait {
   id: TraitId
   name: string
-  /** The deadly sin it is a friendlier version of, shown as a playful subtitle. */
-  sin: string
   help: string
   prompt: string
 }
 
 export const TRAITS: readonly Trait[] = [
-  { id: 'thrifty', name: 'Thrifty', sin: 'Greed', help: 'Fewest steps and words. Saves tokens.', prompt: 'thrifty: use the fewest tool calls and the fewest words that get the job done' },
-  { id: 'shortcut', name: 'Shortcut', sin: 'Sloth', help: 'Keyboard shortcuts over clicking around.', prompt: 'shortcut-first: prefer keyboard shortcuts and the laziest path that still works' },
-  { id: 'thorough', name: 'Thorough', sin: 'Pride', help: 'Checks its work before saying done.', prompt: 'thorough: observe again after acting and only say done once you have checked the result' },
-  { id: 'blunt', name: 'Blunt', sin: 'Wrath', help: 'No small talk. Says when an idea is bad.', prompt: 'blunt: no pleasantries, and say plainly when a request seems like a bad idea' },
-  { id: 'curious', name: 'Curious', sin: 'Gluttony', help: 'Looks around and gathers context first.', prompt: 'curious: gather context on screen before acting and mention anything useful you notice' },
-  { id: 'picky', name: 'Picky', sin: 'Envy', help: 'Compares options, then picks the best.', prompt: 'picky: when there are choices, compare a few and say briefly why you picked one' },
-  { id: 'creative', name: 'Creative', sin: 'Lust', help: 'Fresh ideas, cares how things look.', prompt: 'creative: offer an original idea when it helps and care about how the result looks' },
+  { id: 'thrifty', name: 'Thrifty', help: 'Fewest steps and words.', prompt: 'thrifty: use the fewest tool calls and the fewest words that get the job done' },
+  { id: 'shortcut', name: 'Shortcut', help: 'Keyboard shortcuts over clicking around.', prompt: 'shortcut-first: prefer keyboard shortcuts and the laziest path that still works' },
+  { id: 'thorough', name: 'Thorough', help: 'Checks its work before saying done.', prompt: 'thorough: observe again after acting and only say done once you have checked the result' },
+  { id: 'blunt', name: 'Blunt', help: 'No small talk. Says when an idea is bad.', prompt: 'blunt: no pleasantries, and say plainly when a request seems like a bad idea' },
+  { id: 'curious', name: 'Curious', help: 'Looks around and gathers context first.', prompt: 'curious: gather context on screen before acting and mention anything useful you notice' },
+  { id: 'picky', name: 'Picky', help: 'Compares options, then picks the best.', prompt: 'picky: when there are choices, compare a few and say briefly why you picked one' },
+  { id: 'creative', name: 'Creative', help: 'Fresh ideas, cares how things look.', prompt: 'creative: offer an original idea when it helps and care about how the result looks' },
 ]
 
 /** Traits that pull in opposite directions; turning one on turns the other off. */
@@ -88,7 +87,7 @@ export function isGeneral(p: Personality): boolean {
   return p.pace === null && p.traits.length === 0
 }
 
-/** "General", or the pace and traits, e.g. "Deep · Thrifty · Blunt". */
+/** "General", or the pace and traits, e.g. "Smartest · Thrifty · Blunt". */
 export function personalityLabel(p: Personality): string {
   if (isGeneral(p)) return 'General'
   const pace = PACES.find((x) => x.id === p.pace)

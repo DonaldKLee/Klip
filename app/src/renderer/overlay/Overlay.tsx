@@ -15,9 +15,15 @@ import { visibleOnDesktop } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView } from '@shared/ipc'
 import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
+import { moodOf, moodText, useNow } from '../shared/useMood'
+import { MOOD_LABELS, type Mood } from '@shared/usage'
+import type { NudgeView } from '@shared/ipc'
+import type { ProactiveMood } from '@shared/recipes'
 import { describeAction } from '../shared/describe'
 import { CursorIcon, HeartIcon } from '../shared/icons'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
+import { areaFor, clampTo, type Area } from './area'
+import { NudgeBubble } from './Bubble'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 import { beatDelayMs, nextBeat, REST, type PlayState } from './play'
 
@@ -31,11 +37,20 @@ const TOP_MARGIN = 32
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+/*
+ * There is one overlay window per display. Each draws every ghost in global coordinates
+ * (the primary display's top-left is 0, 0, the same space as ghost-hands' points), shifted
+ * by its own position, so a ghost shows on whichever display it is over.
+ */
+let displays: Area[] = []
+
+function areas(): Area[] {
+  return displays.length ? displays : [{ x: window.screenX, y: window.screenY, width: window.innerWidth, height: window.innerHeight }]
+}
+
+/** Keep the ghost fully on the display it is over. */
 function clamp(p: Pos): Pos {
-  return {
-    x: Math.min(Math.max(p.x, MARGIN), window.innerWidth - SIZE - MARGIN),
-    y: Math.min(Math.max(p.y, TOP_MARGIN), window.innerHeight - SIZE - MARGIN),
-  }
+  return clampTo(p, SIZE, areas(), MARGIN, TOP_MARGIN)
 }
 
 /** Where the ghost should be, and how long the trip there should take. */
@@ -170,7 +185,10 @@ export function Overlay() {
   const snap = useSnapshot()
   const interactive = useRef(false)
   const dragging = useRef(false)
-  const play = usePlay(snap?.sessions ?? [])
+  const now = useNow()
+  // Sleeping helpers stay home instead of wandering and visiting.
+  const awake = (snap?.sessions ?? []).filter((s) => !snap || moodOf(snap, s, now) !== 'sleeping')
+  const play = usePlay(awake)
 
   // Click-through hit testing.
   useEffect(() => {
@@ -187,15 +205,20 @@ export function Overlay() {
   }, [])
 
   if (!snap) return null
+  displays = snap.displays ?? []
   return (
     <MascotContext.Provider value={snap.setup.selected}>
-      <div className="overlay">
+      <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
         {snap.sessions.filter((s) => visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost) }, snap.allHidden)).map((s) => (
           <GhostActor
             key={s.id}
             session={s}
             play={play[s.id] ?? REST}
-            mode={snap.approvalMode}
+            mode={s.mode}
+            mood={moodOf(snap, s, now)}
+            moodLine={moodText(snap, s, now)}
+            nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
+            nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
             selected={snap.selectedId === s.id}
             onDragging={(d) => {
               dragging.current = d
@@ -207,7 +230,7 @@ export function Overlay() {
   )
 }
 
-function GhostActor({ session, play, mode, selected, onDragging }: { session: SessionView; play: PlayState; mode: ApprovalMode; selected: boolean; onDragging: (d: boolean) => void }) {
+function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, selected, onDragging }: { session: SessionView; play: PlayState; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; selected: boolean; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [dropped, setDropped] = useState<Pos | null>(null)
   const [drag, setDrag] = useState<Pos | null>(null)
@@ -254,8 +277,11 @@ function GhostActor({ session, play, mode, selected, onDragging }: { session: Se
 
   const approval = session.approval
   const working = WORKING.has(ghost.status)
+  // Proactive moods are idle visuals only: a working helper shows only real work (tenet 1).
+  const idleMood = working ? null : nudgeMood
   const showCaption = !approval && (working || ghost.status === 'done' || ghost.status === 'aborted' || ghost.status === 'error')
-  const bubbleOnLeft = dest.to.x > window.innerWidth / 2
+  const area = areaFor(dest.to, SIZE, areas())
+  const bubbleOnLeft = dest.to.x > area.x + area.width / 2
   const typing = ghost.status === 'acting' && ghost.actionKind === 'type'
   const emote = ghost.status === 'idle' ? play.emote : null
 
@@ -280,18 +306,24 @@ function GhostActor({ session, play, mode, selected, onDragging }: { session: Se
           )}
           <span className="nametag__name">{session.name}</span>
           {(working || ghost.status === 'asking') && <span className="nametag__state">{STATUS_LABELS[ghost.status]}</span>}
+          {!working && ghost.status !== 'asking' && (mood === 'sleeping' || mood === 'exhausted') && (
+            <span className="nametag__state" data-mood={mood} title={moodLine}>
+              {MOOD_LABELS[mood]}
+            </span>
+          )}
           {session.unread && !working && <span className="nametag__unread" aria-label="unread reply" />}
         </span>
 
         <div ref={motion.lean} className="overlay__lean">
-          <div className="overlay__float" data-status={ghost.status} data-kind={ghost.actionKind ?? undefined} data-emote={emote ?? undefined}>
+          <div className="overlay__float" data-status={ghost.status} data-kind={ghost.actionKind ?? undefined} data-emote={emote ?? undefined} data-pmood={idleMood ?? undefined}>
             <button
               type="button"
               className="overlay__button"
               data-hit
               data-dragging={drag ? '' : undefined}
               tabIndex={-1}
-              aria-label={`${session.name}: ${ghost.message}. Click to open.`}
+              aria-label={`${session.name}: ${ghost.message}. ${moodLine}. Click to open.`}
+              title={moodLine}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -301,7 +333,7 @@ function GhostActor({ session, play, mode, selected, onDragging }: { session: Se
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={SIZE} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={SIZE} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} />
             </button>
           </div>
         </div>
@@ -339,11 +371,12 @@ function GhostActor({ session, play, mode, selected, onDragging }: { session: Se
         {showCaption && (
           <p className="overlay__caption" data-status={ghost.status} role="status">
             <span className="overlay__caption-text">{ghost.message}</span>
-            {mode === 'run_free' && working && session.hasDesktop && <span className="overlay__mode">Run free</span>}
+            {mode === 'run_free' && working && session.hasDesktop && <span className="overlay__mode">Full access</span>}
           </p>
         )}
 
         {approval && <ApprovalBubble name={session.name} approval={approval} side={bubbleOnLeft ? 'left' : 'right'} />}
+        {nudge && !approval && <NudgeBubble nudge={nudge} below={dest.to.y - area.y < 200} />}
       </div>
     </>
   )

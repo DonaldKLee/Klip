@@ -1,0 +1,253 @@
+/**
+ * Proactive mode's activity classifier (docs/10-proactive-mode-lld.md, section 3).
+ * Pure: sensor facts in, an activity state out. No content is read here: a window title
+ * is only ever matched against lowercase substrings, never stored or shown.
+ */
+
+import type { ParseResult } from './protocol'
+
+export type AppCategory = 'work' | 'comms' | 'distracting' | 'meeting' | 'agent' | 'other'
+
+export type ActivityState = 'unknown' | 'away' | 'meeting' | 'focused' | 'distracted' | 'waiting_on_agent' | 'idle' | 'winding_down' | 'active'
+
+export const ACTIVITY_STATES: readonly ActivityState[] = ['unknown', 'away', 'meeting', 'focused', 'distracted', 'waiting_on_agent', 'idle', 'winding_down', 'active']
+
+export interface Sample {
+  at: number
+  app: { bundleId: string; name: string } | null
+  /** Only for watched apps. Matched in memory, never stored. */
+  title: string | null
+  fullScreen: boolean
+  /** Seconds since the last key press, and since any input. */
+  keyIdleS: number
+  idleS: number
+  locked: boolean
+  /** Phase D; null means unknown. */
+  mic: boolean | null
+  camera: boolean | null
+  eventNow: boolean | null
+  /** KiroGo helpers with a task, plus external agent CLIs reporting "working". */
+  agentsWorking: number
+}
+
+export interface CategoryRule {
+  bundleId: string
+  /** Lowercase substring of the window title; only for watched apps. */
+  titleContains?: string
+  category: AppCategory
+}
+
+export interface QuietHours {
+  start: string
+  end: string
+}
+
+export interface ActivityConfig {
+  /** First match wins; user rules come before the defaults. */
+  rules: readonly CategoryRule[]
+  quietHours: QuietHours | null
+}
+
+export interface ClassifierState {
+  state: ActivityState
+  since: number
+  /** The last 10 minutes of samples (at most 300 at 2 s). */
+  history: Sample[]
+  /** A state seen once, waiting for a second sample before it takes over (hysteresis). */
+  pending: ActivityState | null
+}
+
+export const HISTORY_MS = 10 * 60_000
+export const MAX_HISTORY = 300
+export const STALE_MS = 10_000
+
+export const EMPTY_CLASSIFIER: ClassifierState = { state: 'unknown', since: 0, history: [], pending: null }
+
+export const BROWSERS: readonly string[] = ['com.google.Chrome', 'com.apple.Safari', 'company.thebrowser.Browser', 'org.mozilla.firefox', 'com.microsoft.edgemac', 'com.brave.Browser']
+
+/** Apps whose front window title the sensor reads (matched here, never stored). */
+export const WATCHED_APPS: readonly string[] = [...BROWSERS, 'com.apple.mail', 'com.apple.iCal']
+
+const each = (ids: readonly string[], category: AppCategory, titleContains?: string): CategoryRule[] => ids.map((bundleId) => (titleContains ? { bundleId, titleContains, category } : { bundleId, category }))
+
+/**
+ * Default categories. Bundle ids checked on the demo Mac with mdls (Codex's desktop app
+ * and some browsers weren't installed there). Title rules come first, so a browser on
+ * YouTube is distracting even though browsers have no app-wide category.
+ */
+export const DEFAULT_RULES: readonly CategoryRule[] = [
+  ...['youtube', 'reddit', 'instagram', 'tiktok', '/ x', 'twitter'].flatMap((t) => each(BROWSERS, 'distracting', t)),
+  ...['gmail', 'outlook'].flatMap((t) => each(BROWSERS, 'comms', t)),
+  ...each(BROWSERS, 'work', 'google calendar'),
+  ...['meet.google.com', 'meet -'].flatMap((t) => each(BROWSERS, 'meeting', t)),
+  ...each(['com.microsoft.VSCode', 'com.todesktop.230313mzl4w4u92', 'dev.kiro.desktop', 'com.apple.dt.Xcode', 'com.figma.Desktop', 'com.apple.iWork.Pages', 'com.apple.iWork.Numbers', 'com.apple.iWork.Keynote'], 'work'),
+  ...each(['com.mitchellh.ghostty', 'com.googlecode.iterm2', 'com.apple.Terminal', 'com.anthropic.claudefordesktop', 'com.openai.codex'], 'agent'),
+  ...each(['com.tinyspeck.slackmacgap', 'com.apple.mail', 'com.apple.MobileSMS'], 'comms'),
+  ...each(['us.zoom.xos', 'com.microsoft.teams2', 'com.apple.FaceTime'], 'meeting'),
+]
+
+export function categorize(sample: Pick<Sample, 'app' | 'title'>, rules: readonly CategoryRule[]): AppCategory {
+  if (!sample.app) return 'other'
+  const title = sample.title?.toLowerCase() ?? null
+  for (const r of rules) {
+    if (r.bundleId !== sample.app.bundleId) continue
+    if (r.titleContains === undefined) return r.category
+    if (title !== null && title.includes(r.titleContains)) return r.category
+  }
+  return 'other'
+}
+
+/** "22:00" to minutes after midnight, or null. */
+export function hhmm(s: string): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+/** Inside quiet hours, which may wrap past midnight (22:00 to 08:00). */
+export function inQuietHours(localMinutes: number, q: QuietHours | null): boolean {
+  if (!q) return false
+  const a = hhmm(q.start)
+  const b = hhmm(q.end)
+  if (a === null || b === null || a === b) return false
+  return a < b ? localMinutes >= a && localMinutes < b : localMinutes >= a || localMinutes < b
+}
+
+/** Samples within `ms` before `at`, if the history actually covers that long. */
+function window(history: readonly Sample[], at: number, ms: number): Sample[] | null {
+  const first = history[0]
+  // Allow one missed sample at the edge.
+  if (!first || first.at > at - ms + 4_000) return null
+  return history.filter((s) => s.at >= at - ms)
+}
+
+function candidate(history: readonly Sample[], s: Sample, cfg: ActivityConfig, localMinutes: number): ActivityState {
+  if (s.locked || s.idleS >= 300) return 'away'
+  const cat = categorize(s, cfg.rules)
+  if (((s.mic === true || s.camera === true) && (s.eventNow === true || cat === 'meeting')) || (s.mic === true && s.camera === true)) return 'meeting'
+  const last3 = window(history, s.at, 3 * 60_000)
+  if (last3 && last3.length > 0 && last3.every((x) => categorize(x, cfg.rules) === 'distracting')) return 'distracted'
+  if (s.agentsWorking > 0 && s.keyIdleS >= 30) return 'waiting_on_agent'
+  const last10 = window(history, s.at, HISTORY_MS)
+  if (last10 && last10.length > 0) {
+    const work = last10.filter((x) => {
+      const c = categorize(x, cfg.rules)
+      return c === 'work' || c === 'agent'
+    }).length
+    const typing = last10.filter((x) => x.keyIdleS < 30).length
+    if (work >= 0.8 * last10.length && typing >= 0.6 * last10.length) return 'focused'
+  }
+  if (s.idleS >= 60) return 'idle'
+  if (inQuietHours(localMinutes, cfg.quietHours)) return 'winding_down'
+  return 'active'
+}
+
+const IMMEDIATE: ReadonlySet<ActivityState> = new Set(['away', 'unknown', 'meeting'])
+
+/**
+ * The next classifier state. `sample` null means no fresh sample (the sensor is stale or
+ * gone): the state is `unknown` at once (fail closed, PNFR-7). Other states replace the
+ * current one only after two samples in a row, except away and meeting.
+ */
+export function classify(prev: ClassifierState, sample: Sample | null, cfg: ActivityConfig, localMinutes: number): ClassifierState {
+  if (!sample) return prev.state === 'unknown' ? { ...prev, pending: null } : { ...prev, state: 'unknown', since: prev.history.at(-1)?.at ?? prev.since, pending: null }
+  const history = [...prev.history.filter((x) => x.at >= sample.at - HISTORY_MS && x.at < sample.at), sample].slice(-MAX_HISTORY)
+  const next = candidate(history, sample, cfg, localMinutes)
+  if (next === prev.state) return { state: prev.state, since: prev.since, history, pending: null }
+  if (IMMEDIATE.has(next) || prev.pending === next) return { state: next, since: sample.at, history, pending: null }
+  return { state: prev.state, since: prev.since, history, pending: next }
+}
+
+// ---- sensor lines (untrusted: a child process's stdout) ----------------------------
+
+export interface SensorSample {
+  at: number
+  app: { name: string; bundleId: string; pid: number } | null
+  title: string | null
+  fullScreen: boolean
+  keyIdleS: number
+  lidClosed: boolean | null
+  accessibility: boolean
+  /** Phase D. null: unknown. */
+  mic: boolean | null
+  camera: boolean | null
+  /** Timed calendar events under way or in the next 30 minutes; null when the calendar is off. */
+  events: CalendarEvent[] | null
+}
+
+export interface CalendarEvent {
+  startAt: number
+  endAt: number
+  hasVideoLink: boolean
+  /** https only. */
+  link: string | null
+}
+
+export type SensorLine = { type: 'hello'; v: number } | ({ type: 'sample' } & SensorSample)
+
+export const MAX_SENSOR_LINE = 4096
+export const MAX_TITLE = 256
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+
+/** One line from `ghost_hands --sense`, checked field by field. Anything else is rejected whole. */
+export function parseSensorLine(line: string): ParseResult<SensorLine> {
+  if (line.length > MAX_SENSOR_LINE) return { ok: false, error: 'line too long' }
+  let v: unknown
+  try {
+    v = JSON.parse(line)
+  } catch {
+    return { ok: false, error: 'not JSON' }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'not an object' }
+  const o = v as Record<string, unknown>
+  if (o.type === 'hello') return typeof o.v === 'number' && o.v === 1 ? { ok: true, value: { type: 'hello', v: 1 } } : { ok: false, error: 'unknown version' }
+  if (o.type !== 'sample' || o.v !== 1) return { ok: false, error: 'unknown message' }
+  const num = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max
+  if (!num(o.at, 0, 1e14) || typeof o.fullScreen !== 'boolean' || !num(o.keyIdleS, 0, 86_400)) return { ok: false, error: 'bad sample fields' }
+  if (!(o.lidClosed === null || typeof o.lidClosed === 'boolean')) return { ok: false, error: 'bad lidClosed' }
+  let app: SensorSample['app'] = null
+  if (o.app !== null) {
+    const a = o.app as Record<string, unknown> | undefined
+    if (!a || typeof a !== 'object' || typeof a.name !== 'string' || typeof a.bundleId !== 'string' || a.name.length > 256 || a.bundleId.length > 256 || !num(a.pid, 0, 2 ** 31)) return { ok: false, error: 'bad app' }
+    app = { name: a.name, bundleId: a.bundleId, pid: Math.floor(a.pid as number) }
+  }
+  let title: string | null = null
+  if (o.title !== null && o.title !== undefined) {
+    if (typeof o.title !== 'string' || o.title.length > MAX_TITLE || CONTROL.test(o.title)) return { ok: false, error: 'bad title' }
+    title = o.title
+  }
+  const perms = o.permissions as Record<string, unknown> | undefined
+  if (!perms || typeof perms !== 'object' || typeof perms.accessibility !== 'boolean') return { ok: false, error: 'bad permissions' }
+  const flag = (x: unknown) => (x === undefined || x === null ? null : typeof x === 'boolean' ? x : undefined)
+  const mic = flag(o.mic)
+  const camera = flag(o.camera)
+  if (mic === undefined || camera === undefined) return { ok: false, error: 'bad mic or camera' }
+  let events: CalendarEvent[] | null = null
+  if (o.events !== undefined && o.events !== null) {
+    if (!Array.isArray(o.events) || o.events.length > 5) return { ok: false, error: 'bad events' }
+    events = []
+    for (const e of o.events as unknown[]) {
+      const x = e as Record<string, unknown> | null
+      if (!x || typeof x !== 'object' || !num(x.startAt, 0, 1e14) || !num(x.endAt, 0, 1e14) || typeof x.hasVideoLink !== 'boolean') return { ok: false, error: 'bad event' }
+      const link = x.link === null ? null : typeof x.link === 'string' && x.link.startsWith('https://') && x.link.length <= 300 && !CONTROL.test(x.link) ? x.link : undefined
+      if (link === undefined) return { ok: false, error: 'bad event link' }
+      events.push({ startAt: x.startAt as number, endAt: x.endAt as number, hasVideoLink: x.hasVideoLink, link })
+    }
+  }
+  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events } }
+}
+
+/** Minutes after local midnight, and the local date and weekday, for a time. */
+export function localClock(now: number): { minutes: number; date: string; day: Weekday; hhmm: string } {
+  const d = new Date(now)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    minutes: d.getHours() * 60 + d.getMinutes(),
+    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    day: WEEKDAYS[(d.getDay() + 6) % 7]!,
+    hhmm: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  }
+}
+
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+export const WEEKDAYS: readonly Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']

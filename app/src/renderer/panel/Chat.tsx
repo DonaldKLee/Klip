@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
+import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { CrewIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
+import { BoltIcon, CrewIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useCountdown } from '../shared/useSnapshot'
+import { moodOf, useNow } from '../shared/useMood'
 import { isReady } from '../shared/setup'
 import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
-import { ModePicker } from './ModePicker'
+import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
 
-const EXAMPLES = [
-  'Copy the totals from the receipt PDF in Downloads into the expense form open in Safari.',
-  'Move the screenshots on my Desktop into a folder called Screenshots.',
-  'Open Notes and start a note called Groceries with eggs, rice and coffee.',
-]
+/** Examples for a helper without a template (or a Blank one). */
+const EXAMPLES = template('errands')!.starters
 
 export function Chat({ snap, session, onOpenSettings }: { snap: AppSnapshot | null; session: SessionView | null; onOpenSettings: () => void }) {
   if (!snap || !session) return <ChatSkeleton />
@@ -104,6 +103,9 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   }
 
   const showWorking = running && !(last?.role === 'ghost' && last.streaming)
+  const now = useNow()
+  const tpl = template(session.template)
+  const starters = tpl && tpl.starters.length > 0 ? tpl.starters : EXAMPLES
 
   return (
     <div className="chat">
@@ -111,11 +113,14 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
         {session.messages.length === 0 ? (
           <div className="empty">
-            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={88} float />
+            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={88} float mood={moodOf(snap, session, now)} />
             <h2 className="empty__title">What should {session.name} do?</h2>
-            <p className="empty__text">Ask a question, or give it a task in your apps. Only one ghost uses the desktop at a time. Press Esc or move the mouse to take over.</p>
+            <p className="empty__text">
+              {tpl?.asksFor ? `${session.name} works best when it knows ${tpl.asksFor}. Say so in your first message. ` : 'Ask a question, or give it a task in your apps. '}
+              {session.lookOnly ? `${session.name} only looks at the screen.` : 'Press Esc or move the mouse to take over at any time.'}
+            </p>
             <ul className="examples" aria-label="Example tasks">
-              {EXAMPLES.map((ex) => (
+              {starters.map((ex) => (
                 <li key={ex}>
                   <button type="button" className="examples__item" onClick={() => setDraft(ex)}>
                     {ex}
@@ -160,11 +165,28 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       </div>
 
       {session.approval && <ApprovalCard approval={session.approval} session={session} />}
-      {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using the desktop. {session.name} can still chat, and can use the desktop once {busyDesktop.name} is done.</p>}
+      {snap.proactive.cards
+        .filter((c) => c.helperId === session.id)
+        .map((c) => (
+          <RecipeCard key={c.id} card={c} session={session} />
+        ))}
+      {(snap.proactive.offRecord[session.id]?.length ?? 0) > 0 && (
+        <details className="offrecord">
+          <summary>Incognito · forgotten when you close the lid</summary>
+          <ul className="offrecord__list">
+            {snap.proactive.offRecord[session.id]!.map((m) => (
+              <li key={m.id} className="offrecord__msg" data-role={m.role}>
+                {m.role === 'ghost' ? <Markdown text={m.text} /> : m.text}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using your Mac. {session.name} can still chat, and takes a turn once {busyDesktop.name} is done.</p>}
 
-      <form className="composer" data-mode={snap.approvalMode} data-tall={tall || undefined} onSubmit={onSubmit}>
+      <form className="composer" data-mode={session.mode} data-tall={tall || undefined} onSubmit={onSubmit}>
         <label htmlFor="task-input" className="sr-only">
-          Task for the ghost
+          Message for {session.name}
         </label>
         <textarea
           id="task-input"
@@ -172,7 +194,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? `${session.name} is working…` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s crew a task` : `Message ${session.name}`}
+          placeholder={running ? `${session.name} is working…` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
           value={shown}
           readOnly={dictation.listening}
           disabled={running}
@@ -185,17 +207,21 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           </p>
         )}
         <div className="composer__bar">
-          <ModePicker mode={snap.approvalMode} />
+          {session.mode === 'run_free' && (
+            <span className="composer__warn" title="Full access is on in Settings → Approvals. This agent won’t ask before Send, Submit, Pay or Delete.">
+              <BoltIcon /> Full access: no approvals
+            </span>
+          )}
           {snap.labs.crew && (
             <button
               type="button"
               className="composer__toggle"
               aria-pressed={crew}
               disabled={running}
-              title="Crew: this ghost leads and can hand parts of the task to other ghosts"
+              title="Team up: this agent leads and can hand parts of the task to your other agents"
               onClick={() => setCrew((c) => !c)}
             >
-              <CrewIcon /> Crew
+              <CrewIcon /> Team up
             </button>
           )}
           <span className="composer__spacer" />
@@ -225,21 +251,10 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         )}
         </div>
       </form>
-      <p className="composer__hint">
-        {running ? (
-          session.hasDesktop ? 'Esc or moving the mouse also stops the ghost.' : 'Stop ends this ghost’s task.'
-        ) : (
-          <>
-            <kbd>Return</kbd> sends · <kbd>⇧</kbd> <kbd>Return</kbd> new line
-            {snap.shortcuts.quickBar && (
-              <>
-                {' '}· <kbd>{formatAccelerator(snap.shortcuts.quickBar)}</kbd> anywhere
-              </>
-            )}
-            {draft.length > 3500 && <span className="composer__count">{4000 - draft.length} left</span>}
-          </>
-        )}
-      </p>
+      {/* Only what matters right now: how to stop a running task, or the length limit. Every shortcut is on ⌘/. */}
+      {(running && session.hasDesktop) || draft.length > 3500 ? (
+        <p className="composer__hint">{running ? `Press Esc or move the mouse to stop ${session.name}.` : <span className="composer__count">{4000 - draft.length} characters left</span>}</p>
+      ) : null}
     </div>
   )
 }
@@ -261,7 +276,26 @@ function ApprovalCard({ approval, session }: { approval: ApprovalRequest; sessio
   }
 
   return (
-    <div ref={ref} className="approval" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-reason" tabIndex={-1}>
+    <div
+      ref={ref}
+      className="approval"
+      role="alertdialog"
+      aria-labelledby="approval-title"
+      aria-describedby="approval-reason"
+      aria-keyshortcuts="Meta+Enter Meta+Backspace"
+      tabIndex={-1}
+      // Only while focus is on this card: there is no approve shortcut from anywhere else.
+      onKeyDown={(e) => {
+        if (!e.metaKey || e.altKey || e.ctrlKey || busy !== null) return
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          answer(true)
+        } else if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault()
+          answer(false)
+        }
+      }}
+    >
       <div className="approval__head">
         <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} agent={session.backend} size={40} />
         <div>
@@ -277,7 +311,9 @@ function ApprovalCard({ approval, session }: { approval: ApprovalRequest; sessio
         <div key={approval.id} className="countdown__fill" style={{ animationDuration: `${remainingMs}ms` }} />
       </div>
       <div className="approval__actions">
-        <span className="approval__timer">Declines in {seconds} s</span>
+        <span className="approval__timer">
+          Declines in {seconds} s · <kbd>⌘Return</kbd> approve
+        </span>
         <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => answer(false)}>
           {busy === 'decline' && <span className="spinner" aria-hidden="true" />}
           Decline
