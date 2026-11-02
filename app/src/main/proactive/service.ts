@@ -426,6 +426,15 @@ export class ProactiveService {
     this.nudgeTimer = this.deps.setTimer(() => this.closeNudge('ignored'), NUDGE_MS)
   }
 
+  /** Development aid only (KIROGO_CAPTURE_NUDGE): show a bubble as if a routine fired. Not counted. */
+  previewNudge(text: string): void {
+    if (!this.settings.helperId) return
+    const now = this.deps.now()
+    this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId: this.settings.helperId, text, choices: ['Not now'], expiresAt: now + NUDGE_MS }
+    this.nudgeChoices = [{ label: 'Not now', then: null }]
+    this.deps.emit()
+  }
+
   choose(nudgeId: unknown, index: unknown): void {
     const n = this.nudge
     if (!n || n.id !== nudgeId || typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= this.nudgeChoices.length) return
@@ -558,14 +567,15 @@ export class ProactiveService {
       if (this.retryTimer !== null) this.deps.clearTimer(this.retryTimer)
       this.retryTimer = null
       this.lastWipe = { at: this.deps.now(), reason }
-      this.suspended = restartsAfter(reason)
+      // "Wipe now" forgets and carries on; the others wait for unlock, wake or lid open.
+      this.suspended = reason !== 'user' && restartsAfter(reason)
       if (reason === 'lid_closed' && this.settings.on) this.retryTimer = this.deps.setTimer(() => this.resume(), LID_RETRY_MS)
     })
     if (failed) {
       this.wipeProblem = 'KiroGo couldn’t finish wiping, so proactive mode turned off.'
       this.deps.log('wipe_failed')
       if (this.settings.on) this.save({ ...this.settings, on: false })
-    }
+    } else if (reason === 'user') this.start()
     this.deps.emit()
   }
 

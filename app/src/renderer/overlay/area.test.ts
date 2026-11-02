@@ -14,7 +14,14 @@ const areaArb = fc.record({ x: fc.integer({ min: -3000, max: 3000 }), y: fc.inte
 describe('overlay display properties', () => {
   it('a clamped ghost is always fully inside one display', () => {
     fc.assert(
-      fc.property(pos, fc.array(areaArb, { minLength: 1, maxLength: 4 }), (p, areas) => {
+      fc.property(pos, fc.array(areaArb, { minLength: 1, maxLength: 4 }), (p, raw) => {
+        // macOS displays never overlap: lay them out side by side, each at its own height.
+        let x = 0
+        const areas = raw.map((a) => {
+          const placed = { ...a, x }
+          x += a.width
+          return placed
+        })
         const c = clampTo(p, SIZE, areas, 8, 32)
         const a = areaFor(c, SIZE, areas)
         expect(c.x).toBeGreaterThanOrEqual(a.x)

@@ -121,8 +121,9 @@ function window(history: readonly Sample[], at: number, ms: number): Sample[] | 
 }
 
 function candidate(history: readonly Sample[], s: Sample, cfg: ActivityConfig, localMinutes: number): ActivityState {
-  if (s.locked || s.idleS >= 300) return 'away'
   const cat = categorize(s, cfg.rules)
+  // Watching a video or sitting in a call needs no keyboard or mouse, so that isn't "away".
+  if (s.locked || (s.idleS >= 300 && cat !== 'distracting' && cat !== 'meeting')) return 'away'
   if (((s.mic === true || s.camera === true) && (s.eventNow === true || cat === 'meeting')) || (s.mic === true && s.camera === true)) return 'meeting'
   const last3 = window(history, s.at, 3 * 60_000)
   if (last3 && last3.length > 0 && last3.every((x) => categorize(x, cfg.rules) === 'distracting')) return 'distracted'

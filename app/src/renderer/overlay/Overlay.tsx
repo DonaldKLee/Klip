@@ -297,7 +297,7 @@ function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, sel
           </span>
         ))}
 
-      <div ref={motion.outer} className="overlay__ghost" data-look={session.look}>
+      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined}>
         <span className="nametag" data-status={ghost.status} data-selected={selected || undefined}>
           {session.hasDesktop && (
             <span className="nametag__desk" title="Using the desktop">

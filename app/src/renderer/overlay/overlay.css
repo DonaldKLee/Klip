@@ -820,3 +820,8 @@
     animation: none;
   }
 }
+
+/* An agent asking something (approval or nudge) draws above the others, so its bubble is never covered. */
+.overlay__ghost[data-front] {
+  z-index: 5;
+}

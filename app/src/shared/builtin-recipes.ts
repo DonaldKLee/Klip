@@ -57,10 +57,10 @@ const RAW: Recipe[] = [
   {
     id: 'builtin-doomscroll',
     name: 'Doomscroll',
-    enabled: false,
-    when: { on: 'state', state: 'distracted', forMin: 25 },
+    enabled: true,
+    when: { on: 'state', state: 'distracted', forMin: 10 },
     conditions: [{ if: 'agents', working: false }],
-    steps: [{ do: 'say', text: 'That’s 25 minutes. Even I’m bored.' }],
+    steps: [{ do: 'say', text: 'You’ve been on there a while. Even I’m bored.' }],
     cooldownMin: 1440,
     auto: false,
     origin: 'builtin',

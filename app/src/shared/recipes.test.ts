@@ -101,7 +101,7 @@ describe('recipe schema properties', () => {
 
   it('every built-in recipe parses and describes itself', () => {
     for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
-    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-focus-streak'])
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-focus-streak', 'builtin-doomscroll'])
   })
 })
 

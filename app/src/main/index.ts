@@ -104,6 +104,8 @@ app.whenReady().then(async () => {
     for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
     // KIROGO_CAPTURE_HOME=x,y puts the first ghost there (global points) for the capture,
     // then puts it back, to check overlays on other displays.
+    // KIROGO_CAPTURE_NUDGE="text" shows a sample proactive bubble above the proactive agent.
+    if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
     const at = process.env.KIROGO_CAPTURE_HOME?.split(',').map(Number)
     const first = c.snapshot().sessions[0]
     if (at?.length === 2 && first) c.setGhostHome(first.id, at[0], at[1])
@@ -181,7 +183,9 @@ app.whenReady().then(async () => {
       const panel = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('panel'))
       for (const [i, sel] of clicks.entries()) {
         if (!panel) break
-        await panel.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`)
+        // "scroll:<selector>" scrolls that element into view instead of clicking it.
+        const js = sel.startsWith('scroll:') ? `document.querySelector(${JSON.stringify(sel.slice(7))})?.scrollIntoView({ block: 'center' })` : `document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`
+        await panel.webContents.executeJavaScript(js)
         await new Promise((r) => setTimeout(r, 600))
         writeFileSync(join(captureDir, `panel-${i + 1}.png`), (await panel.webContents.capturePage()).toPNG())
       }
