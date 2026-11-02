@@ -3,9 +3,25 @@
  * dangerouslySetInnerHTML: model output only ever becomes text nodes.
  */
 
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 import { parseBlocks, type Block, type Inline } from '@shared/markdown'
 import { CheckIcon, CopyIcon } from '../shared/icons'
+
+/**
+ * Renders LaTeX with KaTeX into a DOM node (never dangerouslySetInnerHTML with model
+ * output). KaTeX's own sanitized output is written to a ref'd span; on a parse error it
+ * shows the raw source in red (throwOnError: false) instead of breaking the reply.
+ */
+function Math({ tex, display }: { tex: string; display: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (ref.current) katex.render(tex, ref.current, { displayMode: display, throwOnError: false, errorColor: 'var(--danger-text, #d33)', output: 'htmlAndMathml' })
+  }, [tex, display])
+  // The fallback text shows while rendering and if scripts are blocked; KaTeX replaces it.
+  return <span ref={ref} className={display ? 'md-math md-math--block' : 'md-math'}>{tex}</span>
+}
 
 function inlines(nodes: Inline[]): ReactNode[] {
   return nodes.map((n, i) => {
@@ -26,6 +42,8 @@ function inlines(nodes: Inline[]): ReactNode[] {
             {n.text}
           </code>
         )
+      case 'math':
+        return <Math key={i} tex={n.tex} display={false} />
       case 'link':
         // The main process opens http(s) links in the browser; see will-navigate in index.ts.
         return (
@@ -79,6 +97,12 @@ function blocks(nodes: Block[]): ReactNode[] {
       }
       case 'code':
         return <CodeBlock key={i} lang={b.lang} text={b.text} />
+      case 'math':
+        return (
+          <div key={i} className="md-math-block" tabIndex={0}>
+            <Math tex={b.tex} display />
+          </div>
+        )
       case 'list': {
         const items = b.items.map((it, k) => (
           <li key={k} data-task={it.checked === null ? undefined : it.checked ? 'done' : 'open'}>

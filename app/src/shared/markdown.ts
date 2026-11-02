@@ -15,6 +15,8 @@ export type Inline =
   | { type: 'strong' | 'em' | 'del'; children: Inline[] }
   | { type: 'code'; text: string }
   | { type: 'link'; href: string; children: Inline[] }
+  /** Inline math between $...$ or \(...\); `tex` is raw LaTeX, rendered by KaTeX. */
+  | { type: 'math'; tex: string }
 
 export type Align = 'left' | 'center' | 'right' | null
 
@@ -31,6 +33,8 @@ export type Block =
   | { type: 'quote'; blocks: Block[] }
   | { type: 'hr' }
   | { type: 'table'; align: Align[]; head: Inline[][]; rows: Inline[][][] }
+  /** Display math between $$...$$ or \[...\]; `tex` is raw LaTeX, rendered centered by KaTeX. */
+  | { type: 'math'; tex: string }
 
 const MAX_DEPTH = 8
 
@@ -83,6 +87,26 @@ export function parseInline(s: string, depth = 0): Inline[] {
     const c = s[i]!
     const rest = s.slice(i)
 
+    // Inline math: \( ... \) (LaTeX) or $ ... $ (TeX). Checked before the \ escape below
+    // so \( is read as a math open, not an escaped parenthesis.
+    if (rest.startsWith('\\(')) {
+      const end = s.indexOf('\\)', i + 2)
+      if (end > i + 2) {
+        out.push({ type: 'math', tex: s.slice(i + 2, end).trim() })
+        i = end + 2
+        continue
+      }
+    }
+    // A single $ with non-space content and no newline, not a price like "$5". The closing
+    // $ must not be followed by a digit, so "$5 and $10" stays plain text.
+    if (c === '$' && s[i + 1] !== '$' && s[i + 1] && !/\s/.test(s[i + 1]!)) {
+      const end = mathDollarClose(s, i + 1)
+      if (end > i + 1) {
+        out.push({ type: 'math', tex: s.slice(i + 1, end) })
+        i = end + 1
+        continue
+      }
+    }
     if (c === '\\' && i + 1 < s.length && PUNCT.test(s[i + 1]!)) {
       pushText(out, s[i + 1]!)
       i += 2
@@ -147,7 +171,7 @@ export function parseInline(s: string, depth = 0): Inline[] {
       }
     }
     // Plain run up to the next character that could start markup.
-    const next = rest.slice(1).search(/[\\`*_~[\nh]/)
+    const next = rest.slice(1).search(/[\\`*_~[\nh$]/)
     const len = next < 0 ? rest.length : next + 1
     pushText(out, rest.slice(0, len))
     i += len
@@ -155,9 +179,31 @@ export function parseInline(s: string, depth = 0): Inline[] {
   return out
 }
 
+/**
+ * The closing $ of inline math starting at `from`, on the same line, with non-space
+ * content, and not followed by a digit (so "$5" and "$3 to $4" read as plain text, not
+ * math). Returns -1 if there's no valid close.
+ */
+function mathDollarClose(s: string, from: number): number {
+  let i = from + 1
+  while (i < s.length) {
+    const c = s[i]!
+    if (c === '\n') return -1
+    if (c === '\\') {
+      i += 2
+      continue
+    }
+    if (c === '$') return /\s/.test(s[i - 1]!) || /\d/.test(s[i + 1] ?? '') ? -1 : i
+    i += 1
+  }
+  return -1
+}
+
 // ---- blocks ----------------------------------------------------------------
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/
+/** A display-math block opens with $$ or \[ at the start of a line. */
+const MATH_OPEN = /^ {0,3}(\$\$|\\\[)\s*$/
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const HR = /^ {0,3}([-*_])(\s*\1){2,}\s*$/
 const BULLET = /^(\s*)([-*+])\s+(.*)$/
@@ -204,6 +250,25 @@ export function parseBlocks(src: string, depth = 0): Block[] {
       while (i < lines.length && !new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}\\s*$`).test(lines[i]!)) body.push(lines[i++]!)
       i++ // closing fence, or past the end while a reply is still streaming
       blocks.push({ type: 'code', lang: fence[2] ?? '', text: body.join('\n') })
+      continue
+    }
+
+    // Display math. A whole line that is just $$...$$ or \[...\], or a $$ / \[ that opens a
+    // block closed by $$ / \] on a later line.
+    const oneLine = /^ {0,3}\$\$([\s\S]+?)\$\$\s*$/.exec(line) ?? /^ {0,3}\\\[([\s\S]+?)\\\]\s*$/.exec(line)
+    if (oneLine) {
+      blocks.push({ type: 'math', tex: oneLine[1]!.trim() })
+      i++
+      continue
+    }
+    const mathOpen = MATH_OPEN.exec(line)
+    if (mathOpen) {
+      const close = mathOpen[1] === '$$' ? '$$' : '\\]'
+      const body: string[] = []
+      i++
+      while (i < lines.length && lines[i]!.trim() !== close) body.push(lines[i++]!)
+      i++ // closing delimiter, or past the end while a reply streams in
+      blocks.push({ type: 'math', tex: body.join('\n').trim() })
       continue
     }
 
@@ -298,7 +363,7 @@ export function parseBlocks(src: string, depth = 0): Block[] {
 
 /** All the visible text of a tree, for tests and copy. */
 export function plainText(blocks: Block[]): string {
-  const inl = (xs: Inline[]): string => xs.map((x) => (x.type === 'text' || x.type === 'code' ? x.text : x.type === 'br' ? '\n' : inl(x.children))).join('')
+  const inl = (xs: Inline[]): string => xs.map((x) => (x.type === 'text' || x.type === 'code' ? x.text : x.type === 'math' ? x.tex : x.type === 'br' ? '\n' : inl(x.children))).join('')
   return blocks
     .map((b) => {
       switch (b.type) {
@@ -307,6 +372,8 @@ export function plainText(blocks: Block[]): string {
           return inl(b.children)
         case 'code':
           return b.text
+        case 'math':
+          return b.tex
         case 'list':
           return b.items.map((it) => plainText(it.blocks)).join('\n')
         case 'quote':

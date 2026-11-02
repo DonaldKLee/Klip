@@ -226,3 +226,40 @@ h5.md-h {
 .md tr:last-child td {
   border-bottom: 0;
 }
+
+/* ---- Math (KaTeX) ---- */
+
+/* Inline math sits in the line; nudge its baseline so it lines up with the text. */
+.md-math {
+  font-size: 1.02em;
+}
+
+/* Display math: centered, and scrolls sideways if a formula is wider than the bubble. */
+.md-math-block {
+  margin: var(--space-3) 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  scrollbar-width: thin;
+}
+
+.md-math-block:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+
+.md-math--block {
+  display: block;
+}
+
+/* KaTeX sets its own font sizes; keep block math from overflowing vertically. */
+.md-math-block .katex-display {
+  margin: 0;
+}
+
+/* Before KaTeX renders (or if it can't), the raw LaTeX fallback reads as muted code. */
+.md-math:not(.katex) {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--text-2);
+}

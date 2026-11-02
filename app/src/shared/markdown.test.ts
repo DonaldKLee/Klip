@@ -94,3 +94,42 @@ describe('markdown examples', () => {
     expect(plainText(parseBlocks('[click](javascript:alert(1))'))).toBe('click')
   })
 })
+
+describe('math', () => {
+  it('reads inline \\( ... \\) and $ ... $ as math', () => {
+    expect(parseInline('so \\(\\gamma = 1.25\\) holds')).toEqual([
+      { type: 'text', text: 'so ' },
+      { type: 'math', tex: '\\gamma = 1.25' },
+      { type: 'text', text: ' holds' },
+    ])
+    expect(parseInline('energy $E=mc^2$ here')).toEqual([
+      { type: 'text', text: 'energy ' },
+      { type: 'math', tex: 'E=mc^2' },
+      { type: 'text', text: ' here' },
+    ])
+  })
+
+  it('leaves prices and lone dollar signs alone', () => {
+    expect(plainText(parseBlocks('It costs $5 today'))).toBe('It costs $5 today')
+    expect(plainText(parseBlocks('from $3 to $4 each'))).toBe('from $3 to $4 each')
+    // A table cell with a price stays a price, not math.
+    const [t] = parseBlocks('| Item | Total |\n|:--|--:|\n| Taxi | $42 |')
+    expect(t).toMatchObject({ type: 'table' })
+    expect(plainText(parseBlocks('| Item | Total |\n|:--|--:|\n| Taxi | $42 |'))).toContain('$42')
+  })
+
+  it('reads display math as a block: $$...$$ and \\[...\\], one line or many', () => {
+    expect(parseBlocks('$$ E = \\gamma m c^2 $$')).toEqual([{ type: 'math', tex: 'E = \\gamma m c^2' }])
+    expect(parseBlocks('\\[\n\\gamma=\\frac{1}{\\sqrt{1-v^2}}\n\\]')).toEqual([{ type: 'math', tex: '\\gamma=\\frac{1}{\\sqrt{1-v^2}}' }])
+    // Grimsby's reply shape: a \[ ... \] block with a one-line formula.
+    expect(parseBlocks('\\[ \\gamma=\\frac{1}{0.8}=1.25 \\]')).toEqual([{ type: 'math', tex: '\\gamma=\\frac{1}{0.8}=1.25' }])
+  })
+
+  it('never throws on half-typed math while a reply streams in', () => {
+    expect(() => parseInline('half $E=mc')).not.toThrow()
+    expect(() => parseInline('open \\(x')).not.toThrow()
+    expect(() => parseBlocks('$$\nx = y')).not.toThrow()
+    // An unclosed inline $ stays plain text.
+    expect(parseInline('half $E=mc')).toEqual([{ type: 'text', text: 'half $E=mc' }])
+  })
+})
