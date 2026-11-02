@@ -15,7 +15,8 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest --run"
+    "test": "vitest --run",
+    "dist": "electron-vite build && electron-builder --mac --arm64"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -27,10 +28,62 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "electron": "^45.2.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "fast-check": "^4.10.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
+  },
+  "build": {
+    "appId": "dev.kirogo.app",
+    "productName": "KiroGo",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../ghost-hands",
+        "to": "ghost-hands",
+        "filter": [
+          "**/*",
+          "!.venv",
+          "!.venv/**/*",
+          "!**/__pycache__",
+          "!**/__pycache__/**/*",
+          "!**/*.pyc",
+          "!.pytest_cache",
+          "!.pytest_cache/**/*",
+          "!.ruff_cache",
+          "!.ruff_cache/**/*"
+        ]
+      }
+    ],
+    "asarUnpack": [],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": "arm64"
+        }
+      ],
+      "identity": null,
+      "extendInfo": {
+        "NSAccessibilityUsageDescription": "KiroGo moves the mouse and types for you while you watch, and reads button names so it can click the right thing.",
+        "NSMicrophoneUsageDescription": "KiroGo turns your voice into a message for your helper, on this Mac.",
+        "NSSpeechRecognitionUsageDescription": "KiroGo transcribes your dictation on this Mac.",
+        "NSCalendarsUsageDescription": "KiroGo reads your event times, so a helper can remind you before a meeting. It never reads titles or notes.",
+        "LSUIElement": false
+      }
+    },
+    "dmg": {
+      "title": "KiroGo"
+    }
   }
 }
