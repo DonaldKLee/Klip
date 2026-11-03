@@ -144,7 +144,7 @@ def test_key_combo_is_canonical_in_the_request():
 def test_keys_go_to_the_work_app_even_when_kirogo_has_focus():
     from ghost_hands.core.snapshot import AppInfo
 
-    kirogo = AppInfo("KiroGo", "com.kirogo.app", 900)
+    kirogo = AppInfo("Klip", "com.kirogo.app", 900)
     act, desktop, bridge = make(raw=[button("Save", 100, 100)], focused=text_field("Message", 10, 10), focused_app=kirogo, kirogo_focus=button("Approve", 5, 5), front=900)
     act.observe()  # the ghost is working in Safari
     act.press_keys("return")

@@ -12,6 +12,7 @@ import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
 import { Routines } from './Routines'
 import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
+import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden']
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
@@ -25,7 +26,7 @@ const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => Re
   proactive: { title: 'Proactive', about: 'An agent that notices what you’re doing and nudges you now and then.', Icon: SparkleIcon },
   routines: { title: 'Routines', about: 'Things proactive mode does by itself when something happens.', Icon: ListIcon },
   permissions: { title: 'Permissions', about: 'What macOS lets agents do: see the screen, and use the mouse and keyboard.', Icon: LockIcon },
-  data: { title: 'Privacy', about: 'What KiroGo keeps on this Mac, and how to clear it.', Icon: EyeOffIcon },
+  data: { title: 'Privacy', about: 'What Klip keeps on this Mac, and how to clear it.', Icon: EyeOffIcon },
   safety: { title: 'Safety', about: 'Rules every agent follows, whatever its settings.', Icon: ShieldIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
 }
@@ -70,7 +71,10 @@ export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | 
             })}
           </div>
         ))}
-        <p className="prefs__about">KiroGo 0.1.0 · MIT</p>
+        <p className="prefs__about">
+          <KlipLogo size={18} />
+          <span>0.1.0 · MIT</span>
+        </p>
       </nav>
       <div className="prefs__page" ref={top}>
         <h2 className="prefs__title">{info.title}</h2>
@@ -343,7 +347,7 @@ function UsagePage({ snap }: { snap: AppSnapshot }) {
 
 function SafetyPage() {
   const facts: [string, string][] = [
-    ['Always off-limits', `${BLOCKED.join(', ')}, password fields, and KiroGo itself.`],
+    ['Always off-limits', `${BLOCKED.join(', ')}, password fields, and Klip itself.`],
     ['Important steps', `Send, Submit, Pay, Delete, pressing Return, ⌘Q and ⌘W, and anything in ${ASK_APPS.join(', ')}.`],
     ['Limits per task', '120 steps, 10 minutes, or 5 failures in a row.'],
     ['One at a time', 'Up to five agents can chat. Only one uses your mouse and keyboard at a time.'],

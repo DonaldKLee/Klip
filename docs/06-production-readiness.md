@@ -1,4 +1,4 @@
-# KiroGo: Production Readiness Spec
+# Klip: Production Readiness Spec
 
 | Field | Value |
 |---|---|
@@ -9,11 +9,11 @@
 
 ## 1. Goal
 
-Make KiroGo something a judge or a new user can install and use without help, and that keeps working the second and tenth time. That means three things:
+Make Klip something a judge or a new user can install and use without help, and that keeps working the second and tenth time. That means three things:
 
 1. **One dependable surface.** The panel always opens in the same place, ready to type into.
 2. **A small core, with extras out of the way.** What a first-time user sees is the hero flow: pick a ghost, type a task, approve, watch. Experimental features stay available but don't crowd the screen.
-3. **Shippable.** It installs as a signed `KiroGo.app` without a terminal, and a failure tells the user what to do.
+3. **Shippable.** It installs as a signed `Klip.app` without a terminal, and a failure tells the user what to do.
 
 ## 2. Audit
 
@@ -66,10 +66,10 @@ Windows/Linux, multiple monitors, a settings sync service, telemetry. Same as th
 
 | # | Item | Why | How | Blocker |
 |---|---|---|---|---|
-| P0-1 | **Installable app** (`KiroGo.app` in a DMG) | Today a judge needs Node, npm and a terminal. That's the biggest risk to the "under 10 minutes" setup goal (NFR-7). | Add `electron-builder` (dev dependency) with a macOS target. Ship ghost-hands inside `Resources/ghost-hands` (the code already looks there when packaged). | **New dependency: needs your OK** (steering: ask first). |
+| P0-1 | **Installable app** (`Klip.app` in a DMG) | Today a judge needs Node, npm and a terminal. That's the biggest risk to the "under 10 minutes" setup goal (NFR-7). | Add `electron-builder` (dev dependency) with a macOS target. Ship ghost-hands inside `Resources/ghost-hands` (the code already looks there when packaged). | **New dependency: needs your OK** (steering: ask first). |
 | P0-2 | **Python without a terminal** | ghost-hands runs through `uv`, which most people don't have. | Either bundle `uv` in the app (it's a single static binary), or build ghost-hands into a standalone binary. Bundling `uv` is the smaller change. | Decide which; adds about 30 MB. |
 | P0-3 | **Code signing and notarization** | Without them macOS blocks the app on first open, and the Accessibility and Screen Recording grants don't stick across rebuilds. | Developer ID certificate plus `notarytool` in the build. | Needs an Apple Developer account. |
-| P1-1 | **Panel stays visible while a ghost works** | When a ghost brings another app forward, the panel goes behind it. | A pin button: always-on-top while pinned. While the ghost holds the mouse, the panel turns click-through and dims, so it never blocks the ghost's clicks (the policy denies clicks on KiroGo). | None. |
+| P1-1 | **Panel stays visible while a ghost works** | When a ghost brings another app forward, the panel goes behind it. | A pin button: always-on-top while pinned. While the ghost holds the mouse, the panel turns click-through and dims, so it never blocks the ghost's clicks (the policy denies clicks on Klip). | None. |
 | P1-2 | **First-run in one screen** | Setup takes five steps today. | Keep the checklist, but grant both permissions with one button and finish with a "try this" example task. | None. |
 | P1-3 | **Readable failure messages** | CLI errors are shown raw (for example a JSON blob from a provider). | Map known errors (signed out, rate limited, model unavailable, network) to one sentence plus a fix. | None. |
 | P1-4 | **Log file with rotation** | The HLD promises a local JSON-lines log (10 MB rotation). It isn't there yet, so bug reports have nothing to attach. | Main-process logger. Never log typed text, tokens or screenshots (security rule 8). | None. |
@@ -80,4 +80,4 @@ Windows/Linux, multiple monitors, a settings sync service, telemetry. Same as th
 
 1. **Token currency for the wardrobe.** Steering lists "costume store or currency" as out of scope, but the app and `devpost.md` both have one. Either update steering, or hide the shop and unlock costumes by milestones only (the original design). Not changed here.
 2. **`devpost.md` lists Crew as a feature.** It still works, but it's now in Settings → Labs. Say so in the write-up, or turn it on by default for the demo machine.
-3. **Name and mascot.** "KiroGo" uses Kiro's name, and the pixel mascots resemble Claude Code's. Both were raised earlier as trademark risks. Check the Official Rules before the repo goes public.
+3. **Name and mascot.** The borrowed mascots are gone: every helper is Klip, an original character (HLD D35). Check the product name against the Official Rules before the repo goes public.

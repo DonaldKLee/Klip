@@ -1,7 +1,7 @@
 """Pure parts of proactive sensing: building a sample from sensor facts.
 
 A window title is read only for apps on the watch list, stripped of control characters
-and cut to 256 characters. It is sent to KiroGo's main process, matched there in memory,
+and cut to 256 characters. It is sent to Klip's main process, matched there in memory,
 and never logged or stored. Nothing here keeps history: each sample replaces the last.
 """
 

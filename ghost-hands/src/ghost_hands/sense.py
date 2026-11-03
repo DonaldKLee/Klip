@@ -1,6 +1,6 @@
 """Proactive mode's sensor helper. Run as `python -m ghost_hands --sense`.
 
-KiroGo's main process drives it over stdio:
+Klip's main process drives it over stdio:
   stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool}
                                      {"cmd": "stop"}   (closing stdin stops it too)
   stdout (one JSON object per line, at most 4 KB): {"type": "hello", "v": 1}, then a

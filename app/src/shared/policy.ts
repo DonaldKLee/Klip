@@ -2,7 +2,7 @@
  * The policy engine: a pure function from an action and context to allow, ask or deny.
  * It reads only the structured action fields that ghost-hands resolved from macOS
  * (app, target role and label, key combo), never model text, and it is configured only
- * from KiroGo's own settings. See .kiro/steering/security.md.
+ * from Klip's own settings. See .kiro/steering/security.md.
  */
 
 import type { Action, AppRef } from './protocol'
@@ -11,8 +11,8 @@ import type { ChoiceStep, Step } from './recipes'
 export type Decision = 'allow' | 'ask' | 'deny'
 
 /**
- * How often the ghost stops to ask, chosen by the user in KiroGo (never by the agent).
- * Hard limits apply in every mode: blocked apps, password fields, KiroGo itself, no task,
+ * How often the ghost stops to ask, chosen by the user in Klip (never by the agent).
+ * Hard limits apply in every mode: blocked apps, password fields, Klip itself, no task,
  * and the per-task limits are always denied.
  */
 export type ApprovalMode = 'ask_every' | 'ask_risky' | 'run_free'
@@ -67,13 +67,13 @@ export interface PolicyConfig {
 }
 
 export interface PolicyContext {
-  /** Whether a task (agent turn started from KiroGo) is running. */
+  /** Whether a task (agent turn started from Klip) is running. */
   taskActive: boolean
   actionsThisTask: number
   taskStartedAt: number
   now: number
   consecutiveErrors: number
-  /** KiroGo's own process ids: the ghost may never act on KiroGo itself. */
+  /** Klip's own process ids: the ghost may never act on Klip itself. */
   selfPids: number[]
   mode: ApprovalMode
   /** Another ghost holds the desktop. Only one ghost may observe or control it at a time. */
@@ -150,7 +150,7 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
  */
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
-  if (!ctx.taskActive) return deny('no_task', 'No task is running in KiroGo.')
+  if (!ctx.taskActive) return deny('no_task', 'No task is running in Klip.')
   if (ctx.observeOnly && action.kind !== 'observe' && action.kind !== 'wait') return deny('observe_only', 'Look-only questions just look at the screen; they never click or type.')
   if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another agent'} is using your Mac right now. Only one agent can use it at a time.`)
 
@@ -158,17 +158,17 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   const { limits } = config
   if (ctx.actionsThisTask >= limits.maxActionsPerTask) return deny('limit_actions', `This task reached its limit of ${limits.maxActionsPerTask} actions.`)
   if (ctx.now - ctx.taskStartedAt > limits.maxTaskMs) return deny('limit_time', `This task ran longer than ${Math.round(limits.maxTaskMs / 60_000)} minutes.`)
-  if (ctx.consecutiveErrors >= limits.maxConsecutiveErrors) return deny('limit_errors', `${limits.maxConsecutiveErrors} actions in a row failed, so KiroGo stopped this task.`)
+  if (ctx.consecutiveErrors >= limits.maxConsecutiveErrors) return deny('limit_errors', `${limits.maxConsecutiveErrors} actions in a row failed, so Klip stopped this task.`)
 
   const app = action.app
   // A drag touches two places; both ends are judged.
   const apps = action.kind === 'drag' ? [app, action.dropApp] : [app]
-  // 3. KiroGo itself: the ghost must never click its own approval buttons.
-  if (apps.some((a) => a && ctx.selfPids.includes(a.pid))) return deny('self', 'That’s off-limits for helpers: KiroGo itself.')
+  // 3. Klip itself: the ghost must never click its own approval buttons.
+  if (apps.some((a) => a && ctx.selfPids.includes(a.pid))) return deny('self', 'That’s off-limits for helpers: Klip itself.')
 
   // 4. Blocked apps, for every kind of action including observation.
   const blocked = apps.find((a) => a && config.blockedApps.includes(a.bundleId))
-  if (blocked) return deny('blocked_app', `${appName(blocked)} is blocked in KiroGo’s settings.`)
+  if (blocked) return deny('blocked_app', `${appName(blocked)} is blocked in Klip’s settings.`)
 
   // 5. Password fields.
   if ('target' in action && action.target?.secure) return deny('secure_field', 'That’s off-limits for helpers: password fields.')
@@ -247,7 +247,7 @@ export function stepFilePath(path: string, homeDir: string): string | null {
 }
 
 /**
- * Whether a routine step may run. Steps that affect only KiroGo (say, mood, timer) always
+ * Whether a routine step may run. Steps that affect only Klip (say, mood, timer) always
  * may. Steps that affect anything else wait for a tap unless the user ticked "without
  * asking". Steps that cost tokens (task, glance) never run without a tap. Blocked apps,
  * odd URL schemes, paths outside home or inside ~/Library, and unknown Shortcuts are

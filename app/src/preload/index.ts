@@ -49,6 +49,7 @@ const api: KiroGoApi = {
   refreshModels: (agent, force) => ipcRenderer.invoke(CH.refreshModels, agent, force),
   clearHistory: (id) => ipcRenderer.invoke(CH.clearHistory, id),
   renameGhost: (id, name) => ipcRenderer.invoke(CH.renameGhost, id, name),
+  setGhostLook: (id, look) => ipcRenderer.invoke(CH.setGhostLook, id, look),
   newChat: (id) => ipcRenderer.invoke(CH.newChat, id),
   onPanelShown: (listener) => subscribe<{ view: 'chat' | 'settings' }>(CH.panelShown, listener),
   setLab: (id, on) => ipcRenderer.invoke(CH.setLab, id, on),

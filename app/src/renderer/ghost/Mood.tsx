@@ -1,6 +1,6 @@
 /**
  * Mood overlays, drawn in the sprite's own 256 × 256 coordinates (like costumes), so they
- * scale with the mascot and sit on its measured eyes (mascot-geometry.ts).
+ * scale with Klip and sit on its measured eyes (mascot-geometry.ts).
  *
  * - energetic: sparkles by the head
  * - ok: nothing
@@ -8,8 +8,8 @@
  * - bored: half-closed eyelids and a "…" thought
  * - sleeping: closed eyes and floating z's
  *
- * Eyelids are drawn only where the eyes were measured well (`eyes.lids`): not over the
- * Codex plushes' dark glasses. Every mood is also said in text next to the helper.
+ * Eyelids are drawn only where the eyes were measured well (`eyes.lids`). Every mood is
+ * also said in text next to the helper.
  */
 
 import type { Mood } from '@shared/usage'

@@ -3,8 +3,8 @@
  * stdio, one long-lived process and session per conversation.
  *
  * ghost-hands is passed in `session/new`, so the user's other MCP servers are not loaded
- * for KiroGo sessions. Permission requests for ghost-hands and read-only tools are
- * granted (KiroGo's policy engine gates every ghost-hands action); anything else, such as
+ * for Klip sessions. Permission requests for ghost-hands and read-only tools are
+ * granted (Klip's policy engine gates every ghost-hands action); anything else, such as
  * shell commands or file edits, is declined.
  *
  * Status: written against the ACP spec. Not yet verified against a live kiro-cli; see
@@ -20,7 +20,7 @@ import { ghostBrief, isGhostHandsTool } from './types'
 type Json = Record<string, any>
 
 const READ_ONLY_KINDS = new Set(['read', 'search', 'think', 'fetch'])
-/** Kiro CLI may not report token counts; then KiroGo estimates them from the text. */
+/** Kiro CLI may not report token counts; then Klip estimates them from the text. */
 const CHARS_PER_TOKEN = 4
 
 interface KiroTurn {
@@ -204,7 +204,7 @@ export class KiroBackend implements Backend {
         this.onPermission(msg.id, msg.params ?? {})
       } else if ('id' in msg && msg.method) {
         // A request we don't support (we advertised no fs or terminal capability).
-        this.write({ id: msg.id, error: { code: -32601, message: 'Not supported by KiroGo' } })
+        this.write({ id: msg.id, error: { code: -32601, message: 'Not supported by Klip' } })
       }
     }
   }
@@ -232,7 +232,7 @@ export class KiroBackend implements Backend {
     const allowed = isGhostHandsTool(JSON.stringify(tool)) || READ_ONLY_KINDS.has(String(tool.kind ?? ''))
     const pick = (kinds: string[]) => options.find((o) => kinds.includes(o.kind))
     const option = allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
-    if (!allowed) this.turn?.handlers.onNotice(`The agent asked to use “${String(tool.title ?? 'a tool')}”. KiroGo only allows desktop and read-only tools, so it said no.`)
+    if (!allowed) this.turn?.handlers.onNotice(`The agent asked to use “${String(tool.title ?? 'a tool')}”. Klip only allows desktop and read-only tools, so it said no.`)
     this.write({ id, result: { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } } })
   }
 

@@ -2,7 +2,7 @@
  * Helper personalities. The pace is shown as the Brain level (Fast, Smart, Smartest).
  * A helper is General (no traits, the CLI's own defaults) until the
  * user gives it a pace and up to three traits. Pace also picks the model where the agent
- * CLI lets KiroGo choose: Claude Code's Haiku, Sonnet or Opus, or Codex's reasoning
+ * CLI lets Klip choose: Claude Code's Haiku, Sonnet or Opus, or Codex's reasoning
  * effort. Traits only change how the ghost works, through one line added to each prompt.
  * Nothing here touches the policy engine: a trait never makes a ghost allowed to do more.
  */

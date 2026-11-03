@@ -16,7 +16,7 @@ import { app, globalShortcut, powerMonitor, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
-import { MAX_GHOSTS, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
+import { MAX_GHOSTS, changeLook, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
@@ -49,7 +49,7 @@ import { MenuBar } from './tray'
 import { Windows } from './windows'
 
 const SETTLE_MS = 2600
-const SETUP_MESSAGE = 'Finish setup in KiroGo to wake your agent.'
+const SETUP_MESSAGE = 'Finish setup in Klip to wake your agent.'
 const MAX_PROMPT_CHARS = 4000
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
@@ -560,7 +560,7 @@ export class Controller {
   }
 
   async openPermissionSettings(kind: keyof Permissions): Promise<void> {
-    // Probing with prompt adds KiroGo to the list in System Settings, so the user only flips a switch.
+    // Probing with prompt adds Klip to the list in System Settings, so the user only flips a switch.
     if (this.uv) await probe(this.uv, true).catch(() => undefined)
     await shell.openExternal(PERMISSION_URLS[kind])
   }
@@ -714,7 +714,7 @@ export class Controller {
     s.renamedFrom = null
     // The personality goes with every turn, so a change applies from the next message.
     const personality = parsePersonality(s.record.personality)
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: KiroGo blocks every click, keystroke, scroll and app launch for you.)\n' : ''}`
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     const full = `${preamble}${preamble ? '\n' : ''}${attachmentPrompt(saved)}${prompt}`
     // The model the user picked, if it belongs to this CLI (and Kiro still offers it).
@@ -884,6 +884,20 @@ export class Controller {
     return { ok: true }
   }
 
+  /** A helper's color. It keeps its name and outfit; colors stay one per open helper. */
+  setGhostLook(sessionId: unknown, look: unknown): { ok: true } | { ok: false; error: string } {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || !isLook(look)) return { ok: false, error: 'That agent is gone.' }
+    if (look === s.record.look) return { ok: true }
+    const holder = [...this.sessions.values()].find((o) => o.record.look === look)
+    if (holder) return { ok: false, error: `${holder.record.name} already has that color.` }
+    this.looks = changeLook(this.looks, s.record.look, look)
+    s.record = { ...s.record, look }
+    this.saveSessions()
+    this.emit()
+    return { ok: true }
+  }
+
   setGhostHidden(sessionId: unknown, hidden: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof hidden !== 'boolean') return
@@ -965,7 +979,7 @@ export class Controller {
       const pick = pickHelper(s.id, members, r.helper, this.sessions.size < MAX_GHOSTS)
       if (pick.kind === 'error') return fail(pick.message)
       const helper = pick.kind === 'new' ? this.createGhost(false) : (this.sessions.get(pick.id) ?? null)
-      if (!helper) return fail('KiroGo could not open a helper ghost.')
+      if (!helper) return fail('Klip could not open a helper ghost.')
       const job: CrewJob = { id: `j${randomUUID().slice(0, 8)}`, leadId: s.id, helperId: helper.id, leadTaskId: task.id, taskId: '', task: r.task, status: 'running', result: '', startedAt: Date.now() }
       this.jobs.set(job.id, job)
       task.delegated += 1

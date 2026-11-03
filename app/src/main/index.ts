@@ -1,9 +1,12 @@
 import { app, ipcMain, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
+import { join } from 'node:path'
 import { CH } from './channels'
 import { Controller } from './controller'
 import { cleanProactiveLeftovers } from './proactive/cleanup'
 
-app.setName('KiroGo')
+app.setName('Klip')
+// Data stays in the folder from before the rename, so chats, settings and the agent hook script keep working.
+app.setPath('userData', join(app.getPath('appData'), 'KiroGo'))
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -74,6 +77,7 @@ app.whenReady().then(async () => {
   handle(CH.refreshModels, (_e, agent, force) => c.refreshModels(agent, force))
   handle(CH.clearHistory, (_e, id) => c.clearHistory(id))
   handle(CH.renameGhost, (_e, id, name) => c.renameGhost(id, name))
+  handle(CH.setGhostLook, (_e, id, look) => c.setGhostLook(id, look))
   handle(CH.newChat, (_e, id) => c.newChat(id))
   handle(CH.setLab, (_e, id, on) => c.setLab(id, on))
   handle(CH.hidePanel, () => c.hidePanel())
@@ -92,7 +96,7 @@ app.whenReady().then(async () => {
 
   await c.start()
 
-  // Development aid: KIROGO_CAPTURE_DIR=/some/dir saves screenshots of KiroGo's own
+  // Development aid: KIROGO_CAPTURE_DIR=/some/dir saves screenshots of Klip's own
   // windows (not the desktop) a few seconds after launch, for UI review.
   const captureDir = process.env.KIROGO_CAPTURE_DIR
   if (captureDir && !app.isPackaged) {

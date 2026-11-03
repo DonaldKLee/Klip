@@ -28,7 +28,7 @@ class FakeDesktop:
     on_cursor: Any = None  # hook called on every cursor read, to simulate a moving hand
     front: int = BROWSER.pid
     activations: list[int] = field(default_factory=list)
-    # Simulates KiroGo's panel holding system focus (after the user clicked Approve).
+    # Simulates Klip's panel holding system focus (after the user clicked Approve).
     focused_app: AppInfo | None = None
     kirogo_focus: RawElement | None = None
     # Where each app's windows are; apps not listed have a window here.

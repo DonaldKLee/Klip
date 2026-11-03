@@ -92,7 +92,7 @@ export class SensorHost implements SensorSource {
   private spawn(): void {
     const uv = this.uv()
     if (!uv) {
-      this.problemText = 'Proactive mode needs KiroGo’s desktop tools. Finish setup first.'
+      this.problemText = 'Proactive mode needs Klip’s desktop tools. Finish setup first.'
       return
     }
     const dir = ghostHandsDir()
@@ -132,7 +132,7 @@ export class SensorHost implements SensorSource {
       if (!this.wanted) return
       const now = Date.now()
       this.failures = [...this.failures.filter((t) => now - t < 5 * 60_000), now]
-      if (this.failures.length >= 3) this.problemText = 'Proactive is paused: its sensors stopped. KiroGo keeps trying.'
+      if (this.failures.length >= 3) this.problemText = 'Proactive is paused: its sensors stopped. Klip keeps trying.'
       this.log('sensor_exit')
       const wait = BACKOFF_S[Math.min(this.attempt++, BACKOFF_S.length - 1)]! * 1000
       this.restartTimer = setTimeout(() => {

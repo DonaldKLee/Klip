@@ -2,7 +2,7 @@
  * Codex CLI backend: one `codex exec --json` process per turn, resumed by thread id.
  *
  * Runs with --ignore-user-config so that only ghost-hands is connected: tools from the
- * user's other MCP servers would bypass KiroGo's policy engine. Shell commands run in
+ * user's other MCP servers would bypass Klip's policy engine. Shell commands run in
  * Codex's read-only sandbox.
  */
 
@@ -56,7 +56,7 @@ export class CodexBackend implements Backend {
       `mcp_servers.${m.name}.startup_timeout_sec=120`,
       // A tool call can wait up to 60 s for the user's approval.
       `mcp_servers.${m.name}.tool_timeout_sec=150`,
-      // KiroGo's own policy engine decides; Codex should not ask a second time.
+      // Klip's own policy engine decides; Codex should not ask a second time.
       `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
       ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
     ].flatMap((c) => ['-c', c])
@@ -70,7 +70,7 @@ export class CodexBackend implements Backend {
         : ['exec', ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
 
     this.cancelled = false
-    // KIROGO_HELPER tells KiroGo's own agent-signal hook to stay quiet: this run is a helper's.
+    // KIROGO_HELPER tells Klip's own agent-signal hook to stay quiet: this run is a helper's.
     const child = spawn(bin, args, { cwd: ctx.cwd, env: childEnv({ KIROGO_HELPER: '1' }), stdio: ['ignore', 'pipe', 'pipe'] })
     this.child = child
     let buffer = ''
@@ -157,7 +157,7 @@ export class CodexBackend implements Backend {
     return this.threadId
   }
 
-  /** `codex exec resume <id>` picks the thread up, also after KiroGo restarts. */
+  /** `codex exec resume <id>` picks the thread up, also after Klip restarts. */
   resumeFrom(ref: string): void {
     this.threadId = ref
   }

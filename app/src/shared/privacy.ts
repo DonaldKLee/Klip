@@ -36,7 +36,7 @@ export const WIPE_WORDS: Record<WipeReason, string> = {
   sleep: 'Mac went to sleep',
   lock: 'screen locked',
   shutdown: 'logged out',
-  quit: 'KiroGo quit',
+  quit: 'Klip quit',
   off: 'proactive mode turned off',
   user: 'you wiped it',
 }

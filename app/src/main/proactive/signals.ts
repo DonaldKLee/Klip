@@ -1,9 +1,9 @@
 /**
- * Agent signals (docs/10-proactive-mode-lld.md, section 4): KiroGo's hook script writes one
+ * Agent signals (docs/10-proactive-mode-lld.md, section 4): Klip's hook script writes one
  * small file per event into the spool folder from the user's own Claude Code or Codex
  * sessions. Every file is deleted as it is read, valid or not; at most 20 a minute are
- * read and the rest deleted unread. Signals from KiroGo's own helpers never arrive: the
- * script exits when KIROGO_HELPER is set, which KiroGo sets for every agent CLI it runs.
+ * read and the rest deleted unread. Signals from Klip's own helpers never arrive: the
+ * script exits when KIROGO_HELPER is set, which Klip sets for every agent CLI it runs.
  */
 
 import { readFileSync, readdirSync, rmSync, statSync, watch, type FSWatcher } from 'node:fs'

@@ -180,3 +180,24 @@ p {
     transform: scaleX(0);
   }
 }
+
+/* ---- The Klip logo: app icon and wordmark (shared/KlipLogo.tsx) ---- */
+
+.klip-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  color: var(--text-1);
+}
+
+.klip-logo img {
+  display: block;
+  flex: none;
+}
+
+/* The svg includes the p's tail; nudge it down so the letters, not the box, sit centered. */
+.wordmark {
+  display: block;
+  flex: none;
+  transform: translateY(12.5%);
+}

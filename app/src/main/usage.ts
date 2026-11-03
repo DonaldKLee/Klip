@@ -8,7 +8,7 @@
  * - Codex: `codex app-server`, JSON-RPC `initialize` then `account/rateLimits/read`
  *
  * Checked at launch, every ten minutes, a minute after each task (when it changed), and
- * when the user presses Check now. Commands run in KiroGo's own folder, never the user's.
+ * when the user presses Check now. Commands run in Klip's own folder, never the user's.
  */
 
 import { execFile, spawn } from 'node:child_process'

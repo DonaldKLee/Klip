@@ -1,6 +1,6 @@
-"""Voice dictation for KiroGo, transcribed on this Mac with Apple's Speech framework.
+"""Voice dictation for Klip, transcribed on this Mac with Apple's Speech framework.
 
-Run as `python -m ghost_hands --dictate`. KiroGo's main process drives it over stdio:
+Run as `python -m ghost_hands --dictate`. Klip's main process drives it over stdio:
 
   stdin  (one JSON object per line): {"cmd": "start"} | {"cmd": "stop"} | {"cmd": "cancel"}
   stdout (one JSON object per line):
@@ -32,7 +32,7 @@ NOT_DETERMINED, DENIED, RESTRICTED, AUTHORIZED = 0, 1, 2, 3
 LEVEL_INTERVAL_S = 1 / 15
 # After stop, wait this long for the recognizer's final result, then use the last partial.
 FINAL_GRACE_S = 1.5
-USAGE = "KiroGo turns your voice into a message for your ghost, on this Mac."
+USAGE = "Klip turns your voice into a message for your ghost, on this Mac."
 
 
 def emit(obj: dict) -> None:
@@ -82,14 +82,14 @@ class Dictation:
     def _with_permissions(self, then) -> None:
         mic = AV.AVCaptureDevice.authorizationStatusForMediaType_(AV.AVMediaTypeAudio)
         if mic in (DENIED, RESTRICTED):
-            emit({"type": "error", "code": "microphone", "message": "KiroGo can't use the microphone. Allow it in System Settings, Privacy & Security, Microphone."})
+            emit({"type": "error", "code": "microphone", "message": "Klip can't use the microphone. Allow it in System Settings, Privacy & Security, Microphone."})
             return
         if mic == NOT_DETERMINED:
             AV.AVCaptureDevice.requestAccessForMediaType_completionHandler_(AV.AVMediaTypeAudio, lambda ok: on_main(lambda: self._with_permissions(then)))
             return
         speech = Speech.SFSpeechRecognizer.authorizationStatus()
         if speech in (DENIED, RESTRICTED):
-            emit({"type": "error", "code": "speech", "message": "KiroGo can't use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition."})
+            emit({"type": "error", "code": "speech", "message": "Klip can't use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition."})
             return
         if speech == NOT_DETERMINED:
             Speech.SFSpeechRecognizer.requestAuthorization_(lambda status: on_main(lambda: self._with_permissions(then)))

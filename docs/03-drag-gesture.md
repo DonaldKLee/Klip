@@ -76,7 +76,7 @@ New action kind on the bridge, validated in `app/src/shared/protocol.ts`:
 
 The policy engine treats it as an input action, and judges both ends:
 
-- Deny if either app is KiroGo itself or a blocked app, or either target is a password field.
+- Deny if either app is Klip itself or a blocked app, or either target is a password field.
 - Ask if either app is an ask app, or either label contains a risky word ("Drag Report.pdf onto Trash?").
 - Otherwise allow. Approval modes apply as for any input action: Ask every time asks, Run free turns asks into allows and never relaxes a deny.
 

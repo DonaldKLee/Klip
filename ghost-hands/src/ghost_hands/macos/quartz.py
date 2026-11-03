@@ -193,7 +193,7 @@ class QuartzDesktop:
         return out.getvalue()
 
     def _capture_without(self, exclude_pids: set[int]) -> Image.Image | None:
-        """Composite every on-screen window except KiroGo's into one image of the work
+        """Composite every on-screen window except Klip's into one image of the work
         display. Returns None if macOS refuses, and the caller falls back to a full grab."""
         try:
             own = {os.getpid(), *exclude_pids}

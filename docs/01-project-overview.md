@@ -1,4 +1,4 @@
-# KiroGo: Project Overview (PR/FAQ)
+# Klip: Project Overview (PR/FAQ)
 
 | Field | Value |
 |---|---|
@@ -20,35 +20,35 @@ Tenets guide decisions when two good options conflict. Unless you know better on
 1. **Visible over magical.** The user can always see what the ghost is doing and where it is about to act. The ghost's movement on screen reflects real actions, never decorative choreography.
 2. **The user takes control back in under one second.** Pressing Esc or moving the mouse stops the ghost immediately, every time.
 3. **The model proposes, the policy decides.** The AI can ask to click or type. A local policy engine, outside the model's control, decides whether that is allowed, needs approval, or is blocked.
-4. **Local by default, honest about the cloud.** KiroGo stores everything on the Mac. Screenshots and prompts go only to the model provider behind the agent CLI the user chose, and the app says so plainly.
+4. **Local by default, honest about the cloud.** Klip stores everything on the Mac. Screenshots and prompts go only to the model provider behind the agent CLI the user chose, and the app says so plainly.
 5. **One great flow before many flows.** A single cross-app task that works every time beats ten that work sometimes.
 
 ---
 
 ## 2. Press release
 
-### KiroGo brings the desktop assistant back from the dead, and this time it does the work
+### Klip brings the desktop assistant back from the dead, and this time it does the work
 
 *A friendly ghost lives on your Mac, reads your screen, and clicks, types and files things for you while you watch.*
 
-**ONLINE, December 4, 2026.** Today we are launching KiroGo, a desktop companion for macOS that turns the AI coding agents developers already use into hands that can operate any app on their Mac.
+**ONLINE, December 4, 2026.** Today we are launching Klip, a desktop companion for macOS that turns the AI coding agents developers already use into hands that can operate any app on their Mac.
 
 In the late 1990s, desktop assistants like Clippy and Microsoft Agent offered to help but could only point at menus. They were retired because they interrupted people without being useful. Today, AI agents are capable, but they mostly live inside terminals and chat windows. They can write code, yet they cannot fill in a web form, rename a stack of downloads, or copy numbers from a PDF into a spreadsheet unless someone has built an API for that exact app.
 
-KiroGo closes that gap. A small ghost floats at the edge of the screen. Click it and a chat panel opens. Ask it to "copy the totals from invoice.pdf into the expense form and file the PDF in Receipts," and the ghost gets to work. It looks at the screen, reads the names of buttons and fields through macOS accessibility, then glides to each target and takes over the cursor to click and type. You see every step as it happens. Anything risky, such as pressing Send, typing into a password field, or acting inside System Settings, is either paused for your approval or blocked outright. Press Esc or move your mouse, and the ghost lets go instantly.
+Klip closes that gap. A small ghost floats at the edge of the screen. Click it and a chat panel opens. Ask it to "copy the totals from invoice.pdf into the expense form and file the PDF in Receipts," and the ghost gets to work. It looks at the screen, reads the names of buttons and fields through macOS accessibility, then glides to each target and takes over the cursor to click and type. You see every step as it happens. Anything risky, such as pressing Send, typing into a password field, or acting inside System Settings, is either paused for your approval or blocked outright. Press Esc or move your mouse, and the ghost lets go instantly.
 
-KiroGo does not ship its own AI. It wraps the agent CLI you already have, starting with Kiro CLI, and gives it a new set of tools through the Model Context Protocol (MCP). During ghost tasks KiroGo connects only its own desktop tools, because tools from other MCP servers would bypass its safety checks. Letting vetted servers through is planned after launch.
+Klip does not ship its own AI. It wraps the agent CLI you already have, starting with Kiro CLI, and gives it a new set of tools through the Model Context Protocol (MCP). During ghost tasks Klip connects only its own desktop tools, because tools from other MCP servers would bypass its safety checks. Letting vetted servers through is planned after launch.
 
 You can keep up to five ghosts at once, each with its own name, color and conversation, so one can research while another fills in a form. Every ghost wears a name tag and shows at a glance whether it is thinking, working or waiting for you. Only one ghost uses the desktop at a time; the others keep chatting until it is free. Idle ghosts drift around and visit each other.
 
 The more the ghost helps, the more of its personality comes out. Completing milestones unlocks costumes: a witch hat for its first cross-app task, a vampire cape the first time you deny one of its requests, Frankenstein bolts for a task that spans three apps.
 
-"I wanted the assistant we were promised in 1997," said Donald Lee, creator of KiroGo. "Something friendly that lives on your desktop and actually does the boring part, while you stay in charge."
+"I wanted the assistant we were promised in 1997," said Donald Lee, creator of Klip. "Something friendly that lives on your desktop and actually does the boring part, while you stay in charge."
 
 > "I process a dozen receipts a week. I used to retype every total into our expense tool by hand. Now I drop the PDFs in a folder and watch the ghost do it, and it stops and asks before it hits Submit."
 > *Illustrative customer quote*
 
-KiroGo is open source under the MIT license and available today for macOS 14 and later. To get started, install Kiro CLI, download KiroGo from GitHub, and grant the Accessibility and Screen Recording permissions it asks for on first launch.
+Klip is open source under the MIT license and available today for macOS 14 and later. To get started, install Kiro CLI, download Klip from GitHub, and grant the Accessibility and Screen Recording permissions it asks for on first launch.
 
 ---
 
@@ -56,7 +56,7 @@ KiroGo is open source under the MIT license and available today for macOS 14 and
 
 ```mermaid
 flowchart LR
-    A["Install KiroGo<br/>and Kiro CLI"] --> B["First launch:<br/>grant Accessibility and<br/>Screen Recording"]
+    A["Install Klip<br/>and Kiro CLI"] --> B["First launch:<br/>grant Accessibility and<br/>Screen Recording"]
     B --> C["Ghost appears<br/>at screen edge"]
     C --> D["Click ghost,<br/>describe a task"]
     D --> E["Ghost observes screen<br/>and plans"]
@@ -75,17 +75,17 @@ flowchart LR
 
 ## 4. External FAQ (customers)
 
-**What can KiroGo do?**
+**What can Klip do?**
 It operates other Mac apps the way a person would: it looks at the screen, clicks, types, scrolls, presses shortcuts and opens apps. It works best on repetitive tasks that cross apps with no API between them, for example moving data from a PDF into a web form, renaming and filing downloads, or collecting information from several windows into a note.
 
 **What do I need?**
 A Mac running macOS 14 or later, Kiro CLI installed and signed in, and two macOS permissions: Accessibility (to control the mouse and keyboard and read button names) and Screen Recording (to see the screen).
 
 **Which AI does it use?**
-Whichever model your agent CLI uses. KiroGo starts the CLI for you and adds its desktop tools. Codex CLI also works today. Claude Code support is planned after launch.
+Whichever model your agent CLI uses. Klip starts the CLI for you and adds its desktop tools. Codex CLI also works today. Claude Code support is planned after launch.
 
 **Does my data leave my Mac?**
-KiroGo stores conversations, action history and settings only on your Mac. To decide what to click, the agent sends screenshots and your instructions to the model provider behind your CLI. KiroGo shows this disclosure on first launch and in Settings. It never reads or types into password fields.
+Klip stores conversations, action history and settings only on your Mac. To decide what to click, the agent sends screenshots and your instructions to the model provider behind your CLI. Klip shows this disclosure on first launch and in Settings. It never reads or types into password fields.
 
 **How do I stop it?**
 Press Esc or move your mouse. The ghost stops within one second and cancels the current task. You can also click Stop in the chat panel or quit from the menu bar.
@@ -100,7 +100,7 @@ Costumes unlock when the ghost reaches milestones, like finishing its first task
 Not at launch. The design keeps platform code in one place so ports are possible later.
 
 **How much does it cost?**
-KiroGo is free and open source. Your agent CLI's normal usage costs apply.
+Klip is free and open source. Your agent CLI's normal usage costs apply.
 
 ---
 
@@ -135,7 +135,7 @@ A mobile companion, Windows or Linux support, more than five ghosts or more than
 The repository's `.kiro` folder will contain steering docs, one spec per component, hooks that run tests on save, and property-based tests for the coordinate mapping, policy engine and state machines. The product itself is an MCP server that Kiro CLI uses, and we will use it from Kiro during development to test UI flows.
 
 **Is the name a problem?**
-Possibly. "KiroGo" could read as an official Kiro product. This is an open question to check against the Official Rules before the repository goes public. Renaming is a two-way door until the demo video is recorded.
+Possibly. "Klip" could read as an official Kiro product. This is an open question to check against the Official Rules before the repository goes public. Renaming is a two-way door until the demo video is recorded.
 
 **What if the live demo fails?**
 The submission video is recorded, not live. We will record several runs of the hero task and keep a known-good build tagged in Git.

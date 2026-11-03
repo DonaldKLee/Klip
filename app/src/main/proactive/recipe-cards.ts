@@ -2,7 +2,7 @@
  * "Save this routine?" cards (docs/10-proactive-mode-lld.md, section 8.4). A queue like
  * Approvals: each card expires after 60 s (security rule 5), and an expiry is a no. Only
  * `resolve`, called from the panel, can set `auto`, and only when a step reaches outside
- * KiroGo; a proposal can never set it.
+ * Klip; a proposal can never set it.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -46,7 +46,7 @@ export class RecipeCards {
   resolve(id: unknown, approved: unknown, auto: unknown): void {
     if (typeof id !== 'string' || typeof approved !== 'boolean') return
     const p = this.pending.get(id)
-    // "Do this without asking" exists only for steps outside KiroGo, and only on a yes.
+    // "Do this without asking" exists only for steps outside Klip, and only on a yes.
     this.finish(id, approved ? 'approved' : 'declined', approved && auto === true && Boolean(p?.view.hasExternal))
   }
 

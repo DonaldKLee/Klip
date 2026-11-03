@@ -1,12 +1,12 @@
 /**
  * Connect Claude Code or Codex to proactive mode (docs/10-proactive-mode-lld.md, 4.2–4.3):
- * add hook entries that run KiroGo's signal script, so "Agent finished" can fire for the
+ * add hook entries that run Klip's signal script, so "Agent finished" can fire for the
  * user's own agent sessions.
  *
  * Files: Claude Code `~/.claude/settings.json` (its `hooks` key), Codex `~/.codex/hooks.json`
  * (same layout). Install refuses invalid JSON, never edits or reorders the user's own
  * entries, shows a diff, backs the file up, and writes atomically only after the user
- * confirms. Uninstall removes only entries that run KiroGo's script.
+ * confirms. Uninstall removes only entries that run Klip's script.
  *
  * Codex events are limited to the ones confirmed in a real hooks.json (spike SP-5): Stop and
  * PostToolUse. Claude Code's events are the documented ones (spike SP-4).
@@ -24,11 +24,11 @@ export const HOOK_EVENTS: Record<HookAgent, Record<string, string>> = {
   codex: { PostToolUse: 'working', Stop: 'stop' },
 }
 
-/** The script KiroGo installs. It never reads the agent's input and never blocks it. */
+/** The script Klip installs. It never reads the agent's input and never blocks it. */
 export const SIGNAL_SCRIPT = `#!/bin/sh
-# KiroGo agent signal. Never blocks the agent CLI and never reads its input.
+# Klip agent signal. Never blocks the agent CLI and never reads its input.
 cat >/dev/null 2>&1
-# KiroGo's own helpers: KiroGo already knows their state.
+# Klip's own helpers: Klip already knows their state.
 [ -n "$KIROGO_HELPER" ] && exit 0
 case "$1" in claude|codex) ;; *) exit 0 ;; esac
 case "$2" in working|waiting|stop|session_start|session_end) ;; *) exit 0 ;; esac
@@ -55,21 +55,21 @@ function ours(group: Group, script: string): boolean {
   return Array.isArray(group.hooks) && group.hooks.some((h) => typeof h.command === 'string' && h.command.startsWith(shellQuote(script)))
 }
 
-/** The settings with KiroGo's entries added after the user's own. Pure. Throws on a shape it won't touch. */
+/** The settings with Klip's entries added after the user's own. Pure. Throws on a shape it won't touch. */
 export function addHooks(settings: Json, agent: HookAgent, script: string): Json {
   const hooks = settings.hooks === undefined ? {} : settings.hooks
-  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('Its "hooks" setting isn’t an object, so KiroGo won’t change it.')
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('Its "hooks" setting isn’t an object, so Klip won’t change it.')
   const next: Json = { ...(hooks as Json) }
   for (const [event, signal] of Object.entries(HOOK_EVENTS[agent])) {
     const list = next[event] === undefined ? [] : next[event]
-    if (!Array.isArray(list)) throw new Error(`Its "${event}" hooks aren’t a list, so KiroGo won’t change them.`)
+    if (!Array.isArray(list)) throw new Error(`Its "${event}" hooks aren’t a list, so Klip won’t change them.`)
     const kept = (list as Group[]).filter((g) => !ours(g, script))
     next[event] = [...kept, { hooks: [{ type: 'command', command: commandFor(script, agent, signal), timeout: 5 }] }]
   }
   return { ...settings, hooks: next }
 }
 
-/** The settings without any entry that runs KiroGo's script. Pure. */
+/** The settings without any entry that runs Klip's script. Pure. */
 export function removeHooks(settings: Json, script: string): Json {
   const hooks = settings.hooks
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return settings
@@ -138,7 +138,7 @@ export class AgentHooks {
       settings = before.trim() ? (JSON.parse(before) as Json) : {}
       if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error()
     } catch {
-      return { error: `${path} isn’t valid JSON, so KiroGo won’t touch it. Fix it, then try again.` }
+      return { error: `${path} isn’t valid JSON, so Klip won’t touch it. Fix it, then try again.` }
     }
     let after: string
     try {
@@ -157,7 +157,7 @@ export class AgentHooks {
     if (!p) return { ok: false, error: 'That change expired. Try again.' }
     this.pending.delete(confirmId as string)
     const now = existsSync(p.path) ? readFileSync(p.path, 'utf8') : ''
-    if (now !== p.before) return { ok: false, error: 'The file changed since KiroGo read it. Try again.' }
+    if (now !== p.before) return { ok: false, error: 'The file changed since Klip read it. Try again.' }
     mkdirSync(dirname(this.script), { recursive: true, mode: 0o700 })
     writeFileSync(this.script, SIGNAL_SCRIPT, { mode: 0o700 })
     chmodSync(this.script, 0o700)

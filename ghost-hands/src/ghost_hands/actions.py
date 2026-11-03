@@ -70,7 +70,7 @@ class Actuator:
         self._sleep = sleep
         self._exclude = exclude_pids if exclude_pids is not None else _pids_from_env()
         # The app the ghost is working in: from the latest observation or click. Keys and
-        # text go here even if KiroGo's panel took focus while the user approved something.
+        # text go here even if Klip's panel took focus while the user approved something.
         self._work_app: AppInfo | None = None
 
     # ---- shared steps -----------------------------------------------------------
@@ -84,7 +84,7 @@ class Actuator:
         if not decision.allowed:
             if decision.reason == "aborted":
                 self.bridge.check_abort()
-            raise ToolError(ErrorCode.POLICY_DENIED, decision.reason or "KiroGo did not allow this action")
+            raise ToolError(ErrorCode.POLICY_DENIED, decision.reason or "Klip did not allow this action")
 
     def _check_user(self, expected) -> None:
         """Abort if the user pressed Stop or moved the mouse away from where we put it.
@@ -157,7 +157,7 @@ class Actuator:
 
     def _input_target(self):
         """The focused element and app for keys and text. Reads the work app's focus
-        directly, so it is right even while KiroGo's panel is the active app."""
+        directly, so it is right even while Klip's panel is the active app."""
         app = self._work_app
         if app is None or app.pid <= 0:
             return self.desktop.focused_element(None)
@@ -180,7 +180,7 @@ class Actuator:
     def _require_permission(self, name: str) -> None:
         if not self.desktop.permissions().get(name, False):
             pretty = {"accessibility": "Accessibility", "screenRecording": "Screen Recording"}[name]
-            raise ToolError(ErrorCode.PERMISSION_MISSING, f"macOS {pretty} permission is not granted to KiroGo")
+            raise ToolError(ErrorCode.PERMISSION_MISSING, f"macOS {pretty} permission is not granted to Klip")
 
     # ---- tools ------------------------------------------------------------------
 
@@ -367,7 +367,7 @@ class Actuator:
 
     def crew_delegate(self, task: str, helper: str | None = None) -> str:
         """Hand one part of the task to another ghost. Lead ghosts in crew mode only;
-        KiroGo enforces that, and the limits, in code."""
+        Klip enforces that, and the limits, in code."""
         self.bridge.ensure_connected()
         if not isinstance(task, str) or not task.strip():
             raise ToolError(ErrorCode.INVALID_ARGUMENT, "task is empty")
@@ -391,7 +391,7 @@ class Actuator:
         return json.dumps(data, ensure_ascii=False)
 
     def propose_recipe(self, recipe: Any) -> str:
-        """Propose a routine. KiroGo checks it, shows the user a card, and saves it only if
+        """Propose a routine. Klip checks it, shows the user a card, and saves it only if
         they approve. Proposals can't make a routine run without asking."""
         self.bridge.ensure_connected()
         if not isinstance(recipe, dict):
@@ -402,20 +402,20 @@ class Actuator:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, "recipe must be plain JSON") from exc
         if size > MAX_RECIPE_BYTES:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, f"recipe is larger than {MAX_RECIPE_BYTES} bytes")
-        # The card waits up to 60 s; wait a little longer so KiroGo's expiry decides.
+        # The card waits up to 60 s; wait a little longer so Klip's expiry decides.
         status, error = self.bridge.recipe(recipe, 75)
         self.bridge.check_abort()
         if status == "invalid":
-            raise ToolError(ErrorCode.INVALID_ARGUMENT, error or "KiroGo couldn't read that routine")
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, error or "Klip couldn't read that routine")
         if status == "refused":
-            raise ToolError(ErrorCode.RECIPE_REFUSED, error or "KiroGo refused this routine")
+            raise ToolError(ErrorCode.RECIPE_REFUSED, error or "Klip refused this routine")
         return json.dumps({"status": status})
 
     def _crew(self, request: dict[str, Any], timeout_s: float) -> Any:
         ok, data, error = self.bridge.crew(request, timeout_s)
         self.bridge.check_abort()
         if not ok:
-            raise ToolError(ErrorCode.CREW_REFUSED, error or "KiroGo refused this crew request")
+            raise ToolError(ErrorCode.CREW_REFUSED, error or "Klip refused this crew request")
         return data
 
     def type_text(self, text: str) -> str:
@@ -427,7 +427,7 @@ class Actuator:
         self._require_permission("accessibility")
         focused, app = self._input_target()
         if focused is not None and focused.secure:
-            raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; KiroGo never types into it")
+            raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; Klip never types into it")
         target_info = {"role": focused.role, "label": focused.label, "secure": False} if focused else None
         rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text})
 

@@ -4,7 +4,7 @@
 
 Status: implemented. Related HLD decisions: D18 to D21.
 
-KiroGo was a chat panel beside a ghost. These four features make it something you use mid-task without opening anything: summon it from any app, talk instead of typing, ask about what you are looking at, and let several ghosts split one job.
+Klip was a chat panel beside a ghost. These four features make it something you use mid-task without opening anything: summon it from any app, talk instead of typing, ask about what you are looking at, and let several ghosts split one job.
 
 ## 1. Quick bar
 
@@ -21,8 +21,8 @@ KiroGo was a chat panel beside a ghost. These four features make it something yo
 
 - **Engine:** Apple's Speech framework in `ghost_hands/dictation.py`, run as `python -m ghost_hands --dictate`. On-device recognition is required whenever the Mac supports it (`requiresOnDeviceRecognition`), with automatic punctuation. Audio is never written to disk.
 - **Protocol:** NDJSON over the helper's stdio. Commands `start`, `stop`, `cancel`; events `state`, `partial`, `final`, `level`, `error`. `main/dictation.ts` starts the helper on first use and relays events to the window that started dictation.
-- **Permissions:** Electron asks for the microphone first, so the prompt names KiroGo. The helper asks for Speech Recognition. If macOS ends the helper for a missing usage description, the UI explains how to allow it.
-- **Boundary:** dictation only fills KiroGo's own text boxes. It never types into other apps, so security rule 1 (no input without a policy decision) is untouched.
+- **Permissions:** Electron asks for the microphone first, so the prompt names Klip. The helper asks for Speech Recognition. If macOS ends the helper for a missing usage description, the UI explains how to allow it.
+- **Boundary:** dictation only fills Klip's own text boxes. It never types into other apps, so security rule 1 (no input without a policy decision) is untouched.
 
 ## 3. Glance
 

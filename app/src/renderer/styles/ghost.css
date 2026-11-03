@@ -22,18 +22,13 @@
   height: 100%;
 }
 
-/* Claude Code's crab is pixel art: keep its edges crisp at every size. */
-.ghost[data-mascot='claude'] .ghost__sprite {
-  image-rendering: pixelated;
-}
-
 .ghost__layer > svg {
   overflow: visible;
 }
 
 .ghost__sprite {
   animation: ghost-swap var(--dur) var(--ease-out);
-  /* A soft shadow so the pastel ghost reads on light and dark desktops alike. */
+  /* A soft shadow so Klip reads on light and dark desktops alike. */
   filter: drop-shadow(0 4px 8px rgb(20 12 50 / 0.28));
 }
 

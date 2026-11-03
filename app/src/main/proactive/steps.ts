@@ -1,5 +1,5 @@
 /**
- * Runs routine steps that reach outside KiroGo (docs/10-proactive-mode-lld.md, section
+ * Runs routine steps that reach outside Klip (docs/10-proactive-mode-lld.md, section
  * 8.3), only after `evaluateStep` allowed them. No shell: fixed binaries and argv only.
  * `say`, `mood` and `timer` stay inside ProactiveService; `task` and `glance` go to an
  * off-the-record chat.

@@ -25,10 +25,10 @@ export class DictationHost {
 
   async start(): Promise<void> {
     if (this.event.state === 'listening' || this.event.state === 'starting') return
-    // Electron asks for the microphone itself, so macOS names KiroGo in the prompt.
+    // Electron asks for the microphone itself, so macOS names Klip in the prompt.
     if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') await systemPreferences.askForMediaAccess('microphone')
     if (systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
-      this.push({ ...IDLE, error: 'KiroGo can’t use the microphone. Allow it in System Settings, Privacy & Security, Microphone.' })
+      this.push({ ...IDLE, error: 'Klip can’t use the microphone. Allow it in System Settings, Privacy & Security, Microphone.' })
       return
     }
     const child = this.ensure()
@@ -63,7 +63,7 @@ export class DictationHost {
     if (this.child) return this.child
     const uv = this.uv()
     if (!uv) {
-      this.push({ ...IDLE, error: 'Dictation needs KiroGo’s desktop tools. Finish setup first.' })
+      this.push({ ...IDLE, error: 'Dictation needs Klip’s desktop tools. Finish setup first.' })
       return null
     }
     const dir = ghostHandsDir()
@@ -89,7 +89,7 @@ export class DictationHost {
       if (this.event.state !== 'idle' || signal) {
         // macOS ends a process that asks for speech access without a usage description.
         const blocked = signal === 'SIGABRT' || signal === 'SIGKILL'
-        this.push({ ...IDLE, error: blocked ? 'macOS didn’t let KiroGo use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition, then try again.' : `Dictation stopped unexpectedly${code ? ` (code ${code})` : ''}.` })
+        this.push({ ...IDLE, error: blocked ? 'macOS didn’t let Klip use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition, then try again.' : `Dictation stopped unexpectedly${code ? ` (code ${code})` : ''}.` })
       }
     })
     return child

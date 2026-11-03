@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { MAX_NAME_LENGTH } from '@shared/ghosts'
+import { LOOKS, MAX_NAME_LENGTH, type LookId } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES, type HelperAsk } from '@shared/policy'
 import { MAX_ROLE_LENGTH, template } from '@shared/templates'
@@ -63,6 +63,10 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
       setError(null)
     }
   }
+  const pickLook = async (look: LookId) => {
+    const r = await window.kirogo.setGhostLook(session.id, look)
+    setError(r.ok ? null : r.error)
+  }
   const commitRole = () => {
     if (role.trim() !== session.role) void window.kirogo.setGhostRole(session.id, role)
   }
@@ -71,7 +75,7 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
   return (
     <div className="profile">
       <section className="profile__hero" aria-label="Name">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} agent={session.backend} size={96} float badge={false} mood={moodOf(snap, session, now)} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={96} float badge={false} mood={moodOf(snap, session, now)} />
         <label className="profile__name">
           <span className="sr-only">Name</span>
           <input
@@ -94,6 +98,26 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         )}
       </section>
 
+      <section className="group" aria-labelledby="p-look">
+        <h2 id="p-look" className="group__title">
+          Color
+        </h2>
+        <fieldset className="looks">
+          <legend className="sr-only">{session.name}’s color</legend>
+          {LOOKS.map((l) => {
+            const holder = snap.sessions.find((o) => o.id !== session.id && o.look === l.id)
+            return (
+              <label key={l.id} className="looks__opt" title={holder ? `${l.name}: ${holder.name} has this color` : l.name}>
+                <input type="radio" name="look" checked={session.look === l.id} disabled={Boolean(holder)} onChange={() => void pickLook(l.id)} />
+                <Ghost look={l.id} status="idle" costume={null} size={36} badge={false} />
+                <span className="looks__name">{l.name}</span>
+              </label>
+            )
+          })}
+        </fieldset>
+        <p className="group__note">Each open agent has its own color. {session.name} keeps its name and outfit.</p>
+      </section>
+
       <section className="group" aria-labelledby="p-role">
         <h2 id="p-role" className="group__title">
           What {session.name} does
@@ -112,6 +136,28 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
           onBlur={commitRole}
         />
         <p className="group__note">Said to {session.name} before every task. It shapes the work, never what {session.name} is allowed to do.</p>
+      </section>
+
+      <section className="group" aria-labelledby="p-agent">
+        <h2 id="p-agent" className="group__title">
+          Runs on
+        </h2>
+        <fieldset className="segmented" disabled={session.taskRunning}>
+          <legend className="sr-only">Agent CLI {session.name} runs on</legend>
+          {[{ id: null, label: 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
+            <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
+              <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
+              <span>{o.label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="group__note">
+          {session.taskRunning
+            ? `You can switch once ${session.name} finishes.`
+            : session.backend === null
+              ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
+              : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
+        </p>
       </section>
 
       <section className="group" aria-labelledby="p-pace">
@@ -197,34 +243,17 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         </label>
       </section>
 
-      <details className="advanced">
-        <summary className="advanced__summary">
-          <ChevronIcon />
-          Advanced
-        </summary>
-        <section className="group" aria-labelledby="p-agent">
-          <h2 id="p-agent" className="group__title">
-            Connected app
-          </h2>
-          <fieldset className="segmented" disabled={session.taskRunning}>
-            <legend className="sr-only">Agent CLI {session.name} runs on</legend>
-            {[{ id: null, label: 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
-              <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
-                <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
-                <span>{o.label}</span>
-              </label>
-            ))}
-          </fieldset>
-          <p className="group__note">
-            {session.taskRunning
-              ? `You can switch once ${session.name} finishes.`
-              : session.backend === null
-                ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
-                : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
-          </p>
-          {agent && <ModelPicker snap={snap} session={session} agent={agent} />}
-        </section>
-      </details>
+      {agent && (
+        <details className="advanced">
+          <summary className="advanced__summary">
+            <ChevronIcon />
+            Advanced
+          </summary>
+          <section className="group" aria-label="Exact model">
+            <ModelPicker snap={snap} session={session} agent={agent} />
+          </section>
+        </details>
+      )}
     </div>
   )
 }

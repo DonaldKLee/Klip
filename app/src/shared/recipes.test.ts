@@ -162,7 +162,7 @@ describe('matching and words', () => {
     expect(titleEdges([on], a.now, chrome, 'Docs').now.size).toBe(0)
   })
 
-  it('bubble text only fills in values KiroGo computed', () => {
+  it('bubble text only fills in values Klip computed', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 60 }), (t) => {
         const out = renderSay(`${t} {agent} {title} {minutes}`, { agent: 'Claude Code', minutes: 4 })

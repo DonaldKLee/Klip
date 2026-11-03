@@ -1,6 +1,6 @@
-# Product: KiroGo
+# Product: Klip
 
-KiroGo is a macOS desktop companion. Up to five animated ghosts live in a transparent overlay; each is its own agent CLI conversation with a Halloween name and a color. Clicking a ghost opens its chat. Only one ghost at a time holds the desktop (screen, mouse, keyboard). The app drives an existing agent CLI (Kiro CLI first) and gives it desktop-control tools through our Python MCP server, `ghost-hands`.
+Klip is a macOS desktop companion. Up to five animated ghosts live in a transparent overlay; each is its own agent CLI conversation with a Halloween name and a color. Clicking a ghost opens its chat. Only one ghost at a time holds the desktop (screen, mouse, keyboard). The app drives an existing agent CLI (Kiro CLI first) and gives it desktop-control tools through our Python MCP server, `ghost-hands`.
 
 Source of truth: `docs/01-project-overview.md` (PR/FAQ) and `docs/02-high-level-design.md` (HLD). If a change conflicts with them, update the doc in the same change or don't make it.
 

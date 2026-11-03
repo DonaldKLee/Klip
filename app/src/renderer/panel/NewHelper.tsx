@@ -33,7 +33,7 @@ export function NewHelper({ snap, onCreated }: { snap: AppSnapshot | null; onCre
   return (
     <div className="gallery">
       <div className="gallery__intro">
-        <Ghost look={look} status="idle" costume={null} agent={snap.setup.selected} size={64} float badge={false} />
+        <Ghost look={look} status="idle" costume={null} size={64} float badge={false} />
         <div>
           <h2 className="gallery__title">What should your new agent do?</h2>
           <p className="gallery__text">{full ? 'You have five agents, the most at once. Close one to make room.' : 'Pick one to start. You can change its name, look and what it does later.'}</p>

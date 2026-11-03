@@ -237,7 +237,7 @@ export interface RecipeCardView {
   recipe: Proposal
   lines: string[]
   costsTokens: boolean
-  /** A step opens or runs something outside KiroGo, so "Do this without asking" applies. */
+  /** A step opens or runs something outside Klip, so "Do this without asking" applies. */
   hasExternal: boolean
   expiresAt: number
 }
@@ -258,7 +258,7 @@ export interface ProactiveView {
   offRecordAvailable: boolean
   cards: RecipeCardView[]
   hooks: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' }
-  /** Agent sessions outside KiroGo reporting "working" (phase C). */
+  /** Agent sessions outside Klip reporting "working" (phase C). */
   agentsWorking: number
   /** Memory only: null after a restart. */
   lastWipe: { at: number; reason: WipeReason } | null
@@ -333,6 +333,8 @@ export interface KiroGoApi {
   deleteChat(sessionId: string, chatId: string): Promise<void>
   /** Resolves with an error message if the name was rejected. */
   renameGhost(sessionId: string, name: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Moves a helper to another color, keeping its name and outfit. Resolves with an error if another helper has that color. */
+  setGhostLook(sessionId: string, look: LookId): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>
   /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */

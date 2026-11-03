@@ -1,5 +1,5 @@
 /**
- * Start-up cleanup (docs/10-proactive-mode-lld.md, section 8.6): if KiroGo crashed or was
+ * Start-up cleanup (docs/10-proactive-mode-lld.md, section 8.6): if Klip crashed or was
  * force-quit, remove what proactive mode could have left on disk, before anything starts.
  */
 

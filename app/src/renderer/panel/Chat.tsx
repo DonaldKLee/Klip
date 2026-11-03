@@ -135,7 +135,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
         {session.messages.length === 0 ? (
           <div className="empty">
-            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={88} float mood={moodOf(snap, session, now)} />
+            <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} size={88} float mood={moodOf(snap, session, now)} />
             <h2 className="empty__title">What should {session.name} do?</h2>
             <p className="empty__text">
               {tpl?.asksFor ? `${session.name} works best when it knows ${tpl.asksFor}. Say so in your first message. ` : 'Ask a question, or give it a task in your apps. '}
@@ -177,7 +177,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                   <>
                     {firstOfRun && (
                       <p className="message__who">
-                        <Ghost look={session.look} status="idle" costume={null} agent={session.backend} size={20} badge={false} />
+                        <Ghost look={session.look} status="idle" costume={null} size={20} badge={false} />
                         {session.name}
                       </p>
                     )}
@@ -192,7 +192,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         )}
         {showWorking && (
           <div className="working" role="status">
-            <Ghost look={session.look} status={session.ghost.status} costume={null} agent={session.backend} size={24} badge={false} />
+            <Ghost look={session.look} status={session.ghost.status} costume={null} size={24} badge={false} />
             <span>{session.ghost.message}</span>
           </div>
         )}
@@ -362,7 +362,7 @@ function ApprovalCard({ approval, session }: { approval: ApprovalRequest; sessio
       }}
     >
       <div className="approval__head">
-        <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} agent={session.backend} size={40} />
+        <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} size={40} />
         <div>
           <h2 className="approval__title" id="approval-title">
             {describeAction(approval.action)}?

@@ -244,7 +244,7 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
           <h3 id="hook-title" className="pact__title">
             Change {hook.agent === 'claude' ? '~/.claude/settings.json' : '~/.codex/hooks.json'}?
           </h3>
-          <p className="irow__help">KiroGo adds these lines and keeps a backup. They only write “working” or “done”; KiroGo never reads what the agent does.{hook.agent === 'codex' && ' Codex may ask you to trust the hook once.'}</p>
+          <p className="irow__help">Klip adds these lines and keeps a backup. They only write “working” or “done”; Klip never reads what the agent does.{hook.agent === 'codex' && ' Codex may ask you to trust the hook once.'}</p>
           <pre className="diff">{hook.diff}</pre>
           <div className="pact__actions">
             <button type="button" className="btn btn--secondary btn--small" onClick={() => setHook(null)}>

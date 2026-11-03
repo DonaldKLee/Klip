@@ -15,7 +15,7 @@ TOKEN = "t" * 64
 
 
 class FakeApp:
-    """Plays the KiroGo main process: checks the token, then answers each request with `reply`."""
+    """Plays the Klip main process: checks the token, then answers each request with `reply`."""
 
     def __init__(self, reply="allow", drop_after_request=False):
         self.dir = tempfile.mkdtemp(prefix="kg-")

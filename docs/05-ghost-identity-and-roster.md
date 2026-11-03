@@ -6,8 +6,9 @@ Status: sections 1 to 4 are implemented. Section 5 (paid roster) is a product de
 
 A ghost has a name, a look, an agent CLI, a personality, a costume and a hairstyle. All of it is set from the ghost's profile: click the name strip above the chat.
 
-- **Agent per ghost.** Each ghost can run on Kiro CLI, Claude Code or Codex. "Default" follows the agent chosen in Settings. Switching starts a fresh conversation, and is locked while the ghost has a task running. The ghost's mascot follows its agent (Kiro's ghost, Claude's crab, Codex's plush friends).
+- **Agent per ghost.** Each ghost can run on Kiro CLI, Claude Code or Codex. "Default" follows the agent chosen in Settings. Switching starts a fresh conversation, and is locked while the ghost has a task running. Every helper is Klip, whatever its agent, so the agent is said in words: a one-word chip on the desktop name tag ("Claude"), "on Claude Code" in the identity strip, and in each helper tab's tooltip. **Runs on** is a top-level profile section; the exact model stays under Advanced.
 - **Rename** inline in the profile. Names stay unique across colors (existing `validateName` rules).
+- **Color** from the profile: six small Klips, one per look. A color another open helper has is shown but disabled, with who has it. The helper keeps its name and outfit; whatever a closed helper left under the new color moves to the old one (`changeLook`, property-tested), so nothing remembered is lost.
 
 ## 2. Personality (`app/src/shared/traits.ts`, property-tested)
 
@@ -37,7 +38,7 @@ Thrifty and Curious are opposites: turning one on turns the other off. Traits re
 
 ## 3. Wardrobe economy (`app/src/shared/achievements.ts`, property-tested)
 
-- **Currency is tokens used.** After every turn, the token count the agent CLI reports is added to the bank: uncached input plus output (Claude: `input + cache_creation + output`; Codex: `input - cached_input + output`). Kiro CLI may not report usage; then KiroGo estimates about four characters per token and says so in the wardrobe.
+- **Currency is tokens used.** After every turn, the token count the agent CLI reports is added to the bank: uncached input plus output (Claude: `input + cache_creation + output`; Codex: `input - cached_input + output`). Kiro CLI may not report usage; then Klip estimates about four characters per token and says so in the wardrobe.
 - **Catalogue:** 12 costumes (5k to 250k tokens) and 6 hairstyles (8k to 25k): middle part, quiff, curly bob, space buns, mohawk and long waves, a mix of masculine, feminine and neutral styles. A ghost wears one costume and one hairstyle; hats sit over hair.
 - **Buying** takes two clicks (price, then "Buy for 15k?"). A purchase can't overdraw the bank or be paid twice. Items unlocked under the old milestone rules stay owned. Everything stays on this Mac and is cosmetic.
 

@@ -1,4 +1,4 @@
-# KiroGo for Everyday People: Product Plan
+# Klip for Everyday People: Product Plan
 
 | Field | Value |
 |---|---|
@@ -67,7 +67,7 @@ Anything that fails that test is removed, renamed, or moved to an "Advanced" scr
 
 | # | Blocker | Where it shows today | Fix |
 |---|---|---|---|
-| 1 | **Install needs a terminal.** Node, npm, uv and an agent CLI, each signed in separately. | README, setup checklist | One downloadable, signed `KiroGo.app` with everything inside (P0 in doc 06), and **a built-in agent with KiroGo sign-in** (section 9) so no CLI is needed. Bring-your-own CLI stays, under Advanced. |
+| 1 | **Install needs a terminal.** Node, npm, uv and an agent CLI, each signed in separately. | README, setup checklist | One downloadable, signed `Klip.app` with everything inside (P0 in doc 06), and **a built-in agent with Klip sign-in** (section 9) so no CLI is needed. Bring-your-own CLI stays, under Advanced. |
 | 2 | **Developer words.** "Agent CLI", "MCP servers", "ghost-hands", "tokens", "Claude Code default", "Installed and signed in". | Settings, Profile, Wardrobe | Plain words: Helper, Brain (model), Skills, Ask first. Glossary in section 5.4. |
 | 3 | **Seven choices before the first task.** CLI, model, pace, three traits, approval mode, permissions, disclosure. | Profile, Settings, setup | Templates choose all of this. First task within 60 seconds of opening the app. |
 | 4 | **No "what is it doing right now" for long tasks.** The Activity view is a raw action log. | Activity | A task card with steps in plain language and a live preview (section 6.4). |
@@ -89,7 +89,7 @@ Items are removed from what Katie sees. Most of the code stays, and moves behind
 | Token counts and token prices | Wardrobe | "0 tokens to spend" and "cached input doesn't count" are API billing words. Spending money-like units to dress a character also confuses what's billed. | Costumes unlock by **milestones** ("first job applied", "10 tasks done"), the original design. Paid plans never touch costumes. |
 | Seconds in timestamps, and the duplicate second line ("Look at the screen" / "observed the screen") | Activity | Twice the text for the same fact. | One line per step, minutes only, grouped under the task. |
 | Seven-deadly-sins subtitles (Greed, Sloth…) | Profile traits | Fun once, but it reads as a joke on a screen where people set up their email helper. | Keep the traits, drop the sins. Templates set traits; most people never see them. |
-| "KiroGo connects only its desktop tools… MCP servers…" | Settings | Correct, and meaningless to Katie. | Move to Advanced → Safety details. |
+| "Klip connects only its desktop tools… MCP servers…" | Settings | Correct, and meaningless to Katie. | Move to Advanced → Safety details. |
 | Separate Eye, List, Hanger and Gear icons with no labels | Panel header | Four unlabeled icons. | Labeled sidebar items: Helpers, Tasks, Memory, Settings (section 6.1). |
 | "Glance" as a mode name | Quick bar | Jargon. | "Ask about my screen". The quick bar offers it automatically when the question mentions "this" or "here". |
 
@@ -236,7 +236,7 @@ So one helper looks about 1.6× bigger than another in the same row. The sidebar
 
    Then each costume is drawn once, relative to its anchor, and scaled by `eyeSpan` or `neckWidth`.
 3. **Check it with a contact sheet:** every costume on every mascot in every color, rendered from tests. That's 3 mascots × 6 colors × 12 costumes = 216 tiles, reviewed by eye once per art change.
-4. **Own the mascot.** The Claude crab and the Codex plush resemble other companies' characters. For anything sold, ship one original KiroGo character family (section 10.4).
+4. **Own the mascot.** The Claude crab and the Codex plush resemble other companies' characters. For anything sold, ship one original Klip character family (section 10.4).
 
 ### 5.6 Shortcuts
 
@@ -265,7 +265,7 @@ There's no global hotkey for Approve. Approving must always be a deliberate act 
 
 ### 6.2 First run (target: first task in under 60 seconds)
 
-1. "Hi, I'm Mist." The character waves, with one button: Continue with Apple / Google / email. That creates a KiroGo account for the built-in Brain (section 9).
+1. "Hi, I'm Mist." The character waves, with one button: Continue with Apple / Google / email. That creates a Klip account for the built-in Brain (section 9).
 2. "To help on your Mac, I need two permissions." One button opens both System Settings panes in turn, and the screen ticks them off live (polling exists).
 3. "What should I help with first?" Template gallery (5.4).
 4. A starter task runs while she watches.
@@ -335,9 +335,9 @@ The policy engine stays exactly as strict. The changes are in how it's explained
 
 ## 9. The built-in Brain
 
-Non-technical users won't install an AI CLI, so KiroGo needs an AI that works out of the box:
+Non-technical users won't install an AI CLI, so Klip needs an AI that works out of the box:
 
-- **Built-in:** KiroGo account sign-in. Model calls go through KiroGo's service to a model provider (Brain levels map to models chosen by us, refreshed without app updates, the same idea as D25).
+- **Built-in:** Klip account sign-in. Model calls go through Klip's service to a model provider (Brain levels map to models chosen by us, refreshed without app updates, the same idea as D25).
 - **Bring your own (Advanced):** today's Kiro CLI, Claude Code and Codex support, unchanged.
 
 **Honesty rules (tenet 5, "honest about the cloud"):**
@@ -384,7 +384,7 @@ The numbers (task allowance, prices) come from measurement (10.3), not guesses. 
 
 ### 10.4 Things that block selling
 
-- **Name:** "KiroGo" uses Kiro's name. Rename before any paid launch.
+- **Name:** "Klip" uses Kiro's name. Rename before any paid launch.
 - **Mascots:** Claude's crab and Codex's plush characters resemble other companies' brand art. Paid builds ship only original characters (5.5).
 - **Sending on someone's behalf:** cold email at volume runs into anti-spam rules (for example CAN-SPAM, CASL in Canada). The Outreach template caps daily sends, includes an opt-out line, and keeps every Send behind approval.
 - **Job sites' terms:** some prohibit automated applications. The Job Hunter fills forms but leaves Submit to Katie by default, and the template says so.
@@ -394,7 +394,7 @@ The numbers (task allowance, prices) come from measurement (10.3), not guesses. 
 | Phase | Goal | Ships | Exit criterion |
 |---|---|---|---|
 | **0. Clean up** (built, section 0) | Katie can read every screen | Section 4 removals and renames, labeled sidebar, mascot normalization and anchors (5.5), milestone costumes | A non-technical tester gets through a task without asking a question |
-| **1. Installable** | No terminal | Signed `KiroGo.app`, bundled ghost-hands (doc 06 P0) | Fresh Mac to first task in under 10 minutes, with BYO CLI |
+| **1. Installable** | No terminal | Signed `Klip.app`, bundled ghost-hands (doc 06 P0) | Fresh Mac to first task in under 10 minutes, with BYO CLI |
 | **2. Built-in Brain + templates** | No CLI | Account sign-in, task cards (Brain levels and the template gallery are built) | First task in under 60 seconds, ≥ 80% success on 3 templates |
 | **3. Memory + repeat** | It saves the work | Memory screen, schedules, triggers | 30% of active users have a schedule after 2 weeks |
 | **4. Phone** | On the go | Pairing, notifications, approvals, status | Approvals answered from the phone within 2 minutes, median |

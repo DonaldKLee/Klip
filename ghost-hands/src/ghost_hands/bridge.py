@@ -1,4 +1,4 @@
-"""Client side of the bridge: an authenticated NDJSON channel to the KiroGo main process.
+"""Client side of the bridge: an authenticated NDJSON channel to the Klip main process.
 
 ghost-hands asks the main process for a policy decision before every action, reports
 progress so the ghost can animate, and receives abort signals. The agent CLI owns our
@@ -97,7 +97,7 @@ class BridgeClient:
         if not self._socket_path or not self._token:
             raise ToolError(
                 ErrorCode.BRIDGE_UNAVAILABLE,
-                "ghost-hands is not running inside KiroGo, so actions are disabled",
+                "ghost-hands is not running inside Klip, so actions are disabled",
             )
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(CONNECT_TIMEOUT_S)
@@ -109,10 +109,10 @@ class BridgeClient:
             ack = json.loads(line) if line else None
         except (OSError, ValueError) as exc:
             sock.close()
-            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, f"cannot reach KiroGo: {exc}") from exc
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, f"cannot reach Klip: {exc}") from exc
         if not isinstance(ack, dict) or ack.get("type") != "hello.ack":
             sock.close()
-            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, "KiroGo rejected the bridge handshake")
+            raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, "Klip rejected the bridge handshake")
         sock.settimeout(None)
         self._sock = sock
         threading.Thread(target=self._read_loop, args=(sock, reader), name="bridge-reader", daemon=True).start()
@@ -238,7 +238,7 @@ class BridgeClient:
         try:
             self._send({"type": "action.request", "id": rid, "action": action})
             if not pending.event.wait(DECISION_TIMEOUT_S):
-                return rid, Decision(False, "no decision from KiroGo in time")
+                return rid, Decision(False, "no decision from Klip in time")
             assert pending.decision is not None
             return rid, pending.decision
         finally:
@@ -256,7 +256,7 @@ class BridgeClient:
         try:
             self._send({"type": "crew.request", "id": rid, "request": request})
             if not waiting.event.wait(timeout_s):
-                return False, None, "no answer from KiroGo in time"
+                return False, None, "no answer from Klip in time"
             assert waiting.response is not None
             return waiting.response
         finally:
@@ -275,7 +275,7 @@ class BridgeClient:
         try:
             self._send({"type": "recipe.propose", "id": rid, "recipe": recipe})
             if not waiting.event.wait(timeout_s):
-                return "expired", "no answer from KiroGo in time"
+                return "expired", "no answer from Klip in time"
             assert waiting.response is not None
             _ok, status, error = waiting.response
             return status, error

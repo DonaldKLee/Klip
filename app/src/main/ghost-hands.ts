@@ -28,7 +28,7 @@ export function ghostHandsDir(): string {
 
 export function locateUv(): { path: string } | { problem: string } {
   const uv = which('uv')
-  if (!uv) return { problem: 'KiroGo needs uv to run its desktop tools. Install it with “brew install uv”, then check again.' }
+  if (!uv) return { problem: 'Klip needs uv to run its desktop tools. Install it with “brew install uv”, then check again.' }
   if (!existsSync(join(ghostHandsDir(), 'pyproject.toml'))) return { problem: `ghost-hands was not found at ${ghostHandsDir()}.` }
   return { path: uv }
 }

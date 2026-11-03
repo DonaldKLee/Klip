@@ -30,7 +30,7 @@ export function pickHelper(leadId: string, members: readonly CrewMember[], reque
     const want = requested.trim().toLowerCase()
     if (members.find((m) => m.id === leadId)?.name.toLowerCase() === want) return { kind: 'error', message: 'That is you. Hand the job to another ghost, or do it yourself.' }
     const named = others.find((m) => m.name.toLowerCase() === want)
-    if (!named) return { kind: 'error', message: `No ghost is called ${requested.trim()}. Leave helper empty to let KiroGo pick one.` }
+    if (!named) return { kind: 'error', message: `No ghost is called ${requested.trim()}. Leave helper empty to let Klip pick one.` }
     if (named.busy) return { kind: 'error', message: `${named.name} is busy with another task.` }
     return { kind: 'existing', id: named.id }
   }
@@ -60,7 +60,7 @@ export function delegationRefusal(ctx: DelegationContext): string | null {
 
 /** Added to the user's message when they start a task in crew mode. */
 export function leadPrompt(text: string, crew: readonly string[]): string {
-  const names = crew.length ? `Ghosts free to help right now: ${crew.join(', ')}.` : 'No other ghost is free right now; KiroGo can open new ones.'
+  const names = crew.length ? `Ghosts free to help right now: ${crew.join(', ')}.` : 'No other ghost is free right now; Klip can open new ones.'
   return `${text}
 
 (Crew mode is on: you lead this task. If parts can run side by side, hand each one to a helper ghost with crew_delegate, giving it everything it needs in one message, then collect results with crew_wait and combine them. Only one ghost can use the desktop at a time and they take turns, so split desktop work only when the parts are long. Do small tasks yourself. ${names})`

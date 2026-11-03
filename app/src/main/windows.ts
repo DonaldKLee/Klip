@@ -160,7 +160,7 @@ export class Windows {
       minWidth: 360,
       minHeight: 520,
       show: false,
-      title: 'KiroGo',
+      title: 'Klip',
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 16, y: 18 },
       fullscreenable: false,
@@ -206,7 +206,7 @@ export class Windows {
     })
     win.setAlwaysOnTop(true, 'pop-up-menu')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-    // Same as the other windows: KiroGo stays out of screenshots, including Glance's.
+    // Same as the other windows: Klip stays out of screenshots, including Glance's.
     win.setContentProtection(true)
     // Like Spotlight: clicking anywhere else puts it away.
     win.on('blur', () => win.hide())

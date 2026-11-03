@@ -1,19 +1,18 @@
 /**
- * Costume accessories. Each is drawn once, on the Kiro ghost in its 256 x 256 box, and
- * moved onto every other mascot through that mascot's anchors (mascot-geometry.ts,
- * generated from the sprites), so a hat sits on a crab's head as well as a ghost's.
- * Each costume has a back layer (behind the sprite) and/or a front layer. Hair sits
- * between the sprite and the costume, so hats go on over it.
+ * Costume accessories. Each is drawn once, on the original Kiro ghost in its 256 x 256
+ * box, and moved onto Klip through Klip's anchors (mascot-geometry.ts, generated from
+ * the sprites), so a hat sits on Klip's head. Each costume has a back layer (behind the
+ * sprite) and/or a front layer. Hair sits between the sprite and the costume, so hats
+ * go on over it.
  */
 
 import type { CostumeId, HairId } from '@shared/achievements'
-import type { BackendId } from '@shared/ipc'
-import { MASCOT_GEOMETRY, type MascotGeometry } from './mascot-geometry'
+import { REFERENCE_GEOMETRY, type MascotGeometry } from './mascot-geometry'
 
 const VIEW = '0 0 256 256'
 
-/** The art below is drawn on the Kiro ghost. Each piece is moved onto other mascots by anchor. */
-const REF = MASCOT_GEOMETRY.kiro.mist
+/** The art below is drawn on the original Kiro ghost. Each piece is moved onto Klip by anchor. */
+const REF = REFERENCE_GEOMETRY
 
 type Anchor = 'head' | 'face' | 'neck' | 'hand'
 
@@ -53,29 +52,24 @@ interface Tune {
 }
 
 /**
- * Per-mascot adjustments, checked by eye on the contact sheet (#contact in dev builds).
- * The art is drawn on the ghost's round dome; flat-topped mascots need hats and hair
- * lifted onto the top edge.
+ * Adjustments for Klip, checked by eye on the contact sheet (#contact in dev builds).
+ * The art is drawn on the ghost's round dome; Klip's flatter head needs hats and hair
+ * lifted onto its top edge. Its neck is measured across the paperclip tail, so neck
+ * pieces move back to the middle of the body (and shrink to its width, except the cape,
+ * which has to stay wider than Klip to show).
  */
-const TUNE: Partial<Record<BackendId, Partial<Record<CostumeId | HairId, Tune>>>> = {
-  claude: {
-    'witch-hat': { dy: -26, k: 0.9 },
-    shades: { k: 0.72 },
-    'middle-part': { dy: -24, k: 0.92 },
-    quiff: { dy: -16 },
-    'curly-bob': { dy: -20, k: 0.9 },
-    'space-buns': { dy: -16 },
-    mohawk: { dy: -6 },
-    'long-waves': { dy: -24, k: 0.78 },
-  },
-  codex: {
-    'witch-hat': { dy: -6 },
-    'middle-part': { dy: -14 },
-    quiff: { dy: -10 },
-    'curly-bob': { dy: -14 },
-    'space-buns': { dy: -8 },
-    'long-waves': { dy: -14, k: 0.9 },
-  },
+const TUNE: Partial<Record<CostumeId | HairId, Tune>> = {
+  'bow-tie': { dx: -28, k: 0.76 },
+  scarf: { dx: -28, k: 0.76 },
+  cape: { dx: -28 },
+  'witch-hat': { dy: -22, k: 1.05 },
+  shades: { k: 1.2 },
+  'middle-part': { dy: -24, k: 0.92 },
+  quiff: { dy: -16 },
+  'curly-bob': { dy: -20, k: 0.9 },
+  'space-buns': { dy: -16 },
+  mohawk: { dy: -6 },
+  'long-waves': { dy: -24, k: 0.78 },
 }
 
 const COSTUME_ANCHOR: Record<CostumeId, Anchor> = {
@@ -107,7 +101,7 @@ function WitchHat({ t }: { t: string }) {
         {/* Cone, with the tip bent over */}
         <path d="M112 50 C 128 34, 138 2, 168 -14 C 176 -18, 190 -14, 186 -6 C 176 -6, 168 6, 170 22 L 190 50 Z" fill="url(#hat-cone)" />
         {/* Band */}
-        <path d="M117 42 C 140 46, 168 46, 186 41 L 190 50 C 168 56, 138 56, 112 50 Z" fill="#fd925f" />
+        <path d="M117 42 C 140 46, 168 46, 186 41 L 190 50 C 168 56, 138 56, 112 50 Z" fill="#f5b23e" />
         {/* Brim */}
         <ellipse cx="151" cy="52" rx="58" ry="11" fill="#2f2664" />
         <ellipse cx="151" cy="49" rx="52" ry="7" fill="#4a3d93" />
@@ -197,7 +191,7 @@ function Scarf({ t }: { t: string }) {
     <svg viewBox={VIEW} aria-hidden="true">
       <g transform={t}>
       {/* Band across the body, then a tail with fringe hanging at the back */}
-      <path d="M22 138 C 80 156, 180 160, 252 136 L 254 160 C 182 186, 80 182, 24 162 Z" fill="#53c17b" />
+      <path d="M22 138 C 80 156, 180 160, 252 136 L 254 160 C 182 186, 80 182, 24 162 Z" fill="#4fc27a" />
       <path d="M22 142 C 80 160, 180 164, 252 140" fill="none" stroke="#f7f5ee" strokeWidth="5" strokeDasharray="10 12" opacity="0.85" />
       <path d="M58 166 L 46 224 L 74 228 L 82 170 Z" fill="#43a868" />
       <path d="M48 214 L 74 218" stroke="#f7f5ee" strokeWidth="5" opacity="0.85" />
@@ -228,9 +222,9 @@ function Headphones({ t }: { t: string }) {
       <g transform={t}>
       <path d="M44 92 C 34 10, 120 -16, 168 -10 C 222 -4, 256 34, 246 84" fill="none" stroke="#3a3550" strokeWidth="12" strokeLinecap="round" />
       <path d="M44 92 C 34 10, 120 -16, 168 -10 C 222 -4, 256 34, 246 84" fill="none" stroke="#5c5578" strokeWidth="4" strokeLinecap="round" />
-      <rect x="26" y="70" width="34" height="50" rx="14" fill="#fd925f" />
+      <rect x="26" y="70" width="34" height="50" rx="14" fill="#f5b23e" />
       <rect x="34" y="78" width="18" height="34" rx="8" fill="#ffb48a" />
-      <rect x="230" y="62" width="30" height="46" rx="13" fill="#fd925f" />
+      <rect x="230" y="62" width="30" height="46" rx="13" fill="#f5b23e" />
       <rect x="236" y="70" width="16" height="30" rx="7" fill="#ffb48a" />
       </g>
     </svg>
@@ -244,7 +238,7 @@ function TopHat({ t }: { t: string }) {
       <g transform="rotate(6 152 20)">
         <ellipse cx="152" cy="22" rx="60" ry="12" fill="#1f1c2c" />
         <path d="M114 20 L 118 -54 C 132 -60, 172 -60, 186 -54 L 190 20 Z" fill="#2b2740" />
-        <path d="M116 -8 L 188 -8 L 189 8 L 115 8 Z" fill="#a670fa" />
+        <path d="M116 -8 L 188 -8 L 189 8 L 115 8 Z" fill="#9877ee" />
         <ellipse cx="152" cy="-55" rx="34" ry="7" fill="#3a3552" />
       </g>
       </g>
@@ -291,17 +285,17 @@ function Crown({ t }: { t: string }) {
         <circle cx="152" cy="-34" r="7" fill="#fdc36d" />
         <circle cx="200" cy="-24" r="6" fill="#fdc36d" />
         <circle cx="130" cy="20" r="5" fill="#e2475f" />
-        <circle cx="152" cy="20" r="6" fill="#66d5fc" />
-        <circle cx="174" cy="20" r="5" fill="#53c17b" />
+        <circle cx="152" cy="20" r="6" fill="#5db8f0" />
+        <circle cx="174" cy="20" r="5" fill="#4fc27a" />
       </g>
       </g>
     </svg>
   )
 }
 
-export function CostumeLayer({ id, layer, g, mascot }: { id: CostumeId | null; layer: 'back' | 'front'; g: MascotGeometry; mascot: BackendId }) {
+export function CostumeLayer({ id, layer, g }: { id: CostumeId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
   if (!id) return null
-  const t = anchorTransform(COSTUME_ANCHOR[id], g, TUNE[mascot]?.[id])
+  const t = anchorTransform(COSTUME_ANCHOR[id], g, TUNE[id])
   if (layer === 'back') return id === 'cape' ? <CapeBack t={t} /> : null
   switch (id) {
     case 'witch-hat':
@@ -424,9 +418,9 @@ function LongWavesFront({ t }: { t: string }) {
   )
 }
 
-export function HairLayer({ id, layer, g, mascot }: { id: HairId | null; layer: 'back' | 'front'; g: MascotGeometry; mascot: BackendId }) {
+export function HairLayer({ id, layer, g }: { id: HairId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
   if (!id) return null
-  const t = anchorTransform('head', g, TUNE[mascot]?.[id])
+  const t = anchorTransform('head', g, TUNE[id])
   if (layer === 'back') return id === 'long-waves' ? <LongWavesBack t={t} /> : null
   switch (id) {
     case 'middle-part':

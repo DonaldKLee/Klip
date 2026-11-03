@@ -2,7 +2,7 @@
  * Asks each agent CLI which models it offers, and keeps the last good answer.
  *
  * Nothing here knows a model name: the lists come from the CLIs (see @shared/models), so
- * a model the CLI starts offering shows up without a KiroGo update. A list is refreshed
+ * a model the CLI starts offering shows up without a Klip update. A list is refreshed
  * at launch, whenever the user opens a ghost's profile, and when it is older than six
  * hours. If a CLI can't be asked (offline, signed out, an older version without the
  * command), the last good list is shown with the reason.

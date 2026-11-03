@@ -12,15 +12,15 @@
 
 In 1997 a paperclip popped up and asked, "It looks like you're writing a letter. Would you like help?" Everyone remembers it, and almost everyone remembers turning it off. The idea was right: a character on your desktop that notices what you're doing and offers to help. The execution failed.
 
-KiroGo brings that idea back, done right. Its agents notice what you're doing, offer one specific thing at the right moment, and then actually do it: they move the mouse and type while you watch. They remember how you respond, step back when you say no, and turn off in one click.
+Klip brings that idea back, done right. Its agents notice what you're doing, offer one specific thing at the right moment, and then actually do it: they move the mouse and type while you watch. They remember how you respond, step back when you say no, and turn off in one click.
 
-One line for judges: **KiroGo is Clippy with hands, manners and a memory.**
+One line for judges: **Klip is Clippy with hands, manners and a memory.**
 
-## 2. What Clippy got wrong, and what KiroGo does instead
+## 2. What Clippy got wrong, and what Klip does instead
 
 The five failures are from the research the user collected (sources in section 13). "Built" means it ships today; "Planned" means this document proposes it.
 
-| Clippy's failure | What KiroGo does | Status |
+| Clippy's failure | What Klip does | Status |
 |---|---|---|
 | **Intrusive pop-ups.** It took focus from the window you were typing in and interrupted mid-task with animations and dialogs. | The bubble lives in an overlay that can never take focus, so your typing is never stolen. It shows at most a few times a day, never in full screen, a meeting, or while an agent uses your Mac, and it leaves by itself after 20 seconds. | Built |
 | | It waits for a natural pause: never while you're typing or scrolling. | Planned (5.2) |
@@ -30,13 +30,13 @@ The five failures are from the research the user collected (sources in section 1
 | | Preference memory: each kind of help backs off further every time you decline it, can be retired for good, and stops once you clearly don't need it. You can see and edit all of it (section 5). | Planned |
 | **Mandatory and unstoppable.** Installed on by default everywhere and hard to switch off for good. | Off until you read a short pact and turn it on. Off again from Settings, the menu bar, or closing the agent that nudges. Each routine has its own switch. | Built |
 | | "Never show this", "Quiet for an hour", and a global pause shortcut, right where the tip appears (section 6). | Planned |
-| **Unsettling design.** Focus groups found the character's look leering and awkward. | You pick the character: Kiro's ghost, Claude's crab, or Codex's plush friends, with your own name, colors and outfits. They're small, rounded and friendly, sit at the screen edge, and never stare at or follow your cursor. | Built |
+| **Unsettling design.** Focus groups found the character's look leering and awkward. | Klip is a small, friendly blob spirit with a paperclip tail, and you pick its name, color and outfit. It's gender-neutral and simple, sit at the screen edge, and never stare at or follow your cursor. | Built |
 
 ## 3. Rules for being helpful, not annoying
 
 These extend the proactive tenets ([09, section 3](09-proactive-mode-hld.md#3-tenets)). Each one is testable.
 
-1. **Earn the interruption.** A tip must offer one specific thing KiroGo can do right now, in one tap. "Did you know…" tips and tutorials are not allowed.
+1. **Earn the interruption.** A tip must offer one specific thing Klip can do right now, in one tap. "Did you know…" tips and tutorials are not allowed.
 2. **Never take focus.** The bubble can't take keyboard focus and never covers the spot the user is working in.
 3. **Wait for a pause.** No tip while the user is typing or scrolling.
 4. **Ask once, then listen.** A "no" makes the same tip rarer; "never" ends it. Nothing ever resets this silently.
@@ -74,7 +74,7 @@ What the planned moments need:
 | Examples | Which app, window titles, how long, meetings | "Declined the email check 3 times", "usually says no to it in the morning", "never show doomscroll" |
 | Where | Memory only | The local store |
 | When it goes | Lid close, sleep, lock, quit, off, Wipe now (P10) | When the user clears it, or with Reset in Settings |
-| Why | Nobody who gets the laptop later learns about your day | So KiroGo doesn't nag again after every lid close |
+| Why | Nobody who gets the laptop later learns about your day | So Klip doesn't nag again after every lid close |
 
 This extends decision P12 (snoozes and today's count already survive a wipe) to a fuller record of reactions, including part-of-day counts (12.1). It never includes titles, content, what was on screen, or clock times.
 
@@ -91,7 +91,7 @@ For each kind of tip (one routine id), and nothing else:
 - **Back off on "no".** Each dismissal moves the tip one step down this ladder: normal → 1 day → 3 days → 1 week → 1 month → retired. A tap moves it one step back up. This replaces today's single rule (two dismissals = 7 days).
 - **Ignore counts as a soft no.** Three time-outs in a row count as one dismissal.
 - **Learn the time of day.** Once a tip has been shown at least 3 times in a part of day, and dismissed or ignored at least twice as often as tapped there, it isn't shown in that part of day. For example, a tip dismissed every morning but tapped in the afternoon then shows only in the afternoon. A tap in a blocked part of day can't happen, so the block lifts after 2 weeks to try again, and shows in "What I've learned".
-- **Step back as you learn.** A tip that teaches something retires once the user has clearly done it themselves. For example, after 5 uses of the quick bar shortcut, KiroGo stops pointing it out.
+- **Step back as you learn.** A tip that teaches something retires once the user has clearly done it themselves. For example, after 5 uses of the quick bar shortcut, Klip stops pointing it out.
 - **Budget follows behaviour.** If the user dismisses more than half of all tips in a week, the daily cap drops by one, down to 1. Settings shows this: "Fewer nudges this week because you dismissed most of them."
 
 ### 5.4 Seeing and editing it (Planned)
@@ -120,7 +120,7 @@ Planned:
 
 ## 8. The character
 
-Already right: user-chosen mascots, names, colors and outfits; gender-neutral designs; idle moods that show limits honestly; Reduce Motion honored.
+Already right: an original, friendly character with user-chosen names, colors and outfits; gender-neutral designs; idle moods that show limits honestly; Reduce Motion honored.
 
 Planned:
 - A "resting" pose while a tip waits, so the bubble, not the character, carries the message.
@@ -131,7 +131,7 @@ Planned:
 
 ## 9. Why the model doesn't watch your screen all day
 
-A smarter-looking design would send screenshots to a model every few minutes and let it decide when to help. KiroGo doesn't, for the reasons in decision P1: it costs tokens nobody asked for, it would send your day to a provider, and a model that's sometimes wrong about *when* to interrupt is exactly Clippy's failure. Local facts decide when; the model gets involved only after a tap, when the user has said "yes, look". That trade is the core of "helpful, not annoying" and should be said plainly in the pitch.
+A smarter-looking design would send screenshots to a model every few minutes and let it decide when to help. Klip doesn't, for the reasons in decision P1: it costs tokens nobody asked for, it would send your day to a provider, and a model that's sometimes wrong about *when* to interrupt is exactly Clippy's failure. Local facts decide when; the model gets involved only after a tap, when the user has said "yes, look". That trade is the core of "helpful, not annoying" and should be said plainly in the pitch.
 
 Considered for later: a small on-device classifier for "writing a long message" or "stuck on an error". This only goes ahead if it can run without new permissions and without saving anything.
 
@@ -158,7 +158,7 @@ Considered for later: a small on-device classifier for "writing a long message" 
 
 ### 11.1 Demo script (3 minutes)
 
-1. **"Remember this?"** Show the 1997 assistant line, then KiroGo's agent sitting quietly at the screen edge.
+1. **"Remember this?"** Show the 1997 assistant line, then Klip's agent sitting quietly at the screen edge.
 2. **Opt-in.** Turn on proactive mode: the pact says what it notices and what it never looks at.
 3. **The right moment.** Open Mail and write an email, then pause. The agent offers to read it over. Tap Look: it reads the draft on screen and points out a missing attachment.
 4. **It does the work.** Open a receipt PDF and the expense site. The agent offers to copy the totals; tap, and it fills the form while you watch, then asks before Submit.

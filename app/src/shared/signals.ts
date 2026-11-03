@@ -1,5 +1,5 @@
 /**
- * Agent signals: one small file per event, written by KiroGo's hook script inside the
+ * Agent signals: one small file per event, written by Klip's hook script inside the
  * user's own Claude Code or Codex sessions (docs/10-proactive-mode-lld.md, section 4).
  * Untrusted: any process of this user could write one. A forged signal can at most show
  * a bubble, within the daily budget.

@@ -1,8 +1,8 @@
-# KiroGo
+# Klip
 
 Up to five ghosts live at the edge of your Mac's screen, each with its own Halloween name, color and conversation. Give one a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc or move the mouse and it lets go.
 
-KiroGo has no AI of its own. It drives the agent CLI you already use (Kiro CLI, or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
+Klip has no AI of its own. It drives the agent CLI you already use (Kiro CLI, or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
 
 Built for Kiroween 2026, Resurrection category: the 1990s desktop assistant, finally doing the work.
 
@@ -43,20 +43,20 @@ Panel (React) ──IPC──▶ Electron main ──spawns──▶ agent CLI �
 
 Before every action, ghost-hands asks the app over the **bridge** for a decision. The **policy engine** (`app/src/shared/policy.ts`) is a pure function. It returns allow, ask, or deny, and the model cannot change it. If the bridge is missing, every tool fails with `BRIDGE_UNAVAILABLE`. The ghost's color and position come from those same bridge events, so it never looks busy when it isn't.
 
-Each ghost's color is who it is. What it is doing shows on its name tag and badge:
+Each helper's color is who it is; change it from the helper's profile and it keeps its name and outfit. Every helper is Klip, so its name tag also says which agent CLI it runs on (Kiro, Claude or Codex). What it is doing shows on its name tag and badge:
 
 | Badge | Means |
 |---|---|
 | Blue dot | Thinking or looking at the screen |
-| Orange ring | Moving the mouse or typing |
+| Amber ring (the color of Klip's paperclip) | Moving the mouse or typing |
 | Pulsing purple dot, "Needs you" | Waiting for your approval (60 seconds, then it counts as declined) |
 | Green check | Done |
 
-**Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: KiroGo blocks every click and keystroke for it.
+**Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it.
 
 **Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time; its name tag shows a cursor. The others are told the desktop is busy and keep chatting. Idle ghosts wander and visit each other.
 
-**Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves KiroGo's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
+**Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves Klip's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
 
 **Asking first.** Each helper asks before important steps, or before every step, set in its profile. Helpers set to "Same as Settings" follow Settings.
 
@@ -68,7 +68,7 @@ Each ghost's color is who it is. What it is doing shows on its name tag and badg
 
 Templates never run free. Blocked apps, password fields and the per-task limits apply in every setting.
 
-**Blocked:** Terminal and other terminals, Keychain Access, System Settings, password managers, password fields, and KiroGo itself.
+**Blocked:** Terminal and other terminals, Keychain Access, System Settings, password managers, password fields, and Klip itself.
 **Important steps:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
 **Limits per task:** 120 actions, 10 minutes, or 5 failures in a row.
 
@@ -76,9 +76,9 @@ During ghost tasks, only ghost-hands is connected to the agent. Tools from your 
 
 Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-level design](docs/02-high-level-design.md).
 
-**Models.** Each helper can use any model its agent CLI offers: open the helper's profile and pick one under Advanced. KiroGo asks the CLI for the list (`kiro-cli chat --list-models`, `codex debug models`, Claude Code's model aliases), so new models show up without updating KiroGo. You can also type any model name the CLI accepts.
+**Models.** Each helper can use any model its agent CLI offers: open the helper's profile and pick one under Advanced. Klip asks the CLI for the list (`kiro-cli chat --list-models`, `codex debug models`, Claude Code's model aliases), so new models show up without updating Klip. You can also type any model name the CLI accepts.
 
-**Moods.** Helpers look how much of their agent CLI's usage limit is left: full of energy under 50% used, OK until 85%, then exhausted. Idle helpers get bored, then nap. KiroGo reads the numbers from each CLI (`kiro-cli … /usage`, `claude -p /usage`, Codex's app-server `account/rateLimits/read`); see them under Settings → Usage limits.
+**Moods.** Helpers look how much of their agent CLI's usage limit is left: full of energy under 50% used, OK until 85%, then exhausted. Idle helpers get bored, then nap. Klip reads the numbers from each CLI (`kiro-cli … /usage`, `claude -p /usage`, Codex's app-server `account/rateLimits/read`); see them under Settings → Usage limits.
 
 **Style.** Costumes and hairstyles unlock by milestones: your first task, ten tasks, asking about your screen, and so on. They're free and stay on this Mac.
 

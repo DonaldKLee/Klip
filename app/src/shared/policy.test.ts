@@ -74,7 +74,7 @@ describe('policy engine properties', () => {
     )
   })
 
-  it('never allows acting on KiroGo itself', () => {
+  it('never allows acting on Klip itself', () => {
     fc.assert(
       fc.property(actionArb, (action) => {
         if (!action.app) return
@@ -222,7 +222,7 @@ describe('policy engine examples', () => {
     expect(evaluate(drag(), DEFAULT_POLICY, okCtx()).decision).toBe('allow')
     expect(evaluate(drag({ dropTarget: { role: 'AXButton', label: 'Trash', secure: false } }), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
     expect(evaluate(drag({ dropApp: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 520 } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
-    expect(evaluate(drag({ dropApp: { name: 'KiroGo', bundleId: 'x', pid: SELF_PID } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
+    expect(evaluate(drag({ dropApp: { name: 'Klip', bundleId: 'x', pid: SELF_PID } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
     expect(evaluate(drag({ dropTarget: { role: 'AXTextField', label: 'Password', secure: true } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
     expect(evaluate(drag({ dropApp: { name: 'Mail', bundleId: 'com.apple.mail', pid: 530 } }), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
   })

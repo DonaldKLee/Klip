@@ -12,14 +12,14 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
       items: [
         ['Quick bar: ask or assign in one line', global(g?.quickBar)],
         ['Talk to an agent (again to send)', global(g?.dictate)],
-        ['Open KiroGo', global(g?.panel)],
+        ['Open Klip', global(g?.panel)],
         ['Stop every agent', global(g?.stopAll)],
         ['Hide or show agents', global(g?.hideAll)],
         ['Stop an agent using your Mac', 'Esc, or move the mouse'],
       ],
     },
     {
-      group: 'In KiroGo',
+      group: 'In Klip',
       items: [
         ['Pick agent 1 to 5', '⌘1 – ⌘5'],
         ['New agent', '⌘⇧N'],

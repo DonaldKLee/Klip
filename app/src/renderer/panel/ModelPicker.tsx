@@ -1,6 +1,6 @@
 /**
  * Model for one ghost, from the list its agent CLI reports (never a list built into
- * KiroGo). "Default" leaves the choice to the CLI. "Other model name…" takes any name the
+ * Klip). "Default" leaves the choice to the CLI. "Other model name…" takes any name the
  * CLI accepts, for models it doesn't list (for example a full Claude model name).
  */
 

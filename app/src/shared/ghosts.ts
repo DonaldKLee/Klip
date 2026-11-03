@@ -80,6 +80,22 @@ export function rememberLooks(remembered: RememberedLooks, ghosts: readonly ({ l
   return next
 }
 
+/**
+ * The remembered identities after a ghost moves from color `from` to color `to` (which no
+ * open ghost uses). The ghost takes its identity with it; whatever a closed ghost left
+ * under `to` moves to `from`, so no remembered name or outfit is lost and names stay unique.
+ */
+export function changeLook(remembered: RememberedLooks, from: LookId, to: LookId): RememberedLooks {
+  const next: RememberedLooks = { ...remembered }
+  const leaving = remembered[from]
+  const waiting = remembered[to]
+  if (leaving) next[to] = leaving
+  else delete next[to]
+  if (waiting) next[from] = waiting
+  else delete next[from]
+  return next
+}
+
 export const MAX_NAME_LENGTH = 24
 
 /**

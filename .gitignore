@@ -17,3 +17,7 @@ __pycache__/
 
 # Never ignore .kiro: judges review specs, steering and hooks there.
 !.kiro/
+
+# Website
+site/.next/
+site/out/

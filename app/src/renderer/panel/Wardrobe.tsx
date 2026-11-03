@@ -51,7 +51,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
   return (
     <div className="wardrobe">
       <section className="wardrobe__stage" aria-label="Current look">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} agent={session.backend} size={104} float badge={false} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={104} float badge={false} />
         <div className="bank">
           <p className="bank__balance">
             <span>
@@ -75,7 +75,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
       <ul className="wardrobe__grid" aria-label={tab === 'costume' ? 'Costumes' : 'Hairstyles'}>
         <li>
           <button type="button" className="item" aria-pressed={worn === null} onClick={() => wear(null)}>
-            <Ghost look={session.look} status="idle" costume={tab === 'costume' ? null : session.costume} hair={tab === 'hair' ? null : session.hair} agent={session.backend} size={56} badge={false} />
+            <Ghost look={session.look} status="idle" costume={tab === 'costume' ? null : session.costume} hair={tab === 'hair' ? null : session.hair} size={56} badge={false} />
             <span className="item__name">{tab === 'costume' ? 'No costume' : 'No hair'}</span>
             <span className="item__price">{worn === null ? 'Wearing' : 'Plain'}</span>
           </button>
@@ -101,7 +101,6 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                   status="idle"
                   costume={it.kind === 'costume' ? (it.id as CostumeId) : session.costume}
                   hair={it.kind === 'hair' ? (it.id as HairId) : session.hair}
-                  agent={session.backend}
                   size={56}
                   locked={!owned}
                   badge={false}

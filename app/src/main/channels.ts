@@ -32,6 +32,7 @@ export const CH = {
   refreshModels: 'kirogo:refresh-models',
   clearHistory: 'kirogo:clear-history',
   renameGhost: 'kirogo:rename-ghost',
+  setGhostLook: 'kirogo:set-ghost-look',
   newChat: 'kirogo:new-chat',
   panelShown: 'kirogo:panel-shown',
   hidePanel: 'kirogo:hide-panel',

@@ -282,7 +282,7 @@ export function costsTokens(s: Step | ChoiceStep | null): boolean {
   return false
 }
 
-/** Steps that affect something outside KiroGo. */
+/** Steps that affect something outside Klip. */
 export function isExternal(s: Step | ChoiceStep | null): boolean {
   if (!s) return false
   if (s.do === 'open' || s.do === 'shortcut') return true
@@ -487,7 +487,7 @@ export function describeRecipe(r: Pick<Recipe, 'when' | 'conditions' | 'steps' |
   return lines
 }
 
-/** Variables KiroGo computes itself. Untrusted strings (titles, event names) never go in here (HLD P9). */
+/** Variables Klip computes itself. Untrusted strings (titles, event names) never go in here (HLD P9). */
 export interface SayVars {
   minutes?: number
   /** "3 minutes", from the calendar; never the event's title. */

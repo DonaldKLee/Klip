@@ -29,12 +29,9 @@
   -webkit-app-region: no-drag;
 }
 
-/* A quiet wordmark in chat; the ghosts below carry the identity. */
+/* The logo in chat; the helpers below carry the identity, so it stays small. */
 .panel__brand {
-  color: var(--text-3);
-  font-family: var(--font-heading);
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
+  display: inline-flex;
   -webkit-app-region: drag;
 }
 
@@ -751,6 +748,12 @@
   display: grid;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-4) var(--space-6);
+}
+
+.setup__icon {
+  display: block;
+  margin-bottom: var(--space-1);
+  filter: drop-shadow(0 6px 14px rgb(20 10 40 / 0.32));
 }
 
 .setup__title {
@@ -1789,6 +1792,76 @@
   outline-offset: 1px;
 }
 
+/* ---- Color picker: one small Klip per look ---- */
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.looks__opt {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: var(--space-2) 0 var(--space-1);
+  border-radius: var(--radius-m);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.looks__opt input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.looks__opt:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.looks__opt:has(input:checked) {
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 2px var(--accent), var(--shadow-1);
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+
+.looks__opt:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Another open agent has it: still shown, so you can see who. */
+.looks__opt:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.looks__opt:has(input:disabled) .ghost {
+  opacity: 0.35;
+}
+
+.looks__opt:has(input:disabled) .looks__name {
+  color: var(--text-3);
+}
+
+.looks__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .segmented__opt[data-off] span {
   color: var(--text-3);
   text-decoration: line-through;
@@ -2216,6 +2289,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 55%, transparent);
 }
 
+.sidebar__brand,
 .sidebar__title,
 .switcher__add-label,
 .sidenav {
@@ -2244,6 +2318,11 @@
 
   .panel__header {
     grid-column: 1 / -1;
+  }
+
+  .sidebar__brand {
+    display: flex;
+    padding: 0 var(--space-2) var(--space-2);
   }
 
   .sidebar {
@@ -3558,6 +3637,9 @@
 }
 
 .prefs__about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin-top: auto;
   padding-left: var(--space-2);
   color: var(--text-3);

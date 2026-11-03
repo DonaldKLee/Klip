@@ -19,7 +19,7 @@ export interface TurnContext {
   cwd: string
   mcp: McpServerSpec
   ghostName: string
-  /** The ghost's pace, for CLIs that let KiroGo pick the model or effort. null: the CLI's default. */
+  /** The ghost's pace, for CLIs that let Klip pick the model or effort. null: the CLI's default. */
   pace: PaceId | null
   /**
    * The model the user picked for this ghost, from the CLI's own list (checked with
@@ -56,7 +56,7 @@ export interface Backend {
 
 /** Sent once at the start of a conversation. ghost-hands' MCP instructions add tool rules. */
 export function ghostBrief(name: string): string {
-  return `You are ${name}, one of up to five ghosts inside KiroGo, a macOS app. Each ghost is a separate conversation with the user.
+  return `You are ${name}, one of up to five ghosts inside Klip, a macOS app. Each ghost is a separate conversation with the user.
 You can do tasks on the user's Mac with the ghost-hands tools, which move the real mouse and keyboard while the user watches. Only one ghost can use the desktop at a time. If a tool says another ghost is using it, tell the user in one sentence and offer to help in chat instead; do not retry.
 - Use only ghost-hands tools to look at and operate apps. You may read files the user names, but never change files or run commands that change anything.
 - When you use the desktop, start with observe_screen. Work in small steps and observe again after each change.

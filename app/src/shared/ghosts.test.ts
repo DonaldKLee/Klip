@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { COSTUMES } from './achievements'
-import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
+import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, changeLook, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
 
 type Ghost = { name: string; look: LookId; costume: string | null }
 const roll = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true })
@@ -104,6 +104,41 @@ describe('renaming and hiding', () => {
         const shown = visibleOnDesktop({ hidden, hasDesktop, asking, possessing }, all)
         if (asking || (hasDesktop && possessing)) expect(shown).toBe(true)
         if (!asking && !(hasDesktop && possessing) && (hidden || all)) expect(shown).toBe(false)
+      }),
+    )
+  })
+})
+
+describe('changing color', () => {
+  const lookArb = fc.constantFrom(...LOOKS.map((l) => l.id))
+  /** Remembered identities: some colors have one, each with its own name. */
+  const rememberedArb = fc.subarray(LOOKS.map((l) => l.id)).chain((looks) =>
+    fc.uniqueArray(fc.constantFrom(...HALLOWEEN_NAMES), { minLength: looks.length, maxLength: looks.length }).map((names) => {
+      const r: RememberedLooks = {}
+      looks.forEach((l, i) => (r[l] = { name: names[i]!, costume: null }))
+      return r
+    }),
+  )
+  const names = (r: RememberedLooks) => Object.values(r).map((id) => id!.name).sort()
+
+  it('the ghost takes its identity to the new color, and no remembered identity is lost', () => {
+    fc.assert(
+      fc.property(rememberedArb, lookArb, lookArb, (remembered, from, to) => {
+        fc.pre(from !== to)
+        const next = changeLook(remembered, from, to)
+        expect(next[to]).toEqual(remembered[from])
+        expect(next[from]).toEqual(remembered[to])
+        expect(names(next)).toEqual(names(remembered))
+        for (const l of LOOKS) if (l.id !== from && l.id !== to) expect(next[l.id]).toEqual(remembered[l.id])
+      }),
+    )
+  })
+
+  it('changing back restores what was there', () => {
+    fc.assert(
+      fc.property(rememberedArb, lookArb, lookArb, (remembered, from, to) => {
+        fc.pre(from !== to)
+        expect(changeLook(changeLook(remembered, from, to), to, from)).toEqual(remembered)
       }),
     )
   })

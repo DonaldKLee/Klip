@@ -3,7 +3,7 @@
  * resumed by session id.
  *
  * Only ghost-hands is connected (--strict-mcp-config): tools from the user's other MCP
- * servers would bypass KiroGo's policy engine. Built-in tools are limited to read-only
+ * servers would bypass Klip's policy engine. Built-in tools are limited to read-only
  * ones (--tools), and dontAsk mode denies anything not pre-approved instead of prompting,
  * so the model cannot reach the desktop or change files through a side door.
  */
@@ -66,7 +66,7 @@ export class ClaudeBackend implements Backend {
       '--strict-mcp-config',
       `--mcp-config=${configPath}`,
       `--tools=${READ_ONLY_TOOLS}`,
-      // KiroGo's own policy engine decides on every ghost-hands action.
+      // Klip's own policy engine decides on every ghost-hands action.
       `--allowedTools=mcp__${m.name}`,
       '--permission-mode', 'dontAsk',
       // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
@@ -75,7 +75,7 @@ export class ClaudeBackend implements Backend {
     ]
     const env = {
       ...childEnv(),
-      // Tells KiroGo's own agent-signal hook to stay quiet: this run is a helper's.
+      // Tells Klip's own agent-signal hook to stay quiet: this run is a helper's.
       KIROGO_HELPER: '1',
       // uv may need to build ghost-hands' environment on first start.
       MCP_TIMEOUT: '120000',

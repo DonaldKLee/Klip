@@ -14,7 +14,7 @@ import { WORKING, isPossessing, type GhostState } from '@shared/ghost-state'
 import { visibleOnDesktop } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView } from '@shared/ipc'
-import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
+import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { moodOf, moodText, useNow } from '../shared/useMood'
 import { MOOD_LABELS, type Mood } from '@shared/usage'
 import type { NudgeView } from '@shared/ipc'
@@ -27,6 +27,7 @@ import { NudgeBubble } from './Bubble'
 import { narration } from './narration'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 import { beatDelayMs, nextBeat, REST, type PlayState } from './play'
+import { agentShort } from '../shared/agent'
 
 const SIZE = 72
 /** Where a working ghost hovers relative to its target: up and to the right, clear of the cursor. */
@@ -208,30 +209,29 @@ export function Overlay() {
   if (!snap) return null
   displays = snap.displays ?? []
   return (
-    <MascotContext.Provider value={snap.setup.selected}>
-      <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
-        {snap.sessions.filter((s) => visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost) }, snap.allHidden)).map((s) => (
-          <GhostActor
-            key={s.id}
-            session={s}
-            play={play[s.id] ?? REST}
-            mode={s.mode}
-            mood={moodOf(snap, s, now)}
-            moodLine={moodText(snap, s, now)}
-            nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
-            nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
-            selected={snap.selectedId === s.id}
-            onDragging={(d) => {
-              dragging.current = d
-            }}
-          />
-        ))}
-      </div>
-    </MascotContext.Provider>
+    <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
+      {snap.sessions.filter((s) => visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost) }, snap.allHidden)).map((s) => (
+        <GhostActor
+          key={s.id}
+          session={s}
+          agent={agentShort(snap, s)}
+          play={play[s.id] ?? REST}
+          mode={s.mode}
+          mood={moodOf(snap, s, now)}
+          moodLine={moodText(snap, s, now)}
+          nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
+          nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
+          selected={snap.selectedId === s.id}
+          onDragging={(d) => {
+            dragging.current = d
+          }}
+        />
+      ))}
+    </div>
   )
 }
 
-function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, selected, onDragging }: { session: SessionView; play: PlayState; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; selected: boolean; onDragging: (d: boolean) => void }) {
+function GhostActor({ session, agent, play, mode, mood, moodLine, nudge, nudgeMood, selected, onDragging }: { session: SessionView; agent: string | null; play: PlayState; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; selected: boolean; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [dropped, setDropped] = useState<Pos | null>(null)
   const [drag, setDrag] = useState<Pos | null>(null)
@@ -307,6 +307,7 @@ function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, sel
             </span>
           )}
           <span className="nametag__name">{session.name}</span>
+          {agent && <span className="nametag__agent">{agent}</span>}
           {(working || ghost.status === 'asking') && <span className="nametag__state">{STATUS_LABELS[ghost.status]}</span>}
           {!working && ghost.status !== 'asking' && (mood === 'sleeping' || mood === 'exhausted') && (
             <span className="nametag__state" data-mood={mood} title={moodLine}>
@@ -335,7 +336,7 @@ function GhostActor({ session, play, mode, mood, moodLine, nudge, nudgeMood, sel
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} agent={session.backend} size={SIZE} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} />
             </button>
           </div>
         </div>

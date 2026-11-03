@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
-import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
+import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { CrewIcon, ExpandIcon, EyeIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
@@ -127,7 +127,7 @@ export function QuickBar() {
   const shown = dictation.listening ? withTranscript(baseRef.current, dictation.event.text) : draft
   // Grow the input line by line, up to six lines, then scroll inside it.
   useAutoGrow(inputRef, shown, 6)
-  useTint(target?.look, target ? (target.backend ?? snap?.setup.selected) : null)
+  useTint(target?.look)
   const busy = Boolean(target?.taskRunning)
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -166,7 +166,7 @@ export function QuickBar() {
   const moodNow = Date.now()
   const name = target?.name ?? 'your agent'
   const placeholder = !ready
-    ? 'Finish setup in the KiroGo panel first'
+    ? 'Finish setup in the Klip panel first'
     : dictation.listening
       ? 'Listening…'
       : busy
@@ -181,141 +181,139 @@ export function QuickBar() {
   const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
 
   return (
-    <MascotContext.Provider value={snap.setup.selected}>
-      <div
-        ref={rootRef}
-        className="qb"
-        data-mode={mode}
-        data-listening={dictation.listening || undefined}
-        onKeyDown={onKeyDown}
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes('Files')) e.preventDefault()
-        }}
-        onDrop={(e) => {
-          e.preventDefault()
-          addFiles(e.dataTransfer.files)
-        }}
-      >
-        <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
-        <div className="qb__main">
-          {target && (
-            <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}. ${moodText(snap, target, moodNow)}`}>
-              <Ghost look={target.look} status={target.ghost.status} costume={target.costume} hair={target.hair} agent={target.backend} size={36} mood={moodOf(snap, target, moodNow)} />
-            </span>
-          )}
-          <label htmlFor="qb-input" className="sr-only">
-            Message for {name}
-          </label>
-          <textarea
-            id="qb-input"
-            ref={inputRef}
-            className="qb__input"
-            rows={1}
-            maxLength={4000}
-            autoFocus
-            placeholder={placeholder}
-            value={shown}
-            readOnly={dictation.listening}
-            disabled={!ready}
-            onChange={(e) => setDraft(e.target.value)}
-            onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files)
-              if (files.length === 0) return
-              e.preventDefault()
-              addFiles(files)
-            }}
-          />
-          <button
-            type="button"
-            className="qb__mic"
-            style={{ '--level': dictation.event.level } as React.CSSProperties}
-            data-state={dictation.listening ? dictation.event.state : undefined}
-            aria-pressed={dictation.listening}
-            aria-label={dictation.listening ? 'Stop listening' : 'Dictate'}
-            title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D)'}
-            disabled={!ready}
-            onClick={() => (dictation.listening ? dictation.stop() : startListening(false))}
-          >
-            <span className="qb__mic-ring" aria-hidden="true" />
-            <MicIcon />
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary btn--icon qb__send"
-            aria-label={`Send to ${name}`}
-            disabled={!ready || busy || sending || (!shown.trim() && !dictation.listening)}
-            onClick={() => {
-              if (dictation.listening) {
-                autoSend.current = true
-                dictation.stop()
-              } else void sendRef.current(draft)
-            }}
-          >
-            {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
-          </button>
-        </div>
-
-        <div className="qb__tools">
-          <div className="qb__ghosts" role="radiogroup" aria-label="Agent">
-            {sessions.map((s, i) => (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={s.id === target?.id}
-                className="qb__ghost"
-                title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
-                onClick={() => {
-                  setTargetId(s.id)
-                  inputRef.current?.focus()
-                }}
-              >
-                <Ghost look={s.look} status={s.ghost.status} costume={null} agent={s.backend} size={22} badge={false} />
-                <span className="qb__ghost-name">{s.name}</span>
-                {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
-              </button>
-            ))}
-          </div>
-          <div className="qb__modes" role="group" aria-label="Mode">
-            <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
-              <EyeIcon /> About my screen
-            </button>
-            {snap?.labs.crew && (
-              <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Team up: this agent leads and can hand parts to your other agents (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
-                <CrewIcon /> Team up
-              </button>
-            )}
-          </div>
-        </div>
-
-        {(dictation.event.error || att.error) && (
-          <p className="qb__error" role="alert">
-            {att.error ?? dictation.event.error}
-          </p>
-        )}
-        {otherAsking && (
-          <button type="button" className="qb__nudge" onClick={() => setTargetId(otherAsking.id)}>
-            <span className="qb__ghost-dot" data-ask aria-hidden="true" />
-            {otherAsking.name} needs your OK
-          </button>
-        )}
-        {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
-
-        <p className="qb__hint">
-          <span>
-            <kbd>Return</kbd> send
+    <div
+      ref={rootRef}
+      className="qb"
+      data-mode={mode}
+      data-listening={dictation.listening || undefined}
+      onKeyDown={onKeyDown}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        addFiles(e.dataTransfer.files)
+      }}
+    >
+      <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
+      <div className="qb__main">
+        {target && (
+          <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}. ${moodText(snap, target, moodNow)}`}>
+            <Ghost look={target.look} status={target.ghost.status} costume={target.costume} hair={target.hair} size={36} mood={moodOf(snap, target, moodNow)} />
           </span>
-          {snap.shortcuts.dictate && (
-            <span>
-              <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> talk, again to send
-            </span>
-          )}
-          <span>
-            <kbd>esc</kbd> close
-          </span>
-        </p>
+        )}
+        <label htmlFor="qb-input" className="sr-only">
+          Message for {name}
+        </label>
+        <textarea
+          id="qb-input"
+          ref={inputRef}
+          className="qb__input"
+          rows={1}
+          maxLength={4000}
+          autoFocus
+          placeholder={placeholder}
+          value={shown}
+          readOnly={dictation.listening}
+          disabled={!ready}
+          onChange={(e) => setDraft(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files)
+            if (files.length === 0) return
+            e.preventDefault()
+            addFiles(files)
+          }}
+        />
+        <button
+          type="button"
+          className="qb__mic"
+          style={{ '--level': dictation.event.level } as React.CSSProperties}
+          data-state={dictation.listening ? dictation.event.state : undefined}
+          aria-pressed={dictation.listening}
+          aria-label={dictation.listening ? 'Stop listening' : 'Dictate'}
+          title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D)'}
+          disabled={!ready}
+          onClick={() => (dictation.listening ? dictation.stop() : startListening(false))}
+        >
+          <span className="qb__mic-ring" aria-hidden="true" />
+          <MicIcon />
+        </button>
+        <button
+          type="button"
+          className="btn btn--primary btn--icon qb__send"
+          aria-label={`Send to ${name}`}
+          disabled={!ready || busy || sending || (!shown.trim() && !dictation.listening)}
+          onClick={() => {
+            if (dictation.listening) {
+              autoSend.current = true
+              dictation.stop()
+            } else void sendRef.current(draft)
+          }}
+        >
+          {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
+        </button>
       </div>
-    </MascotContext.Provider>
+
+      <div className="qb__tools">
+        <div className="qb__ghosts" role="radiogroup" aria-label="Agent">
+          {sessions.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              aria-checked={s.id === target?.id}
+              className="qb__ghost"
+              title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
+              onClick={() => {
+                setTargetId(s.id)
+                inputRef.current?.focus()
+              }}
+            >
+              <Ghost look={s.look} status={s.ghost.status} costume={null} size={22} badge={false} />
+              <span className="qb__ghost-name">{s.name}</span>
+              {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+        <div className="qb__modes" role="group" aria-label="Mode">
+          <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
+            <EyeIcon /> About my screen
+          </button>
+          {snap?.labs.crew && (
+            <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Team up: this agent leads and can hand parts to your other agents (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
+              <CrewIcon /> Team up
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(dictation.event.error || att.error) && (
+        <p className="qb__error" role="alert">
+          {att.error ?? dictation.event.error}
+        </p>
+      )}
+      {otherAsking && (
+        <button type="button" className="qb__nudge" onClick={() => setTargetId(otherAsking.id)}>
+          <span className="qb__ghost-dot" data-ask aria-hidden="true" />
+          {otherAsking.name} needs your OK
+        </button>
+      )}
+      {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
+
+      <p className="qb__hint">
+        <span>
+          <kbd>Return</kbd> send
+        </span>
+        {snap.shortcuts.dictate && (
+          <span>
+            <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> talk, again to send
+          </span>
+        )}
+        <span>
+          <kbd>esc</kbd> close
+        </span>
+      </p>
+    </div>
   )
 }
 
@@ -350,7 +348,7 @@ function Feed({ session: s, since }: { session: SessionView; since: number | nul
       <div className="qb__status">
         {working ? (
           <>
-            <Ghost look={s.look} status={s.ghost.status} costume={null} agent={s.backend} size={20} badge={false} />
+            <Ghost look={s.look} status={s.ghost.status} costume={null} size={20} badge={false} />
             <span className="qb__status-text">{s.ghost.message}</span>
             <button type="button" className="btn btn--danger btn--small" onClick={() => void window.kirogo.stop(s.id)} title="Stop (⌘.)">
               <StopIcon /> Stop

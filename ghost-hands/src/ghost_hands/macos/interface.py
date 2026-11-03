@@ -18,10 +18,10 @@ class Desktop(Protocol):
 
     def capture_jpeg(self, image: ImageGeometry, exclude_pids: set[int], quality: int = 70) -> bytes:
         """Screenshot of the primary display, resized to `image`, without the windows of
-        `exclude_pids` (KiroGo's ghosts and panel), so the model sees the user's apps."""
+        `exclude_pids` (Klip's ghosts and panel), so the model sees the user's apps."""
 
     def target_app(self, exclude_pids: set[int]) -> AppInfo | None:
-        """App owning the front-most normal window, skipping KiroGo's own windows."""
+        """App owning the front-most normal window, skipping Klip's own windows."""
 
     def elements(self, app: AppInfo, limit: int) -> list[RawElement]:
         """Actionable AX elements of the app's focused window and menu bar."""
@@ -66,7 +66,7 @@ class Desktop(Protocol):
         """Whether the app has a usable window ghost-hands can see."""
 
     def frontmost_app(self, exclude_pids: set[int]) -> AppInfo | None:
-        """The active app (even with no window on this desktop), skipping KiroGo's own."""
+        """The active app (even with no window on this desktop), skipping Klip's own."""
 
 
 class Sensors(Protocol):
@@ -77,7 +77,7 @@ class Sensors(Protocol):
         """{"accessibility": bool}. Screen Recording is not used by sensing."""
 
     def frontmost(self, exclude_pids: set[int]) -> AppInfo | None:
-        """App owning the front-most normal window, skipping KiroGo's own windows."""
+        """App owning the front-most normal window, skipping Klip's own windows."""
 
     def window_title(self, app: AppInfo) -> str | None:
         """AXTitle of the app's focused window. Only called for apps on the watch list."""

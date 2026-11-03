@@ -46,7 +46,7 @@ export function RecipeCard({ card, session }: { card: RecipeCardView; session: S
       }}
     >
       <div className="approval__head">
-        <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} agent={session.backend} size={40} />
+        <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} size={40} />
         <div>
           <h2 className="approval__title" id={`rc-${card.id}`}>
             Save this routine? “{card.recipe.name}”

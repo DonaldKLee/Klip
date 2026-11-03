@@ -26,7 +26,7 @@ export interface Sample {
   mic: boolean | null
   camera: boolean | null
   eventNow: boolean | null
-  /** KiroGo helpers with a task, plus external agent CLIs reporting "working". */
+  /** Klip helpers with a task, plus external agent CLIs reporting "working". */
   agentsWorking: number
 }
 

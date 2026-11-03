@@ -1,4 +1,4 @@
-# KiroGo Backlog
+# Klip Backlog
 
 | Field | Value |
 |---|---|
@@ -21,8 +21,8 @@ Recorded as written by the owner:
 >
 > **Before you can sell anything:**
 >
-> - **Name:** the "KiroGo" name has to change.
-> - **Mascots:** the Claude-like and Codex-like mascots need to be replaced with original characters.
+> - **Name:** the "Klip" name has to change.
+> - **Mascots:** done. Every helper is Klip, an original character (HLD D35).
 > - **Cold email:** sending at volume runs into anti-spam laws.
 > - **Job sites:** some ban automated applications, so Submit stays with the user by default.
 
@@ -35,7 +35,7 @@ What exists today that this builds on:
 
 | # | Item | Needs | Plan section | Notes |
 |---|---|---|---|---|
-| 2.1 | **Installer.** Signed, notarized `KiroGo.app` with ghost-hands and its Python bundled | Apple Developer ID, a packager (electron-builder or Forge: new dependency, ask first) | 3 (#1), doc 06 P0 | Phase 1. Fresh Mac to first task in under 10 minutes with a BYO CLI |
+| 2.1 | **Installer.** Signed, notarized `Klip.app` with ghost-hands and its Python bundled | Apple Developer ID, a packager (electron-builder or Forge: new dependency, ask first) | 3 (#1), doc 06 P0 | Phase 1. Fresh Mac to first task in under 10 minutes with a BYO CLI |
 | 2.2 | **Built-in Brain and accounts.** Sign in with Apple, Google or email; a hosted model so no CLI is needed | A hosted service and a provider decision (07 open question 1) | 6.2, 9 | Phase 2. The first-run flow in 6.2 depends on it. BYO CLI stays under Advanced |
 | 2.3 | **First run in 60 seconds.** Wave, one sign-in button, both permissions in one flow, template gallery, a starter task | 2.2 for the sign-in step | 6.2 | The permission and gallery steps can be built now on the BYO path |
 | 2.4 | **Task card.** Pinned on top while a task runs: steps from the agent's plan plus bridge events, "asks you" steps, a one-line result, "Do this every week?" | A plan format from the agent (a ghost-hands tool or structured output) | 6.4 | Tenet 1: steps come from real events, never decoration |
@@ -44,8 +44,8 @@ What exists today that this builds on:
 | 2.7 | **Repeat and triggers.** Schedules ("Mondays 9:00"), triggers (new email, file added, calendar event), run at wake if asleep, never while locked | A scheduler in main; trigger sources (Mail access or the browser: 07 open question 2) | 6.6 | Unattended tasks that hit an "asks you" step need 2.8 or they time out to Decline. Partly designed as proactive mode recipes in [09](09-proactive-mode-hld.md) and [10](10-proactive-mode-lld.md): token-costing steps only run on a tap, so no unattended agent turns |
 | 2.8 | **Phone companion.** Status of each helper, approve or decline, start a task that runs on the Mac. Whichever device answers first wins | A pairing and relay service, an iOS app | 8 | Out of scope for the hackathon. Part of the paid plan (section 1) |
 | 2.9 | **Per-task send limit.** A cap on Send-like approvals per task in the policy engine, for Outreach and Inbox | A policy change: HLD decision and property test | 7, 10.4 | Needed before Outreach is sold (anti-spam, section 1) |
-| 2.10 | **Original mascots.** One KiroGo character family to replace the Claude-like crab and Codex-like plush | An artist; 07 open question 4 | 5.5, 10.4 | The anchor sheet (`mascot-geometry.py`, `Costume.tsx`) is ready for new art: re-run the script and re-check the contact sheet |
-| 2.11 | **New name.** Replace "KiroGo" | A naming decision, a trademark search | 10.4 | Touches app id, data folder (`~/Library/Application Support/KiroGo`), bundle names: plan a data migration |
+| 2.10 | **Original mascots.** Built: Klip, one original character for every agent CLI, replaces the Claude-like crab and Codex-like plush (HLD D35) | An artist; 07 open question 4 | 5.5, 10.4 | The anchor sheet (`mascot-geometry.py`, `Costume.tsx`) is ready for new art: re-run the script and re-check the contact sheet |
+| 2.11 | **New name.** Renamed from KiroGo to Klip in the app, docs and site. Left: a trademark search, and moving the old internal names if ever needed | A trademark search | 10.4 | The app id (`dev.kirogo.app`), data folder (`~/Library/Application Support/KiroGo`) and `kirogo` code names stay, so existing data and macOS permissions carry over |
 | 2.12 | **Template costume suggestions.** A template suggests a look and an unlocked costume | Nothing new | 5.4 | Left out of the template gallery for now |
 | 2.13 | **Paid helper templates and a team plan** | 2.2, payments | 10 | Prices measured first (section 1) |
 | 2.14 | **Payments** | A payment provider, accounts (2.2) | 10.2 | After measuring cost per task and success rate |
@@ -56,7 +56,7 @@ What exists today that this builds on:
 Recorded from the owner's spec, deferred. Before starting, post a short plan with the verified CLI flags, ask before adding any dependency, and don't commit.
 
 - A toggle per helper, **off by default**: the helper runs with the user's own agent CLI setup (their MCP servers and tools) instead of only ghost-hands.
-- Every tool call from the user's own setup still goes to KiroGo's approvals:
+- Every tool call from the user's own setup still goes to Klip's approvals:
   - **Claude Code:** `--permission-prompt-tool`, routed through ghost-hands to the approval card.
   - **Kiro CLI:** ACP `onPermission` requests routed to the approval card when the toggle is on.
   - **Codex:** verify that its tool calls can be gated the same way; if not, the toggle stays disabled for Codex.
@@ -67,5 +67,5 @@ Recorded from the owner's spec, deferred. Before starting, post a short plan wit
 ## 4. Smaller follow-ups
 
 - The panel's narrow layout still uses header icons; check it with a capture at 600 px.
-- Policy reasons in old Tasks entries keep their old wording ("The ghost can't operate KiroGo itself."); new entries use the new wording.
+- Policy reasons in old Tasks entries keep their old wording ("The ghost can't operate Klip itself."); new entries use the new wording.
 - `.kiro/steering/product.md` lists internal terms (agent CLI, backend, possession). The UI now uses plain words (D26); decide whether the steering file should list both.

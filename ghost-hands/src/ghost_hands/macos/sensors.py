@@ -131,7 +131,7 @@ class QuartzSensors:
 
             # A command-line tool has no Info.plist; macOS needs this text before it asks.
             info = NSBundle.mainBundle().infoDictionary()
-            info["NSCalendarsFullAccessUsageDescription"] = "KiroGo’s proactive mode checks when your next meeting starts. Event titles and notes stay on this Mac."
+            info["NSCalendarsFullAccessUsageDescription"] = "Klip’s proactive mode checks when your next meeting starts. Event titles and notes stay on this Mac."
             info["NSCalendarsUsageDescription"] = info["NSCalendarsFullAccessUsageDescription"]
             store = EK.EKEventStore.alloc().init()
             done = threading.Event()

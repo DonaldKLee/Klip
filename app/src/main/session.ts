@@ -24,7 +24,7 @@ export interface Task {
   clicks: number
   apps: Set<string>
   declined: number
-  /** Requests KiroGo decided during this task. */
+  /** Requests Klip decided during this task. */
   requests: Map<string, ActivityItem>
   /** Esc presses the ghost itself sends must not count as the user's kill switch. */
   ownEscapeUntil: number

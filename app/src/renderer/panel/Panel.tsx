@@ -3,13 +3,15 @@ import { WORKING } from '@shared/ghost-state'
 import type { AppSnapshot, SessionView } from '@shared/ipc'
 import { template } from '@shared/templates'
 import { personalityLabel } from '@shared/traits'
-import { Ghost, MascotContext, STATUS_LABELS } from '../ghost/Ghost'
+import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { formatAccelerator } from '../shared/describe'
+import { KlipLogo } from '../shared/KlipLogo'
 import { BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, ListIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText, useNow, windowOf } from '../shared/useMood'
 import { MOOD_LABELS, leftOf, liveUse, whenFull, type Mood, type UsageWindow } from '@shared/usage'
 import { useTint } from '../shared/useTint'
+import { agentName } from '../shared/agent'
 import { Chat } from './Chat'
 import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
@@ -126,140 +128,140 @@ export function Panel() {
   const agentNow = session ? (session.backend ?? snap?.setup.selected ?? null) : null
   const shown = snap && session ? windowOf(snap, session, now) : null
   const others = shown && agentNow ? (snap?.usage?.[agentNow]?.windows ?? []).filter((w) => w.id !== shown.id) : []
-  const agentOf = (s: SessionView) => s.backend ?? snap?.setup.selected ?? null
-  useTint(session?.look, session ? agentOf(session) : null)
+  useTint(session?.look)
 
   return (
-    <MascotContext.Provider value={snap?.setup.selected ?? null}>
-      <div className="panel" data-view={view}>
-        <header className="panel__header">
-          {current ? (
-            <button ref={backRef} type="button" className="panel__back" onClick={() => setView('chat')} aria-label={`Back to chat from ${current.label}`}>
-              <BackIcon />
-              <span className="panel__view-title">{current.label}</span>
-            </button>
-          ) : (
-            <span className="panel__brand" aria-hidden="true">
-              KiroGo
-            </span>
-          )}
-          <span className="panel__spacer" />
-          {snap && (
-            <button
-              type="button"
-              className="panel__navbtn panel__hide"
-              aria-pressed={snap.allHidden}
-              aria-label={snap.allHidden ? 'Show agents on the desktop' : 'Hide agents from the desktop'}
-              title={hideTitle(snap)}
-              onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}
-            >
-              {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
-            </button>
-          )}
-          <nav className="panel__nav" aria-label="KiroGo views">
+    <div className="panel" data-view={view}>
+      <header className="panel__header">
+        {current ? (
+          <button ref={backRef} type="button" className="panel__back" onClick={() => setView('chat')} aria-label={`Back to chat from ${current.label}`}>
+            <BackIcon />
+            <span className="panel__view-title">{current.label}</span>
+          </button>
+        ) : (
+          <span className="panel__brand" aria-hidden="true">
+            <KlipLogo size={22} />
+          </span>
+        )}
+        <span className="panel__spacer" />
+        {snap && (
+          <button
+            type="button"
+            className="panel__navbtn panel__hide"
+            aria-pressed={snap.allHidden}
+            aria-label={snap.allHidden ? 'Show agents on the desktop' : 'Hide agents from the desktop'}
+            title={hideTitle(snap)}
+            onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}
+          >
+            {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        )}
+        <nav className="panel__nav" aria-label="Klip views">
+          {VIEWS.map(({ id, label, Icon }) => {
+            const ask = id === 'tasks' && anyApproval
+            const dot = ask || (id === 'style' && fresh)
+            return (
+              <button
+                key={id}
+                type="button"
+                className="panel__navbtn"
+                aria-pressed={view === id}
+                aria-label={`${label}${ask ? ', approval waiting' : id === 'style' && fresh ? ', new style unlocked' : ''}`}
+                title={label}
+                onClick={() => {
+                  setSettingsPage(null)
+                  setView(view === id ? 'chat' : id)
+                }}
+              >
+                <Icon />
+                {dot && <span className="panel__navdot" data-ask={ask || undefined} aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </nav>
+      </header>
+
+      <aside className="sidebar" aria-label="Agents and chats">
+        <span className="sidebar__brand" aria-hidden="true">
+          <KlipLogo size={26} />
+        </span>
+        <p className="sidebar__title" aria-hidden="true">
+          Agents
+        </p>
+        {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
+        {session && <SideChats session={session} onOpen={() => setView('chat')} />}
+        {snap && (
+          <nav className="sidenav" aria-label="Klip views">
             {VIEWS.map(({ id, label, Icon }) => {
               const ask = id === 'tasks' && anyApproval
-              const dot = ask || (id === 'style' && fresh)
               return (
-                <button
-                  key={id}
-                  type="button"
-                  className="panel__navbtn"
-                  aria-pressed={view === id}
-                  aria-label={`${label}${ask ? ', approval waiting' : id === 'style' && fresh ? ', new style unlocked' : ''}`}
-                  title={label}
-                  onClick={() => {
-                    setSettingsPage(null)
-                    setView(view === id ? 'chat' : id)
-                  }}
-                >
+                <button key={id} type="button" className="sidenav__item" aria-current={view === id ? 'page' : undefined} onClick={() => {
+                  setSettingsPage(null)
+                  setView(view === id && !settingsPage ? 'chat' : id)
+                }}>
                   <Icon />
-                  {dot && <span className="panel__navdot" data-ask={ask || undefined} aria-hidden="true" />}
+                  <span className="sidenav__label">{label}</span>
+                  {ask && <span className="sidenav__badge sidenav__badge--ask">Needs you</span>}
+                  {id === 'style' && fresh && <span className="sidenav__badge">New</span>}
                 </button>
               )
             })}
+            <button type="button" className="sidenav__item" aria-pressed={snap.allHidden} title={hideTitle(snap)} onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}>
+              {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
+              <span className="sidenav__label">{snap.allHidden ? 'Show agents' : 'Hide agents'}</span>
+            </button>
           </nav>
-        </header>
-
-        <aside className="sidebar" aria-label="Agents and chats">
-          <p className="sidebar__title" aria-hidden="true">
-            Agents
-          </p>
-          {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
-          {session && <SideChats session={session} onOpen={() => setView('chat')} />}
-          {snap && (
-            <nav className="sidenav" aria-label="KiroGo views">
-              {VIEWS.map(({ id, label, Icon }) => {
-                const ask = id === 'tasks' && anyApproval
-                return (
-                  <button key={id} type="button" className="sidenav__item" aria-current={view === id ? 'page' : undefined} onClick={() => {
-                    setSettingsPage(null)
-                    setView(view === id && !settingsPage ? 'chat' : id)
-                  }}>
-                    <Icon />
-                    <span className="sidenav__label">{label}</span>
-                    {ask && <span className="sidenav__badge sidenav__badge--ask">Needs you</span>}
-                    {id === 'style' && fresh && <span className="sidenav__badge">New</span>}
-                  </button>
-                )
-              })}
-              <button type="button" className="sidenav__item" aria-pressed={snap.allHidden} title={hideTitle(snap)} onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}>
-                {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
-                <span className="sidenav__label">{snap.allHidden ? 'Show agents' : 'Hide agents'}</span>
-              </button>
-            </nav>
-          )}
-        </aside>
-
-        {session && view === 'chat' && (
-          <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${whoLine(session)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
-            <span className="who__text">
-              <span className="who__line">
-                <span className="who__name">{session.name}</span>
-                <span className="who__traits">{whoLine(session)}</span>
-              </span>
-              <span className="who__status" data-status={session.ghost.status} aria-live="polite">
-                <span className="who__dot" aria-hidden="true" />
-                <span className="who__status-text">{session.taskRunning ? session.ghost.message : session.ghost.status === 'idle' && (mood === 'bored' || mood === 'sleeping') ? MOOD_LABELS[mood] : STATUS_LABELS[session.ghost.status]}</span>
-                {shown && (
-                  <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
-                    <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
-                    {Math.max(0, Math.round(100 - liveUse(shown, now)))}% left
-                    <UsageTip shown={shown} others={others} now={now} />
-                  </span>
-                )}
-                {session.crewRole && (
-                  <span className="who__chip who__chip--crew" title={session.crewRole === 'helper' ? `Helping ${session.crewLead} with a crew task` : 'Leading a crew'}>
-                    <CrewIcon /> {session.crewRole === 'helper' ? `For ${session.crewLead}` : 'Leading'}
-                  </span>
-                )}
-                {session.hasDesktop && (
-                  <span className="who__chip who__chip--desk" title="Using your Mac">
-                    <CursorIcon /> Using your Mac
-                  </span>
-                )}
-                {session.hidden && !snap?.allHidden && (
-                  <span className="who__chip" title={`${session.name} is hidden from the desktop`}>
-                    <EyeOffIcon /> Hidden
-                  </span>
-                )}
-              </span>
-            </span>
-            <ChevronIcon />
-          </button>
         )}
+      </aside>
 
-        <main className="panel__body" aria-label={current?.label ?? 'Chat'}>
-          {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
-          {view === 'ghost' && <Profile snap={snap} session={session} />}
-          {view === 'tasks' && <Tasks snap={snap} />}
-          {view === 'style' && <Wardrobe snap={snap} session={session} />}
-          {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
-          {view === 'shortcuts' && <Shortcuts snap={snap} />}
-          {view === 'settings' && <Settings snap={snap} session={session} page={settingsPage} onPage={setSettingsPage} />}
-        </main>
-      </div>
-    </MascotContext.Provider>
+      {session && view === 'chat' && (
+        <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
+          <span className="who__text">
+            <span className="who__line">
+              <span className="who__name">{session.name}</span>
+              <span className="who__traits">{whoLine(session, snap ? agentName(snap, session) : null)}</span>
+            </span>
+            <span className="who__status" data-status={session.ghost.status} aria-live="polite">
+              <span className="who__dot" aria-hidden="true" />
+              <span className="who__status-text">{session.taskRunning ? session.ghost.message : session.ghost.status === 'idle' && (mood === 'bored' || mood === 'sleeping') ? MOOD_LABELS[mood] : STATUS_LABELS[session.ghost.status]}</span>
+              {shown && (
+                <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
+                  <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
+                  {Math.max(0, Math.round(100 - liveUse(shown, now)))}% left
+                  <UsageTip shown={shown} others={others} now={now} />
+                </span>
+              )}
+              {session.crewRole && (
+                <span className="who__chip who__chip--crew" title={session.crewRole === 'helper' ? `Helping ${session.crewLead} with a crew task` : 'Leading a crew'}>
+                  <CrewIcon /> {session.crewRole === 'helper' ? `For ${session.crewLead}` : 'Leading'}
+                </span>
+              )}
+              {session.hasDesktop && (
+                <span className="who__chip who__chip--desk" title="Using your Mac">
+                  <CursorIcon /> Using your Mac
+                </span>
+              )}
+              {session.hidden && !snap?.allHidden && (
+                <span className="who__chip" title={`${session.name} is hidden from the desktop`}>
+                  <EyeOffIcon /> Hidden
+                </span>
+              )}
+            </span>
+          </span>
+          <ChevronIcon />
+        </button>
+      )}
+
+      <main className="panel__body" aria-label={current?.label ?? 'Chat'}>
+        {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
+        {view === 'ghost' && <Profile snap={snap} session={session} />}
+        {view === 'tasks' && <Tasks snap={snap} />}
+        {view === 'style' && <Wardrobe snap={snap} session={session} />}
+        {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
+        {view === 'shortcuts' && <Shortcuts snap={snap} />}
+        {view === 'settings' && <Settings snap={snap} session={session} page={settingsPage} onPage={setSettingsPage} />}
+      </main>
+    </div>
   )
 }
 
@@ -288,12 +290,13 @@ function UsageTip({ shown, others, now }: { shown: UsageWindow; others: UsageWin
 }
 
 /** Under the name: the template it came from, else its personality. */
-function whoLine(s: SessionView): string {
+/** "Job Hunter · Careful · on Claude Code": every helper is Klip, so the line names the agent. */
+function whoLine(s: SessionView, agent: string | null): string {
   const t = template(s.template)
   const p = personalityLabel(s.personality)
-  if (t && t.id !== 'blank') return p === 'General' ? t.name : `${t.name} · ${p}`
   // No personality set: say nothing rather than a label that means nothing.
-  return p === 'General' ? '' : p
+  const parts = [t && t.id !== 'blank' ? t.name : null, p === 'General' ? null : p, agent ? `on ${agent}` : null]
+  return parts.filter(Boolean).join(' · ')
 }
 
 /** One tab per helper, plus New helper. Arrow keys move between helpers. */
@@ -323,6 +326,7 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
             session={s}
             selected={s.id === current}
             index={snap.sessions.indexOf(s)}
+            agent={agentName(snap, s)}
             mood={moodOf(snap, s, now)}
             onPick={onPick}
             closable={snap.sessions.length > 1}
@@ -355,7 +359,7 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
   )
 }
 
-function GhostTab({ session: s, selected, index, mood, closable, confirming, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; mood: Mood; closable: boolean; confirming: boolean; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
+function GhostTab({ session: s, selected, index, agent, mood, closable, confirming, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; agent: string | null; mood: Mood; closable: boolean; confirming: boolean; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
   const working = WORKING.has(s.ghost.status)
   const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : mood === 'ok' ? null : MOOD_LABELS[mood]
   return (
@@ -371,10 +375,10 @@ function GhostTab({ session: s, selected, index, mood, closable, confirming, ref
           void window.kirogo.selectGhost(s.id)
           onPick()
         }}
-        aria-label={`${s.name}${state ? `, ${state}` : ''}`}
-        title={`${s.name} (⌘${index + 1})`}
+        aria-label={`${s.name}${agent ? `, on ${agent}` : ''}${state ? `, ${state}` : ''}`}
+        title={`${s.name}${agent ? ` on ${agent}` : ''} (⌘${index + 1})`}
       >
-        <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} agent={s.backend} size={32} mood={mood} />
+        <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} size={32} mood={mood} />
         <span className="ghosttab__name">{s.name}</span>
         {s.approval ? <span className="ghosttab__flag ghosttab__flag--ask" aria-hidden="true" /> : s.unread ? <span className="ghosttab__flag" aria-hidden="true" /> : null}
       </button>

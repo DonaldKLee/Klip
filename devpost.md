@@ -1,4 +1,4 @@
-# 👻 KiroGo: The Desktop Assistant, Back From the Dead (and It Finally Does the Work)
+# 👻 Klip: The Desktop Assistant, Back From the Dead (and It Finally Does the Work)
 
 > **Category:** Resurrection
 > **One line:** Up to five friendly ghosts live on your Mac. Give one a task and it does the work in your real apps while you watch. Anything risky waits for your OK, and Esc takes control back instantly.
@@ -17,7 +17,7 @@ We wanted the assistant we were promised in the 90s: a character on the desktop 
 
 ## 🎃 What it does
 
-KiroGo is a macOS desktop companion. Small kawaii ghosts float at the edge of your screen, each with a Halloween name, its own color and its own conversation. Click a ghost, type (or say) a task, and it gets to work:
+Klip is a macOS desktop companion. Small kawaii ghosts float at the edge of your screen, each with a Halloween name, its own color and its own conversation. Click a ghost, type (or say) a task, and it gets to work:
 
 1. **It looks.** It takes a screenshot and reads the macOS accessibility (AX) tree, so it knows the real names and frames of buttons and fields.
 2. **It shows you.** Before every click or keystroke, the ghost glides to the target on your real desktop. Its motion comes from real runtime events, so it never looks busy when it isn't.
@@ -31,7 +31,7 @@ KiroGo is a macOS desktop companion. Small kawaii ghosts float at the edge of yo
 | | Feature | What it means |
 |---|---|---|
 | 👻 | **Up to five ghosts** | Each one is its own agent CLI conversation. Any number can chat, but only one can hold the desktop at a time. The others are told the desktop is busy and keep talking. |
-| 🧠 | **Bring your own agent** | KiroGo has no AI of its own. It drives **Kiro CLI** (over ACP), **Claude Code** or **Codex**, and each ghost can use a different one. Each ghost wears its CLI's mascot. |
+| 🧠 | **Bring your own agent** | Klip has no AI of its own. It drives **Kiro CLI** (over ACP), **Claude Code** or **Codex**, and each ghost can use a different one. Every helper is Klip, a blob spirit with a paperclip tail. |
 | 🛡️ | **Policy engine** | A pure TypeScript function with 17 rules. Terminals, Keychain, System Settings, password managers and password fields are always blocked. Risky labels and key combos ask first. Each task is capped at 120 actions, 10 minutes, or 5 failures in a row. |
 | 🎚️ | **Three approval modes** | *Ask every time*, *Ask when risky* (default), and *Run free*. Run free turns asks into allows, but it never relaxes a deny, and a property test checks that. |
 | ⚡ | **Quick bar + voice** | Press ⌥Space from any app to get a floating prompt bar that doesn't steal focus. ⌥⇧Space dictates using Apple's on-device speech recognition. |
@@ -39,7 +39,7 @@ KiroGo is a macOS desktop companion. Small kawaii ghosts float at the edge of yo
 | 🤝 | **Crew** | One ghost leads and hands self-contained jobs to other ghosts (4 running at once, 8 per task). Every helper action still goes through the policy engine. |
 | 🧙 | **Wardrobe** | The tokens your ghosts use become currency for 12 costumes and 6 hairstyles. It's cosmetic and stays on your Mac. |
 | 🎭 | **Personalities** | Pick a pace (Quick, Balanced or Deep), which selects a real model where the CLI allows it. Add up to three traits based on the seven deadly sins (Thrifty = Greed, Shortcut = Sloth, Thorough = Pride…). Traits change how a ghost talks, never what it's allowed to do. |
-| 🙈 | **Out of your screenshots** | Ghost windows are content-protected, and ghost-hands leaves KiroGo's own windows out of the screenshots it sends the model. |
+| 🙈 | **Out of your screenshots** | Ghost windows are content-protected, and ghost-hands leaves Klip's own windows out of the screenshots it sends the model. |
 | 💤 | **Idle play** | Idle ghosts drift around and visit each other ("Boo!"). They stop playing as soon as they get work. |
 
 ---
@@ -52,7 +52,7 @@ KiroGo is a macOS desktop companion. Small kawaii ghosts float at the edge of yo
 flowchart LR
     user(["🧑 You"])
     subgraph mac["Your Mac"]
-        subgraph kg["KiroGo.app (Electron)"]
+        subgraph kg["Klip.app (Electron)"]
             overlay["Overlay renderer<br/>👻 the ghosts"]
             panel["Panel renderer<br/>chat · approvals · activity"]
             main["Main process<br/>policy engine · approvals<br/>bridge server · audit log"]
@@ -84,7 +84,7 @@ The **bridge** is the core of the design. The agent CLI owns the MCP stdio chann
 sequenceDiagram
     autonumber
     actor U as You
-    participant M as KiroGo main
+    participant M as Klip main
     participant C as Agent CLI
     participant G as ghost-hands
     participant OS as macOS
@@ -198,7 +198,7 @@ Next, Kiro helped us write [`docs/02-high-level-design.md`](docs/02-high-level-d
 The HLD stayed alive for the whole build. Every time the design changed, Kiro recorded it in the same change as a numbered decision: **22 decisions (D1–D22)**, each with the reason behind it and whether it's easy to reverse. A few examples:
 
 - **D1:** ghost tasks connect *only* ghost-hands, because any other MCP tool would act outside the policy engine.
-- **D6:** the overlay never takes focus. We found this bug in the audit log, after an approved Return keypress landed in KiroGo instead of the target app.
+- **D6:** the overlay never takes focus. We found this bug in the audit log, after an approved Return keypress landed in Klip instead of the target app.
 - **D16:** Claude Code's MCP config, which contains the bridge token, goes in a 0600 temp file instead of argv, because other local users can read argv.
 
 ### 4. 🔩 Low-level design
@@ -256,16 +256,16 @@ No test moves the real mouse or captures the real screen. All macOS calls go thr
 
 ### 9. 🤖 Kiro CLI is the product's first backend
 
-KiroGo doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** KiroGo starts `kiro-cli acp`, passes ghost-hands in `session/new`, grants permission requests only for ghost-hands and read-only tools, and resumes each chat with ACP `session/load`.
+Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** Klip starts `kiro-cli acp`, passes ghost-hands in `session/new`, grants permission requests only for ghost-hands and read-only tools, and resumes each chat with ACP `session/load`.
 
 ---
 
 ## 🩸 Challenges we ran into
 
-- **The approval that approved itself away.** Clicking *Approve* in the panel made KiroGo the frontmost app, so the approved Return keypress landed in KiroGo instead of the target app. We found it in the audit log. ghost-hands now remembers the app it's working in and brings that app forward before every input (D6).
+- **The approval that approved itself away.** Clicking *Approve* in the panel made Klip the frontmost app, so the approved Return keypress landed in Klip instead of the target app. We found it in the audit log. ghost-hands now remembers the app it's working in and brings that app forward before every input (D6).
 - **Trackpad drift killed approved clicks.** Right after clicking Approve, a tiny drift on the trackpad looked like "the user grabbed the mouse" and aborted the click. ghost-hands now waits up to 1.2 s for your hand to be still before taking the cursor, and judges movement by distance from the route it drew (10 pt). Clicks also hover 180 ms and hold 60 ms, because some web apps ignore zero-length presses (D8).
 - **MCP side doors.** If a ghost task loaded your other MCP servers, their tools would act outside the policy engine. Each CLI needed a different lockdown: Codex `--ignore-user-config` with a read-only sandbox, Claude Code `--strict-mcp-config` with only Read/Glob/Grep, and Kiro with ghost-hands in `session/new` (D1, D2).
-- **Ghosts photobombing the model.** Screenshots sent to the model kept showing the ghosts and the panel, which confused the agent. We content-protect the overlay and build ghost-hands' screenshots from every window except KiroGo's (D13).
+- **Ghosts photobombing the model.** Screenshots sent to the model kept showing the ghosts and the panel, which confused the agent. We content-protect the overlay and build ghost-hands' screenshots from every window except Klip's (D13).
 - **Five ghosts, one mouse.** Two agents moving the same cursor would fight. We added a desktop lease that the policy engine enforces (`desktop_busy`). Crew helpers wait for the lease instead of being denied (D10, D21).
 - **One ghost, many chats, three CLIs.** Each CLI resumes conversations differently (Codex thread IDs, Claude session IDs, Kiro ACP sessions). Kiro designed the chat model and a tested SQLite migration from schema v2 to v3 (D22).
 
@@ -278,7 +278,7 @@ KiroGo doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.*
 - **Control back in under a second**, every time, through Esc, mouse movement, Stop or Quit.
 - **Three agent CLIs behind one adapter**, with Kiro CLI first.
 - **About 15,700 lines of TypeScript, Python and CSS** with 146 passing tests, plus a written decision behind each of the 22 design changes.
-- **A character people want to keep around.** The kawaii ghosts, mascots, costumes, hairstyles and idle visits make the 90s assistant fun again, without it ever getting in your way.
+- **A character people want to keep around.** Klip, its costumes, hairstyles and idle visits make the 90s assistant fun again, without it ever getting in your way.
 
 ---
 
@@ -292,7 +292,7 @@ KiroGo doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.*
 
 ---
 
-## 🔮 What's next for KiroGo
+## 🔮 What's next for Klip
 
 - **Allowlist for vetted MCP servers**, so ghosts can use your other tools without bypassing the policy engine.
 - **Ghost Gym in CI:** an automated click-accuracy run against a fixed test page.
@@ -313,4 +313,4 @@ npm run dev
 
 You'll need macOS 14+, Node 22.13+, `uv` (`brew install uv`), and one agent CLI that's signed in (`kiro-cli login`). The setup checklist walks you through the Accessibility and Screen Recording permissions. Then click a ghost (or press ⌥⌘G) and give it something boring to do.
 
-*KiroGo is open source under the MIT license.*
+*Klip is open source under the MIT license.*

@@ -6,7 +6,7 @@
  *
  * Triggers come from samples (state, app, title, time), meetings (mic or camera on and
  * off), the calendar (minutes before an event, only if the user turned it on), agent
- * signals from the user's own Claude Code and Codex sessions, and KiroGo's own helpers.
+ * signals from the user's own Claude Code and Codex sessions, and Klip's own helpers.
  *
  * A tapped choice runs through `evaluateStep` with `tapped: true`. Thinking and looking
  * choices go to an off-the-record chat (section 8.7), as normal helper tasks with the
@@ -43,7 +43,7 @@ export interface ProactiveStore {
   deleteRecipe(id: string): void
 }
 
-/** Runs steps that reach outside KiroGo (StepRunner in the app). */
+/** Runs steps that reach outside Klip (StepRunner in the app). */
 export interface StepPort {
   run(step: Extract<ChoiceStep, { do: 'open' | 'shortcut' }>, eventLink: string | null): Promise<string>
   knownShortcuts(): string[]
@@ -69,10 +69,10 @@ export interface ProactiveDeps {
   hooks?: () => ProactiveView['hooks']
   now(): number
   emit(): void
-  /** KiroGo's helpers, for picking the proactive helper and the busy checks. `hidden`: not shown on the desktop. */
+  /** Klip's helpers, for picking the proactive helper and the busy checks. `hidden`: not shown on the desktop. */
   helpers(): readonly { id: string; busy: boolean; hidden?: boolean }[]
   desktopHeld(): boolean
-  /** KiroGo helpers with a task. External agents come from `signals`. */
+  /** Klip helpers with a task. External agents come from `signals`. */
   helperTasksRunning(): number
   /** Seconds since any input, and whether the screen is locked (Electron powerMonitor in the app). */
   system(): { idleS: number; locked: boolean }
@@ -121,7 +121,7 @@ export class ProactiveService {
     this.settings = parseProactiveSettings(deps.store.get('proactive', null))
     this.counters = parseCounters(deps.store.get('proactiveCounters', null))
     this.recipes = loadRecipes(deps.store.recipeBodies(), deps.log)
-    // A helper that was closed while KiroGo was not running can't be the proactive helper.
+    // A helper that was closed while Klip was not running can't be the proactive helper.
     if (this.settings.helperId && !deps.helpers().some((h) => h.id === this.settings.helperId)) this.save({ ...this.settings, on: false, helperId: null })
   }
 
@@ -302,7 +302,7 @@ export class ProactiveService {
     this.deps.emit()
   }
 
-  /** A KiroGo helper finished a task: the `helper` agent trigger. */
+  /** A Klip helper finished a task: the `helper` agent trigger. */
   onHelperTaskEnded(helperId: string): void {
     if (!this.active() || !this.deps.helpers().some((h) => h.id === helperId)) return
     this.fire({ type: 'agent', agent: 'helper', event: 'stop' })
@@ -407,7 +407,7 @@ export class ProactiveService {
     return m === 0 ? 'now' : `${m} minute${m === 1 ? '' : 's'}`
   }
 
-  /** Run an allowed step. Steps outside KiroGo run in the background; failures are logged as codes. */
+  /** Run an allowed step. Steps outside Klip run in the background; failures are logged as codes. */
   private runStep(step: Exclude<Step, { do: 'say' }>): void {
     if (step.do === 'mood') this.setMood(step.mood)
     else if (step.do === 'timer') this.startTimer(step.minutes)
@@ -572,7 +572,7 @@ export class ProactiveService {
       if (reason === 'lid_closed' && this.settings.on) this.retryTimer = this.deps.setTimer(() => this.resume(), LID_RETRY_MS)
     })
     if (failed) {
-      this.wipeProblem = 'KiroGo couldn’t finish wiping, so proactive mode turned off.'
+      this.wipeProblem = 'Klip couldn’t finish wiping, so proactive mode turned off.'
       this.deps.log('wipe_failed')
       if (this.settings.on) this.save({ ...this.settings, on: false })
     } else if (reason === 'user') this.start()

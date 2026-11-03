@@ -1,7 +1,7 @@
 [project]
 name = "ghost-hands"
 version = "0.1.0"
-description = "KiroGo's MCP server: observes the macOS screen and performs policy-approved mouse and keyboard actions."
+description = "Klip's MCP server: observes the macOS screen and performs policy-approved mouse and keyboard actions."
 license = "MIT"
 authors = [{ name = "Donald Lee" }]
 requires-python = ">=3.12"

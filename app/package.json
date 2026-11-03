@@ -1,6 +1,6 @@
 {
   "name": "kirogo",
-  "productName": "KiroGo",
+  "productName": "Klip",
   "version": "0.1.0",
   "description": "A desktop ghost that operates your Mac through your agent CLI, while you watch.",
   "license": "MIT",
@@ -39,7 +39,7 @@
   },
   "build": {
     "appId": "dev.kirogo.app",
-    "productName": "KiroGo",
+    "productName": "Klip",
     "directories": {
       "output": "dist"
     },
@@ -77,15 +77,15 @@
       ],
       "identity": null,
       "extendInfo": {
-        "NSAccessibilityUsageDescription": "KiroGo moves the mouse and types for you while you watch, and reads button names so it can click the right thing.",
-        "NSMicrophoneUsageDescription": "KiroGo turns your voice into a message for your helper, on this Mac.",
-        "NSSpeechRecognitionUsageDescription": "KiroGo transcribes your dictation on this Mac.",
-        "NSCalendarsUsageDescription": "KiroGo reads your event times, so a helper can remind you before a meeting. It never reads titles or notes.",
+        "NSAccessibilityUsageDescription": "Klip moves the mouse and types for you while you watch, and reads button names so it can click the right thing.",
+        "NSMicrophoneUsageDescription": "Klip turns your voice into a message for your helper, on this Mac.",
+        "NSSpeechRecognitionUsageDescription": "Klip transcribes your dictation on this Mac.",
+        "NSCalendarsUsageDescription": "Klip reads your event times, so a helper can remind you before a meeting. It never reads titles or notes.",
         "LSUIElement": false
       }
     },
     "dmg": {
-      "title": "KiroGo"
+      "title": "Klip"
     }
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Model choice per ghost, discovered from the agent CLIs at run time. KiroGo keeps no list
+ * Model choice per ghost, discovered from the agent CLIs at run time. Klip keeps no list
  * of model names, so a new model shows up as soon as the user's CLI offers it:
  * - Kiro CLI: `kiro-cli chat --list-models --format json` (the account's own list).
  * - Codex: `codex debug models` (the CLI's catalog; models marked `visibility: "list"`).

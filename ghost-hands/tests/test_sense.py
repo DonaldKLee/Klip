@@ -56,7 +56,7 @@ def test_no_titles_or_full_screen_without_accessibility():
 
 
 def test_kirogo_windows_are_never_the_front_app():
-    sensors = FakeSensors(app=AppInfo("KiroGo", "com.kirogo.app", 4242))
+    sensors = FakeSensors(app=AppInfo("Klip", "com.kirogo.app", 4242))
     lp, out = loop(sensors)
     lp.configure({"watch": [], "exclude_pids": [4242]})
     lp.tick()

@@ -495,7 +495,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  max-width: 200px;
+  max-width: 240px;
   height: 22px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
@@ -517,6 +517,17 @@
 .nametag__name {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Which agent CLI this helper runs on: every helper is Klip, so the tag says it. */
+.nametag__agent {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-weight: var(--weight-medium);
 }
 
 .nametag__state {

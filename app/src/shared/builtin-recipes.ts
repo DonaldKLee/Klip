@@ -1,5 +1,5 @@
 /**
- * Routines that ship with KiroGo (docs/10-proactive-mode-lld.md, section 14). The first
+ * Routines that ship with Klip (docs/10-proactive-mode-lld.md, section 14). The first
  * two are on; the user turns the others on in Routines. "Meeting soon" needs the calendar
  * turned on in Settings → Proactive.
  */

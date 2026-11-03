@@ -18,7 +18,7 @@ Today a helper waits until the user types. Proactive mode lets **one** helper no
 
 Claude, ChatGPT and Codex only react to prompts. Running a model on every screen change would cost tokens all day and send a steady stream of the user's activity to a provider. Proactive mode avoids both with one idea:
 
-> **The model is a compiler, not a runtime.** The model turns what the user wants into a small rule (a *recipe*) once. The user approves it. From then on KiroGo's own code watches for the trigger and runs the recipe, with no model call.
+> **The model is a compiler, not a runtime.** The model turns what the user wants into a small rule (a *recipe*) once. The user approves it. From then on Klip's own code watches for the trigger and runs the recipe, with no model call.
 
 Tokens are spent when a recipe is created, and when the user taps a bubble choice that asks a helper to think. A bubble appearing costs nothing.
 
@@ -31,8 +31,8 @@ Terms from the [HLD glossary](02-high-level-design.md#2-glossary) apply. New ter
 | Proactive helper | The one helper allowed to show nudges. Chosen by the user |
 | Sensor | Code that reports a fact about the Mac, such as the frontmost app or seconds since the last key press. Facts only, never content |
 | Sample | One reading of all sensors, taken every 2 seconds |
-| Activity state | What the user is doing, as KiroGo classifies it: `focused`, `idle`, `away`, `meeting`, `distracted`, `waiting_on_agent`, `winding_down`, `active` |
-| Agent signal | A one-line event from an agent CLI the user runs outside KiroGo (Claude Code, Codex): working, waiting, done |
+| Activity state | What the user is doing, as Klip classifies it: `focused`, `idle`, `away`, `meeting`, `distracted`, `waiting_on_agent`, `winding_down`, `active` |
+| Agent signal | A one-line event from an agent CLI the user runs outside Klip (Claude Code, Codex): working, waiting, done |
 | Recipe | A rule: *when* a trigger fires, *if* conditions hold, *do* steps. Stored as validated JSON. Called a **Routine** in the UI (D26 plain words) |
 | Step | One thing a recipe does: say something, change the helper's mood, open a link, run a macOS Shortcut, or start a helper task |
 | Nudge | One bubble shown by the proactive helper, with up to three choices |
@@ -40,7 +40,7 @@ Terms from the [HLD glossary](02-high-level-design.md#2-glossary) apply. New ter
 | Tap | The user clicking a choice on a nudge. A tap is a user action, like clicking a link in the panel |
 | Proactive context | Everything proactive mode has learned since the last wipe: samples, titles seen, states, the ledger, agent signals, off-the-record chats. Memory only |
 | Wipe | Clearing all proactive context, on lid close, sleep, lock, logout, quit or toggle off |
-| Off-the-record chat | The chat a nudge tap starts. Not saved by KiroGo or by the agent CLI, and wiped with the context |
+| Off-the-record chat | The chat a nudge tap starts. Not saved by Klip or by the agent CLI, and wiped with the context |
 
 ## 3. Tenets
 
@@ -48,7 +48,7 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 
 1. **Quiet by default.** Proactive mode is off until the user turns it on. When on, the helper stays silent unless a recipe fires and the budget allows it. A missed nudge costs nothing; an unwanted one costs the user's trust.
 2. **Facts, not content.** Sensors report which app, how long, and whether the mic is on. They never record keystrokes, page text or screenshots. Window titles are matched in memory and never stored.
-3. **Forget on close.** What proactive mode learns about you lives in memory, on this Mac, and is wiped when the lid closes, the Mac sleeps, the screen locks, or KiroGo quits. Each time you open the lid, the helper starts out knowing nothing about your day. Section 10.5 lists exactly what's wiped and what's kept.
+3. **Forget on close.** What proactive mode learns about you lives in memory, on this Mac, and is wiped when the lid closes, the Mac sleeps, the screen locks, or Klip quits. Each time you open the lid, the helper starts out knowing nothing about your day. Section 10.5 lists exactly what's wiped and what's kept.
 4. **No tokens without a tap.** Only a user tap or a user message can cause a model call. This is a property of the code, tested, not a setting.
 5. **The model writes recipes; it never runs them, and it never loosens them.** Recipes are data that pass a schema. A recipe can't change the policy engine, and only the user can mark a recipe to run without asking.
 
@@ -57,18 +57,18 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 ### Goals
 - PG1. One toggle turns proactive mode on or off, from Settings and the menu bar, within one second.
 - PG2. Exactly one helper is proactive at a time. Only it shows nudges.
-- PG3. KiroGo classifies the user's activity state locally from sensor facts, with no model call.
+- PG3. Klip classifies the user's activity state locally from sensor facts, with no model call.
 - PG4. Recipes fire on activity states, apps and window titles (for example Gmail or Calendar in the browser), agent signals, times, and later meetings and calendar events.
 - PG5. A user can create a recipe by asking a helper in plain words. The helper proposes it with the `propose_recipe` tool, and the user approves a card that describes it in plain words.
 - PG6. Built-in recipes work with no model at all.
 - PG7. A nudge budget, quiet hours, and "never during meetings or full screen" are enforced in code.
-- PG8. Proactive context stays on the Mac, is never written to disk, and is wiped when the lid closes, the Mac sleeps, the screen locks, or KiroGo quits.
+- PG8. Proactive context stays on the Mac, is never written to disk, and is wiped when the lid closes, the Mac sleeps, the screen locks, or Klip quits.
 
 ### Non-goals
 - Running a model on a schedule or on every state change.
 - Screenshots or screen recording for proactive mode. A tap can start a Glance task, which observes once under the existing rules (D20).
 - Storing a timeline of what the user did, on disk or across a lid close.
-- Wiping what model providers keep. A tap that asks a helper to think sends that prompt (and, for a Glance, a screenshot) to the agent CLI's provider, under the provider's retention terms. KiroGo can stop its own copies and the CLI's local copies, not the provider's. The pact says so (tenet 5, honest about the cloud).
+- Wiping what model providers keep. A tap that asks a helper to think sends that prompt (and, for a Glance, a screenshot) to the agent CLI's provider, under the provider's retention terms. Klip can stop its own copies and the CLI's local copies, not the provider's. The pact says so (tenet 5, honest about the cloud).
 - Recipes created from on-screen text, email, web pages, calendar invites or tool output (security rule 6).
 - More than one proactive helper.
 - Running while the screen is locked or the Mac is asleep (HLD non-goal).
@@ -87,14 +87,14 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 | PFR-5 | A pure classifier turns samples into an activity state, with hysteresis so the state doesn't flicker. |
 | PFR-6 | The user can install agent signals for Claude Code (and Codex, if spike SP-5 passes) with one button. Install and uninstall show exactly which file changes, and back it up first. |
 | PFR-7 | Recipes have a trigger, conditions, up to five steps and a cooldown. Each passes a schema before it is stored or run. |
-| PFR-8 | A helper can propose a recipe with the `propose_recipe` tool during a task the user started. KiroGo shows a recipe card in plain words. The card expires after 60 seconds and counts as declined. |
+| PFR-8 | A helper can propose a recipe with the `propose_recipe` tool during a task the user started. Klip shows a recipe card in plain words. The card expires after 60 seconds and counts as declined. |
 | PFR-9 | A Routines screen lists recipes with on/off, "last fired", "why it fired", edit (a simple form) and delete. |
 | PFR-10 | A nudge shows as a bubble next to the proactive helper, with up to three choices and a dismiss button. It hides after 20 seconds if ignored. |
-| PFR-11 | Steps that only affect KiroGo (say, mood, timer) run on their own. Steps that affect anything else (open a link, file or app, run a Shortcut) run on a tap, unless the user ticked "Do this without asking" for that recipe. Steps that cost tokens (a helper task or Glance) run only on a tap, always. |
+| PFR-11 | Steps that only affect Klip (say, mood, timer) run on their own. Steps that affect anything else (open a link, file or app, run a Shortcut) run on a tap, unless the user ticked "Do this without asking" for that recipe. Steps that cost tokens (a helper task or Glance) run only on a tap, always. |
 | PFR-12 | Dismissing the same recipe twice within 7 days snoozes it for 7 days. The Routines screen says so. |
 | PFR-13 | Every nudge and every step is recorded in an in-memory ledger: when, which recipe, which trigger, outcome. No window titles or content. The ledger is wiped with the rest of the context (PFR-15). |
 | PFR-14 | Every nudge also appears in the panel's Tasks view as one line, so screen-reader users get it (the overlay never takes focus, D6). These lines are in memory only and are wiped too. |
-| PFR-15 | **Wipe.** KiroGo wipes all proactive context when the lid closes (including closed-lid mode with an external display), before the Mac sleeps, when the screen locks, when the user logs out or shuts down, when KiroGo quits, and when proactive mode is turned off. After a wipe, the helper's state is `unknown` and it knows nothing from before. |
+| PFR-15 | **Wipe.** Klip wipes all proactive context when the lid closes (including closed-lid mode with an external display), before the Mac sleeps, when the screen locks, when the user logs out or shuts down, when Klip quits, and when proactive mode is turned off. After a wipe, the helper's state is `unknown` and it knows nothing from before. |
 | PFR-16 | **Off-the-record taps.** A task or Glance started by a nudge tap runs in an off-the-record chat. That chat's messages are kept in memory only, its agent CLI runs with session saving off, and its working folder is temporary. All of it is wiped with the context. If a helper's agent CLI can't run without saving, the choices that think or look are hidden for that helper, and the pact says why. |
 | PFR-17 | Settings shows "Proactive memory: wiped when you close the lid" and the time of the last wipe, plus a "Wipe now" button. |
 
@@ -119,7 +119,7 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 flowchart LR
     user(["User"])
     subgraph mac["User's Mac"]
-        subgraph kg["KiroGo.app"]
+        subgraph kg["Klip.app"]
             pro["Proactive service<br/>main process"]
             ctl["Controller, policy engine,<br/>approvals, store"]
             ov["Overlay: proactive helper<br/>and its bubble"]
@@ -183,8 +183,8 @@ Everything that decides is a pure function in `app/src/shared`, like the policy 
 |---|---|---|
 | Sensor helper | `ghost_hands/sense.py`, macOS code in `ghost_hands/macos/sensors.py` | Emits one sample every 2 seconds: frontmost app, front window title (only for apps on a watch list), full screen, seconds since the last key press, and later mic, camera and calendar facts. Behind a `Sensors` interface with a fake for tests |
 | SensorHost | `main/proactive/sensor-host.ts` | Spawns the helper like `DictationHost` does, validates every line with `parseSample`, restarts with backoff, and reports `unknown` when there's no fresh sample |
-| SignalWatcher | `main/proactive/signals.ts` | Watches the spool folder, validates each signal file, deletes it, rate-limits, and ignores signals from KiroGo's own agent CLI processes |
-| Hook installer | `main/proactive/hooks.ts` | Adds and removes KiroGo's entries in `~/.claude/settings.json` (and Codex's file after SP-5), with a backup and a diff shown first |
+| SignalWatcher | `main/proactive/signals.ts` | Watches the spool folder, validates each signal file, deletes it, rate-limits, and ignores signals from Klip's own agent CLI processes |
+| Hook installer | `main/proactive/hooks.ts` | Adds and removes Klip's entries in `~/.claude/settings.json` (and Codex's file after SP-5), with a backup and a diff shown first |
 | Classifier | `shared/activity.ts` | Pure: sample history and settings to an activity state, with hysteresis |
 | Recipe schema and matcher | `shared/recipes.ts` | Pure: `parseRecipe`, `describeRecipe` (plain words for the card), `matchRecipes`, `needsTap`, `costsTokens` |
 | Nudge budget | `shared/nudge.ts` | Pure: daily cap, cooldowns, quiet hours, interruption rules, snooze after dismissals |
@@ -298,7 +298,7 @@ The wipe runs synchronously in the first event that arrives. On a MacBook that's
 | `meeting` | Mic or camera in use, plus a calendar event now or a meeting app in front (phase 2) |
 | `focused` | Typing in a work app for most of the last 10 minutes |
 | `distracted` | A distracting app or site in front for 3+ minutes in a row |
-| `waiting_on_agent` | A KiroGo helper or an external agent CLI is working, and the user isn't typing |
+| `waiting_on_agent` | A Klip helper or an external agent CLI is working, and the user isn't typing |
 | `idle` | Present but no input for 1 to 5 minutes |
 | `winding_down` | Inside quiet hours and still active |
 | `active` | None of the above |
@@ -312,7 +312,7 @@ The wipe runs synchronously in the first event that arrives. On a MacBook that's
 | App comes to the front | Calendar |
 | Front window title contains text, for watched apps | Chrome title contains "Gmail" |
 | Agent signal | Claude Code `stop`, Codex `waiting` |
-| KiroGo helper task ended | Any helper finished |
+| Klip helper task ended | Any helper finished |
 | Time of day on chosen weekdays | Monday 9:00 |
 | Calendar event in N minutes, meeting started or ended | Phase 2, after the new dependencies are approved |
 
@@ -379,9 +379,9 @@ flowchart LR
 | A Shortcut does something dangerous | The user approves "run Shortcut X" and X runs a shell script | The card names the Shortcut and warns that Shortcuts can do anything their author wrote. The model can't create or edit Shortcuts. A Shortcut must already exist, and the name is checked against `shortcuts list` |
 | Nudge spam | A recipe that fires every few seconds | Minimum cooldown of 5 minutes per recipe, plus the daily budget (property-tested) |
 | Surveillance creep | The ledger becomes a timeline of the user's day | The ledger stores recipe ids and outcomes only, lives in memory, and is wiped on every lid close, sleep, lock and quit |
-| Context outlives the session | Someone opens the laptop tomorrow and sees what the helper noticed yesterday, or reads it from the disk | Nothing derived from sensors is written to disk (PNFR-2, tested with a sentinel). Memory is wiped on lid close, sleep, lock and quit (PFR-15). Off-the-record chats aren't saved by KiroGo or the agent CLI (PFR-16) |
-| A crash skips the wipe | KiroGo is force-quit while an off-the-record task runs | Memory dies with the process. Its temporary folder and any signal files are deleted on the next start, before the sensors run |
-| Memory pages reach the disk | macOS swaps or hibernates while KiroGo holds samples | macOS encrypts swap, and with FileVault the hibernation image too. KiroGo wipes before sleep, so the hibernation image holds no proactive context. JavaScript can't zero freed strings; the design holds only small amounts, briefly. Stated in the pact as "wiped", not "shredded" |
+| Context outlives the session | Someone opens the laptop tomorrow and sees what the helper noticed yesterday, or reads it from the disk | Nothing derived from sensors is written to disk (PNFR-2, tested with a sentinel). Memory is wiped on lid close, sleep, lock and quit (PFR-15). Off-the-record chats aren't saved by Klip or the agent CLI (PFR-16) |
+| A crash skips the wipe | Klip is force-quit while an off-the-record task runs | Memory dies with the process. Its temporary folder and any signal files are deleted on the next start, before the sensors run |
+| Memory pages reach the disk | macOS swaps or hibernates while Klip holds samples | macOS encrypts swap, and with FileVault the hibernation image too. Klip wipes before sleep, so the hibernation image holds no proactive context. JavaScript can't zero freed strings; the design holds only small amounts, briefly. Stated in the pact as "wiped", not "shredded" |
 
 ### 10.4 How this relates to the security rules
 
@@ -409,7 +409,7 @@ flowchart LR
 | Snoozes and dismiss counts (recipe id, a count, and the date a snooze ends) | Store | No, for the same reason. The user can clear them in Routines |
 | Recipes, proactive settings, hook install state | Store | No. These are the user's own choices, not observations |
 | Audit log entries for clicks and keystrokes inside a tapped `task` | Store, as for every task (HLD FR-8) | No, by default. Open question 6 |
-| Prompts and screenshots sent to the model provider on a tap | The provider | KiroGo can't wipe these. The pact says so |
+| Prompts and screenshots sent to the model provider on a tap | The provider | Klip can't wipe these. The pact says so |
 
 ## 11. Decisions and alternatives
 
@@ -420,13 +420,13 @@ flowchart LR
 | P3 | Where sensing runs | A ghost-hands helper process (`--sense`), like dictation | A Swift helper; Electron only | Reuses pyobjc Quartz, Cocoa and ApplicationServices already in ghost-hands, and the `--dictate` pattern. Electron's `powerMonitor` adds idle time and lock events without a helper | Two-way |
 | P4 | External steps (open, shortcut) | Run on a tap. Run automatically only if the user ticked "without asking" on that recipe's card. Never automatic for calendar links | Always ask; never allow external steps | The meeting case ("turn on Do Not Disturb") is useless if it waits for a tap. Opening a link is what clicking a link in the panel already does. Needs recording in the main HLD as D31 when built | Two-way |
 | P5 | Token-costing steps | Only on a tap, no exceptions | Allow "without asking" for tasks too | Tenet "no tokens without a tap". Also keeps unattended agent turns out, which avoids approvals that time out with nobody there (07, 6.6) | One-way for this design: changing it changes the pitch |
-| P6 | How external agent CLIs report | Their own hooks write one small file per event to a 0700 spool folder | A socket with a token; parsing their logs; process polling | Hooks are the documented interface. A file drop needs no client library and no token in the CLI's config, and a broken KiroGo can't block the CLI. Parsing logs is fragile | Two-way |
+| P6 | How external agent CLIs report | Their own hooks write one small file per event to a 0700 spool folder | A socket with a token; parsing their logs; process polling | Hooks are the documented interface. A file drop needs no client library and no token in the CLI's config, and a broken Klip can't block the CLI. Parsing logs is fragile | Two-way |
 | P7 | How the model knows what recipes can do | The `propose_recipe` tool's description lists triggers and steps; the schema rejects the rest | A free-text rule the app interprets with a model each time | "Knows what feature to run because of MCP tools". Deterministic once saved | Two-way |
 | P8 | One proactive helper | A setting naming one helper | Every helper proactive | Matches "only one ghost holds the desktop". Five chatty helpers would be Clippy five times | Two-way |
 | P10 | When context ends | Wipe on lid close, sleep, lock, logout, quit and toggle off | Keep 30 days; wipe at midnight; wipe only on quit | The user asked for it, and it bounds the worst case: anyone who gets the laptop later finds nothing about the day. Cost: no "earlier today" awareness after a lid close, and the weekly recap in phase E needs its own decision | Two-way |
 | P11 | Tasks started by a tap | Off-the-record chat: memory-only messages, CLI session saving off, temporary folder | Use the helper's normal chat | A normal chat would save the Glance answer and the CLI transcript, so the wipe would miss them. Hiding the thinking choices on a CLI that can't run unsaved is fail closed (tenet 4) | Two-way |
 | P12 | What survives a wipe | Today's nudge count, snoozes, recipes and settings | Wipe everything | Wiping the count and snoozes would make the helper chattier after every lid close. They hold no times of day and no content | Two-way |
-| P9 | Bubble text | Fixed text from the recipe plus a small set of variables KiroGo computes (minutes, next event time, longest free block, agent name) | Templating any sensor value | Untrusted strings (titles, event names) never enter bubble text, so they can't impersonate KiroGo | Two-way |
+| P9 | Bubble text | Fixed text from the recipe plus a small set of variables Klip computes (minutes, next event time, longest free block, agent name) | Templating any sensor value | Untrusted strings (titles, event names) never enter bubble text, so they can't impersonate Klip | Two-way |
 
 ## 12. Operational considerations
 
@@ -443,7 +443,7 @@ flowchart LR
 | The proactive helper is closed | Controller event | Proactive mode turns off and Settings asks the user to choose another helper |
 | No sleep or lock event before the lid closes (closed-lid mode with a display) | Sensor helper's lid reading turns true | Wipe at once, then keep sensing; the history starts empty |
 | The wipe throws partway | Error in `wipe()` | Each part runs in its own `try`, so one failure can't skip the rest. Proactive mode turns off and Settings says "Couldn't finish wiping: turn proactive mode on again to retry" |
-| KiroGo crashed or was force-quit | Next start | Delete `proactive-tmp/` and the spool folder's contents before starting anything else |
+| Klip crashed or was force-quit | Next start | Delete `proactive-tmp/` and the spool folder's contents before starting anything else |
 
 ### 12.2 Observability
 

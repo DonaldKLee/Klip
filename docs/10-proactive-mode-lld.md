@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Phases A to D built. Differences from this draft: calendar events carry times and an https video link only, never the title; Codex hooks use only `Stop` and `PostToolUse` (the events confirmed in a real `~/.codex/hooks.json`); KiroGo's own agent runs set `KIROGO_HELPER=1` and the hook script skips them, instead of matching pids; "Meeting quiet" ships with a mood only (add a Do Not Disturb Shortcut step in Routines). Not yet checked on hardware: SP-7 (lid event order), the Calendar permission prompt from the sensor helper (SP-3), and hooks firing in a live Claude Code or Codex session |
+| Status | Phases A to D built. Differences from this draft: calendar events carry times and an https video link only, never the title; Codex hooks use only `Stop` and `PostToolUse` (the events confirmed in a real `~/.codex/hooks.json`); Klip's own agent runs set `KIROGO_HELPER=1` and the hook script skips them, instead of matching pids; "Meeting quiet" ships with a mood only (add a Do Not Disturb Shortcut step in Routines). Not yet checked on hardware: SP-7 (lid event order), the Calendar permission prompt from the sensor helper (SP-3), and hooks firing in a live Claude Code or Codex session |
 | Owner | Donald Lee |
 | Last updated | November 1, 2026 |
 | Related | [Proactive mode HLD](09-proactive-mode-hld.md) (requirements PFR-n, PNFR-n, decisions P1 to P9), [HLD](02-high-level-design.md) |
@@ -69,7 +69,7 @@ class Sensors(Protocol):
         """{"accessibility": bool}. Screen Recording is not used by sensing."""
 
     def frontmost(self, exclude_pids: set[int]) -> AppInfo | None:
-        """App owning the front-most normal window, skipping KiroGo's own windows."""
+        """App owning the front-most normal window, skipping Klip's own windows."""
 
     def window_title(self, app: AppInfo) -> str | None:
         """AXTitle of the app's focused window. Only called for apps on the watch list."""
@@ -141,7 +141,7 @@ export interface Sample {
   mic: boolean | null
   camera: boolean | null
   eventNow: boolean | null      // a calendar event is in progress
-  agentsWorking: number         // KiroGo helpers with a task + external agents in "working"
+  agentsWorking: number         // Klip helpers with a task + external agents in "working"
 }
 
 export interface CategoryRule {
@@ -212,7 +212,7 @@ The exact bundle ids are verified during phase A with `osascript -e 'id of app "
 
 ### 4.1 Spool folder
 
-`~/Library/Application Support/KiroGo/signals/`, mode 0700, created by main at start. KiroGo watches it with `fs.watch` plus a 2-second `readdir` fallback.
+`~/Library/Application Support/KiroGo/signals/`, mode 0700, created by main at start. Klip watches it with `fs.watch` plus a 2-second `readdir` fallback.
 
 ### 4.2 Hook script (`resources/kirogo-signal`)
 
@@ -220,7 +220,7 @@ Copied to `~/Library/Application Support/KiroGo/bin/kirogo-signal` (0700) when t
 
 ```sh
 #!/bin/sh
-# KiroGo agent signal. Never blocks the agent CLI and never reads its input.
+# Klip agent signal. Never blocks the agent CLI and never reads its input.
 cat >/dev/null 2>&1
 case "$1" in claude|codex) ;; *) exit 0 ;; esac
 case "$2" in working|waiting|stop|session_start|session_end) ;; *) exit 0 ;; esac
@@ -252,7 +252,7 @@ Install steps:
 4. Show the diff in the panel and write only after the user confirms.
 5. Write atomically: temp file, then rename.
 
-Uninstall removes only entries whose command is KiroGo's script path. Codex gets the same treatment if spike SP-5 confirms its hook events and config file. Otherwise the Codex button is hidden.
+Uninstall removes only entries whose command is Klip's script path. Codex gets the same treatment if spike SP-5 confirms its hook events and config file. Otherwise the Codex button is hidden.
 
 ### 4.4 Validation (`shared/signals.ts`)
 
@@ -267,9 +267,9 @@ export function parseSignal(text: string, nowS: number): ParseResult<AgentSignal
 - unknown fields or values
 - `at` more than 60 s old or 5 s in the future
 
-`SignalWatcher` deletes every file it reads, valid or not. It keeps at most 20 a minute and deletes the rest unread. It ignores signals whose `pid` belongs to an agent CLI that KiroGo spawned for a helper, since KiroGo already knows those states.
+`SignalWatcher` deletes every file it reads, valid or not. It keeps at most 20 a minute and deletes the rest unread. It ignores signals whose `pid` belongs to an agent CLI that Klip spawned for a helper, since Klip already knows those states.
 
-It also keeps a per-pid map `pid → {agent, event, at}`. An entry counts as working when its last event is `working` and is less than 30 minutes old. `agentsWorking` in the sample is the number of working entries plus KiroGo helpers with a running task.
+It also keeps a per-pid map `pid → {agent, event, at}`. An entry counts as working when its last event is `working` and is less than 30 minutes old. `agentsWorking` in the sample is the number of working entries plus Klip helpers with a running task.
 
 ## 5. Recipes (`shared/recipes.ts`)
 
@@ -295,7 +295,7 @@ export type Condition =
   | { if: 'between'; from: string; to: string }
   | { if: 'days'; days: Weekday[] }
   | { if: 'idleAtLeast'; seconds: number }
-  | { if: 'agents'; working: boolean }          // any KiroGo helper or external agent CLI working
+  | { if: 'agents'; working: boolean }          // any Klip helper or external agent CLI working
 
 export type Target =
   | { kind: 'url'; url: string }                 // https or http only
@@ -339,7 +339,7 @@ export interface Recipe {
 | `needsTap(step, recipe)` | `task`, `glance`: always true. `open` with `eventLink`: always true. `open`, `shortcut`: true unless `recipe.auto`. `say`, `mood`, `timer`: false |
 | `matchRecipes(recipes, event, ctx): Recipe[]` | Enabled recipes whose trigger matches `event` and whose conditions all hold. Pure |
 | `describeRecipe(r): string[]` | Plain-language lines for the card, one per trigger, condition and step. Example: "When Claude Code finishes and you've been idle 2 minutes", "Say: …", "Open docs.google.com (asks first)". Shortcut steps add "Shortcuts can do anything their author built into them." |
-| `renderSay(text, vars)` | Replaces `{minutes}`, `{agent}`, `{nextEventIn}`, `{freeBlock}` with values KiroGo computed. Any other `{…}` stays literal. Untrusted strings are never in `vars` (P9) |
+| `renderSay(text, vars)` | Replaces `{minutes}`, `{agent}`, `{nextEventIn}`, `{freeBlock}` with values Klip computed. Any other `{…}` stays literal. Untrusted strings are never in `vars` (P9) |
 
 ### 5.3 Trigger events
 
@@ -538,7 +538,7 @@ Same structure as `DictationHost`:
 - backoff restarts: 2, 4, 8, 16, 32, then 60 s
 - after 3 failures in 5 minutes, report `sensorProblem` in `ProactiveView`
 
-It sends `config` on start and whenever the watch list or KiroGo's pids change.
+It sends `config` on start and whenever the watch list or Klip's pids change.
 
 ### 8.3 `StepRunner`
 
@@ -606,7 +606,7 @@ Then, unless the reason is `off`, `quit` or `shutdown`, sensing restarts on the 
 
 **Renderers.** The overlay and panel keep proactive data only in the snapshot they receive. After a wipe the snapshot carries `EMPTY_CONTEXT`, so React state derived from it resets. No renderer stores proactive data in `localStorage` or IndexedDB (checked in review; renderers have no other storage API in use today).
 
-**Start-up.** Before the controller starts anything, `index.ts` deletes `<userData>/proactive-tmp/` and empties `<userData>/signals/`. If KiroGo crashed or was force-quit, this removes what an off-the-record task left behind.
+**Start-up.** Before the controller starts anything, `index.ts` deletes `<userData>/proactive-tmp/` and empties `<userData>/signals/`. If Klip crashed or was force-quit, this removes what an off-the-record task left behind.
 
 **Logs.** The structured log (HLD 12.2) never receives a sample, a title, a signal body, a ledger entry, or off-the-record text. `SensorHost` and `SignalWatcher` log error codes only ("sample_invalid", "spool_flood"). The sentinel test (section 16) checks this.
 
@@ -656,7 +656,7 @@ export class OffRecordChats {
 @mcp.tool()
 @tool_errors
 def propose_recipe(recipe: dict) -> str:
-    """Propose a Routine: something KiroGo will do by itself later, without you.
+    """Propose a Routine: something Klip will do by itself later, without you.
     Use it when the user asks for something to happen automatically ("when I …", "every …").
     The user sees a card and approves or declines it. You can't make it run without asking:
     only the user can.
@@ -743,7 +743,7 @@ interface ProactiveView {
 
 - Anchored above the proactive helper, flipping below near the top edge. Up to 280 points wide.
 - Plain text only, no Markdown. Choices are buttons, followed by a dismiss ×.
-- The overlay's bubble region becomes interactive while it shows (existing `setOverlayInteractive`). It never takes focus (D6), so a tap doesn't activate KiroGo's panel.
+- The overlay's bubble region becomes interactive while it shows (existing `setOverlayInteractive`). It never takes focus (D6), so a tap doesn't activate Klip's panel.
 - A thin bar shows the 20 s countdown. With Reduce Motion, there's no slide-in and the bar is static text ("Hides in 20 s").
 - Mood: `glow` brightens the tint, `droop` lowers the ghost 6 points and slows its bob, `sleepy` half-closes the eyes, `cheer` plays the existing `done` bounce. These are idle visuals only. The ghost state machine is untouched, so a working helper still shows only real work (tenet 1).
 
@@ -792,7 +792,7 @@ They ship disabled except the first two. The user turns them on in Routines.
 | Meeting quiet (phase D) | `meeting` `start` | | `shortcut` (user picks one that turns on Do Not Disturb), mood `sleepy` | 5 min |
 | Meeting soon (phase D) | `calendar` 3 | | say "Your next meeting starts in {nextEventIn}.", choice "Open link" (`open` `eventLink`) | 5 min |
 
-The `agents` condition always reads false until phase C, apart from KiroGo's own helpers, so "Agent still going" only covers KiroGo helpers in phase A.
+The `agents` condition always reads false until phase C, apart from Klip's own helpers, so "Agent still going" only covers Klip helpers in phase A.
 
 ## 15. Spikes
 
@@ -800,8 +800,8 @@ The `agents` condition always reads false until phase C, apart from KiroGo's own
 |---|---|---|---|---|
 | SP-1 | Does `CGEventSourceSecondsSinceLastEventType(HIDSystemState, kCGEventKeyDown)` work without Input Monitoring permission on macOS 15 to 27? | Fresh macOS user, run `--sense`, type in TextEdit, read `keyIdleS` | Values reset on key press; no permission prompt | Use `idleS` only; `focused` becomes "input in a work app" |
 | SP-2 | Window title via AX for Chrome, Safari, Arc and Firefox | Read `AXTitle` of `AXFocusedWindow` | Title matches the tab title in all 4 | Fall back to `CGWindowListCopyWindowInfo` `kCGWindowName` (needs Screen Recording, already granted) |
-| SP-3 | Which process macOS asks about for calendar, mic-state and camera-state checks from the ghost-hands child | As D19 did for Speech | Prompt names KiroGo, no SIGABRT | Small Swift helper inside the app bundle with the usage strings |
-| SP-4 | Claude Code hook event names, the settings file format, and whether hooks fire inside KiroGo's own `claude -p` runs | Install on a test account, run one turn | Signals arrive; KiroGo's own pids identified | Filter by `--settings` isolation, or skip `claude -p` children by pid |
+| SP-3 | Which process macOS asks about for calendar, mic-state and camera-state checks from the ghost-hands child | As D19 did for Speech | Prompt names Klip, no SIGABRT | Small Swift helper inside the app bundle with the usage strings |
+| SP-4 | Claude Code hook event names, the settings file format, and whether hooks fire inside Klip's own `claude -p` runs | Install on a test account, run one turn | Signals arrive; Klip's own pids identified | Filter by `--settings` isolation, or skip `claude -p` children by pid |
 | SP-5 | Codex hook events and config path | Same | Equivalent events | Hide "Connect Codex" |
 | SP-6 | CPU of `--sense` at 2 s | Activity Monitor over 10 minutes | Under 2% of one core, combined with the classifier (PNFR-5) | Sample every 5 s; titles only on app change |
 | SP-7 | Lid state and event order on close: does `AppleClamshellState` flip before `suspend`? Does closed-lid mode with a display report it? Does the `suspend` handler get 200 ms? | MacBook with and without an external display; log event times; `pmset -g log` | The wipe runs and finishes before sleep in 10 of 10 closes, and on the clamshell reading in closed-lid mode | Also wipe on `lock-screen`, which macOS sends on lid close when "Require password" is on; read the clamshell state in main with `ioreg` instead of the helper |

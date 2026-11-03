@@ -160,7 +160,7 @@ export class BridgeServer {
           .onRequest(sessionId, msg)
           .then((d) => this.write(peer, { type: 'action.decision', id: msg.id, decision: d.decision, reason: d.reason }))
           // Fail closed: any error while deciding is a denial.
-          .catch(() => this.write(peer, { type: 'action.decision', id: msg.id, decision: 'deny', reason: 'KiroGo could not evaluate this action.' }))
+          .catch(() => this.write(peer, { type: 'action.decision', id: msg.id, decision: 'deny', reason: 'Klip could not evaluate this action.' }))
         return
       case 'action.progress':
         this.handlers.onProgress(sessionId, msg)
@@ -175,13 +175,13 @@ export class BridgeServer {
         this.handlers
           .onCrew(sessionId, msg)
           .then((r) => this.write(peer, { type: 'crew.response', id: msg.id, ...r }))
-          .catch(() => this.write(peer, { type: 'crew.response', id: msg.id, ok: false, data: null, error: 'KiroGo could not handle this crew request.' }))
+          .catch(() => this.write(peer, { type: 'crew.response', id: msg.id, ok: false, data: null, error: 'Klip could not handle this crew request.' }))
         return
       case 'recipe.propose':
         this.handlers
           .onRecipe(sessionId, msg)
           .then((r) => this.write(peer, { type: 'recipe.response', id: msg.id, ok: r.status === 'saved', ...r }))
-          .catch(() => this.write(peer, { type: 'recipe.response', id: msg.id, ok: false, status: 'refused', error: 'KiroGo could not handle this routine.' }))
+          .catch(() => this.write(peer, { type: 'recipe.response', id: msg.id, ok: false, status: 'refused', error: 'Klip could not handle this routine.' }))
         return
     }
   }
