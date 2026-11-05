@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 import { Logo } from './Brand'
 import { Klip } from './Klip'
-import { CREW, DOWNLOAD_URL, DMG_NAME, LOOKS } from '@/lib/site'
+import { BASE_PATH, CREW, DOWNLOAD_URL, DMG_NAME, LOOKS } from '@/lib/site'
 
 /**
  * The site's navigation, drawn as a shared file's header: the logo, the sections, and
@@ -17,11 +17,11 @@ export function TopBar({ links = true }: { links?: boolean }) {
         </Link>
         {links && (
           <ul className="topbar__links">
-            <li><a href="/#how">How it helps</a></li>
-            <li><a href="/#clippy">Then and now</a></li>
-            <li><a href="/#crew">The crew</a></li>
-            <li><a href="/#safety">Safety</a></li>
-            <li><a href="/#faq">FAQ</a></li>
+            <li><a href={`${BASE_PATH}/#how`}>How it helps</a></li>
+            <li><a href={`${BASE_PATH}/#clippy`}>Then and now</a></li>
+            <li><a href={`${BASE_PATH}/#crew`}>The crew</a></li>
+            <li><a href={`${BASE_PATH}/#safety`}>Safety</a></li>
+            <li><a href={`${BASE_PATH}/#faq`}>FAQ</a></li>
           </ul>
         )}
         <div className="topbar__right">
@@ -33,7 +33,7 @@ export function TopBar({ links = true }: { links?: boolean }) {
               </li>
             ))}
           </ul>
-          <a className="btn btn--primary btn--small btn--download" href={links ? '/#download' : DOWNLOAD_URL} download={links ? undefined : DMG_NAME}>
+          <a className="btn btn--primary btn--small btn--download" href={links ? `${BASE_PATH}/#download` : DOWNLOAD_URL} download={links ? undefined : DMG_NAME}>
             Download
           </a>
         </div>

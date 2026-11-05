@@ -5,6 +5,8 @@
  * the i's dot is Klip's purple.
  */
 
+import { BASE_PATH } from '@/lib/site'
+
 export function Wordmark({ height, className }: { height: number; className?: string }) {
   return (
     <svg className={`wordmark ${className ?? ''}`} viewBox="0 0 770 440" height={(height * 440) / 330} aria-hidden="true">
@@ -24,7 +26,7 @@ export function Wordmark({ height, className }: { height: number; className?: st
 export function Logo({ size }: { size: number }) {
   return (
     <span className="logo" role="img" aria-label="Klip">
-      <img src="/klip/icon-256.png" width={size} height={size} alt="" draggable={false} />
+      <img src={`${BASE_PATH}/klip/icon-256.png`} width={size} height={size} alt="" draggable={false} />
       <Wordmark height={Math.round(size * 0.6)} />
     </span>
   )

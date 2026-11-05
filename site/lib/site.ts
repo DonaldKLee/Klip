@@ -10,6 +10,8 @@ export const DOWNLOAD_URL = `${RELEASES_URL}/latest/download/${DMG_NAME}`
 export const DMG_SIZE = '128 MB'
 /** Where the site is hosted, for share previews. Set NEXT_PUBLIC_SITE_URL when you deploy. */
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:5310'
+/** Next adds this to links and its own files, but not to a plain <img>. */
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
 export const LEGAL_UPDATED = 'November 2, 2026'
 
 export type LookId = 'mist' | 'frost' | 'ember' | 'moss' | 'dusk' | 'rose'
