@@ -18,7 +18,7 @@ export function DownloadButton({ size = 'm', note = true }: Props) {
 
   return (
     <div className={`download download--${size}`}>
-      <a className="btn btn--primary" href={DOWNLOAD_URL} download={DMG_NAME} onClick={() => setStarted(true)} aria-describedby={note ? 'download-note' : undefined}>
+      <a className="btn btn--primary btn--download" href={DOWNLOAD_URL} download={DMG_NAME} onClick={() => setStarted(true)} aria-describedby={note ? 'download-note' : undefined}>
         {started ? <Spinner /> : <AppleIcon />}
         <span>{started ? 'Downloading…' : 'Download for Mac'}</span>
       </a>

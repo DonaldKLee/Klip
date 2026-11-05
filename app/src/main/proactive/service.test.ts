@@ -114,7 +114,7 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
       t.fn()
     }
   }
-  const sample = (o: Partial<SensorSample> = {}): SensorSample => ({ at: now, app: VSCODE, title: null, fullScreen: false, keyIdleS: 3, lidClosed: false, accessibility: true, mic: null, camera: null, events: null, ...o })
+  const sample = (o: Partial<SensorSample> = {}): SensorSample => ({ at: now, app: VSCODE, title: null, fullScreen: false, keyIdleS: 3, lidClosed: false, accessibility: true, mic: null, camera: null, events: null, copies: null, ...o })
   /** Feed a sample every 2 s for `minutes`. */
   const work = (minutes: number, o: Partial<SensorSample> = {}) => {
     for (let i = 0; i < (minutes * 60) / 2; i++) {
@@ -146,6 +146,19 @@ describe('proactive service', () => {
     expect(h.sensors.on).toBe(false)
     h.turnOn()
     expect(h.sensors.on).toBe(true)
+  })
+
+  it('a pact accepted before it listed copies has to be read and accepted again', () => {
+    const store = new MemoryStore()
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 86_400_000 })
+    const h = harness(store)
+    expect(h.service.view().settings).toMatchObject({ on: false, pactAcceptedAt: null })
+    expect(h.service.setSettings({ on: true, helperId: HELPER })).toEqual({ ok: false, error: 'Read and accept what proactive mode watches first.' })
+    // A settings patch can't accept it either.
+    expect(h.service.setSettings({ on: true, helperId: HELPER, pactAcceptedAt: T0, pactVersion: 99 }).ok).toBe(false)
+    h.turnOn()
+    expect(h.service.view().settings.on).toBe(true)
+    expect(harness(store).service.view().settings.on).toBe(true)
   })
 
   it('a 50-minute focus streak glows and shows one bubble', () => {
@@ -317,6 +330,52 @@ describe('proactive phases B to D', () => {
     expect(n.choices).toEqual(['Look at my screen', 'Not now'])
     h.service.choose(n.id, 0)
     expect(o.started).toEqual([{ display: expect.stringContaining('Suggest 3 next steps'), glance: true }])
+  })
+
+  it('Copying by hand: four copy-and-switch rounds offer to do the rest, and the tap starts a task', () => {
+    const o = off()
+    const h = harness(new MemoryStore(), { offRecord: o })
+    h.turnOn()
+    const preview = { name: 'Preview', bundleId: 'com.apple.Preview', pid: 910 }
+    let copies = 40
+    const feed = (app: typeof preview, copy = false) => {
+      if (copy) copies++
+      h.advance(2000)
+      h.service.onSample(h.sample({ app, copies }))
+    }
+    feed(preview)
+    for (let i = 0; i < 4; i++) {
+      feed(preview, true)
+      feed(CHROME)
+      feed(preview)
+    }
+    const n = h.service.view().nudge!
+    expect(n.text).toBe('You’ve copied from Preview into Google Chrome 4 times. Want me to do the rest?')
+    expect(n.choices).toEqual(['Do the rest', 'Not now'])
+    h.service.choose(n.id, 0)
+    expect(o.started).toEqual([{ display: expect.stringContaining('copying things from one app into another'), glance: false }])
+    // The prompt the agent gets never carries the apps' own names.
+    expect(o.started[0]!.display).not.toContain('Preview')
+  })
+
+  it('a wipe forgets the copies seen so far', () => {
+    const h = harness(new MemoryStore(), { offRecord: off() })
+    h.turnOn()
+    const preview = { name: 'Preview', bundleId: 'com.apple.Preview', pid: 910 }
+    let copies = 0
+    const round = () => {
+      for (const [app, copy] of [[preview, true], [CHROME, false], [preview, false]] as const) {
+        if (copy) copies++
+        h.advance(2000)
+        h.service.onSample(h.sample({ app, copies }))
+      }
+    }
+    round()
+    round()
+    round()
+    h.service.wipe('user')
+    round()
+    expect(h.service.view().nudge).toBeNull()
   })
 
   it('choices that think or look are hidden when the agent CLI can’t run without saving', () => {

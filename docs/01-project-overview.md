@@ -39,7 +39,7 @@ Klip closes that gap. A small ghost floats at the edge of the screen. Click it a
 
 Klip does not ship its own AI. It wraps the agent CLI you already have, starting with Kiro CLI, and gives it a new set of tools through the Model Context Protocol (MCP). During ghost tasks Klip connects only its own desktop tools, because tools from other MCP servers would bypass its safety checks. Letting vetted servers through is planned after launch.
 
-You can keep up to five ghosts at once, each with its own name, color and conversation, so one can research while another fills in a form. Every ghost wears a name tag and shows at a glance whether it is thinking, working or waiting for you. Only one ghost uses the desktop at a time; the others keep chatting until it is free. Idle ghosts drift around and visit each other.
+You can keep up to five ghosts at once, each with its own name, color and conversation, so one can research while another fills in a form. Each shows at a glance whether it is thinking, working or waiting for you. Only one ghost uses the desktop at a time; the others keep chatting until it is free. Only the first ghost rests on the desktop by default, in a bottom corner, so it stays clear of text; the panel's eye icon brings out the others.
 
 The more the ghost helps, the more of its personality comes out. Completing milestones unlocks costumes: a witch hat for its first cross-app task, a vampire cape the first time you deny one of its requests, Frankenstein bolts for a task that spans three apps.
 
@@ -79,7 +79,7 @@ flowchart LR
 It operates other Mac apps the way a person would: it looks at the screen, clicks, types, scrolls, presses shortcuts and opens apps. It works best on repetitive tasks that cross apps with no API between them, for example moving data from a PDF into a web form, renaming and filing downloads, or collecting information from several windows into a note.
 
 **What do I need?**
-A Mac running macOS 14 or later, Kiro CLI installed and signed in, and two macOS permissions: Accessibility (to control the mouse and keyboard and read button names) and Screen Recording (to see the screen).
+A Mac running macOS 14 or later, Kiro CLI installed and signed in, and, once an agent needs the screen, two macOS permissions: Accessibility (to control the mouse and keyboard and read button names) and Screen Recording (to see the screen).
 
 **Which AI does it use?**
 Whichever model your agent CLI uses. Klip starts the CLI for you and adds its desktop tools. Codex CLI also works today. Claude Code support is planned after launch.

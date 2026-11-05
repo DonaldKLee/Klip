@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-On first launch the panel opens with a setup checklist. It checks your agent CLI, starts ghost-hands, and asks for two macOS permissions:
+On first launch the panel opens with a setup checklist. It checks your agent CLI and starts ghost-hands. Chat works from there. When an agent first needs your screen, Klip asks for two macOS permissions:
 
 1. **Accessibility**, so the ghost can read button names and move the mouse.
 2. **Screen Recording**, so it can see the screen. macOS may ask you to reopen the app afterward.
@@ -43,7 +43,7 @@ Panel (React) ──IPC──▶ Electron main ──spawns──▶ agent CLI �
 
 Before every action, ghost-hands asks the app over the **bridge** for a decision. The **policy engine** (`app/src/shared/policy.ts`) is a pure function. It returns allow, ask, or deny, and the model cannot change it. If the bridge is missing, every tool fails with `BRIDGE_UNAVAILABLE`. The ghost's color and position come from those same bridge events, so it never looks busy when it isn't.
 
-Each helper's color is who it is; change it from the helper's profile and it keeps its name and outfit. Every helper is Klip, so its name tag also says which agent CLI it runs on (Kiro, Claude or Codex). What it is doing shows on its name tag and badge:
+Each helper's color is who it is; change it from the helper's profile and it keeps its name and outfit. Every helper is Klip; its tab in the panel says which agent CLI it runs on (Kiro, Claude or Codex). On the desktop it stays unlabeled, and what it is doing shows on its badge and caption:
 
 | Badge | Means |
 |---|---|
@@ -54,7 +54,7 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 
 **Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it.
 
-**Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time; its name tag shows a cursor. The others are told the desktop is busy and keep chatting. Idle ghosts wander and visit each other.
+**Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time. The others are told the desktop is busy and keep chatting. Only your first helper rests on the desktop, in a bottom corner; drag helpers in the panel to reorder them, and hover one for the eye that shows or hides it.
 
 **Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves Klip's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
 

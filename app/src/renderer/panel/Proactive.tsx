@@ -97,11 +97,11 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
           <dl className="pact__list">
             <div>
               <dt>I notice</dt>
-              <dd>Which app is in front, browser, Mail and Calendar window titles, how long since you typed, and whether your mic or camera is on.</dd>
+              <dd>Which app is in front, browser, Mail and Calendar window titles, how long since you typed, how often you copy, and whether your mic or camera is on.</dd>
             </div>
             <div>
               <dt>I never look at</dt>
-              <dd>What you type, page content, your screen, your mic or camera audio and video, or passwords.</dd>
+              <dd>What you type or copy, page content, your screen, your mic or camera audio and video, or passwords.</dd>
             </div>
             <div>
               <dt>I forget</dt>

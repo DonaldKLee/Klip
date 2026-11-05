@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { COSTUMES } from './achievements'
-import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, changeLook, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
+import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, DESKTOP_GHOST_SIZE, changeLook, dockHome, dockSideAt, isDock, moveItem, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
 
 type Ghost = { name: string; look: LookId; costume: string | null }
 const roll = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true })
@@ -141,5 +141,39 @@ describe('changing color', () => {
         expect(changeLook(changeLook(remembered, from, to), to, from)).toEqual(remembered)
       }),
     )
+  })
+})
+
+describe('docking', () => {
+  const area = { x: 100, y: 25, width: 1000, height: 800 }
+
+  it('rests in the bottom corner and steps inward', () => {
+    const left = [0, 1].map((i) => dockHome(area, 'left', i))
+    const right = [0, 1].map((i) => dockHome(area, 'right', i))
+    expect(left[0]!.x).toBeGreaterThanOrEqual(area.x)
+    expect(left[1]!.x).toBeGreaterThanOrEqual(left[0]!.x + DESKTOP_GHOST_SIZE)
+    expect(right[0]!.x + DESKTOP_GHOST_SIZE).toBeLessThanOrEqual(area.x + area.width)
+    expect(right[1]!.x + DESKTOP_GHOST_SIZE).toBeLessThanOrEqual(right[0]!.x)
+    for (const p of [...left, ...right]) expect(p.y + DESKTOP_GHOST_SIZE).toBeLessThanOrEqual(area.y + area.height)
+  })
+
+  it('picks the nearer side of the display', () => {
+    expect(dockSideAt(area, 120)).toBe('left')
+    expect(dockSideAt(area, 900)).toBe('right')
+  })
+
+  it('accepts only a real dock', () => {
+    expect(isDock({ side: 'left', displayId: null })).toBe(true)
+    expect(isDock({ side: 'up', displayId: null })).toBe(false)
+    expect(isDock(null)).toBe(false)
+  })
+})
+
+describe('moveItem', () => {
+  it('moves an item to the index, keeping the others in order', () => {
+    expect(moveItem(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b'])
+    expect(moveItem(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a'])
+    expect(moveItem(['a', 'b'], 'a', 9)).toEqual(['b', 'a'])
+    expect(moveItem(['a', 'b'], 'z', 0)).toEqual(['a', 'b'])
   })
 })

@@ -90,13 +90,6 @@ export const CloseIcon = () => (
   </svg>
 )
 
-/** Filled, for the ghosts' heart emote. */
-export const HeartIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z" fill="currentColor" />
-  </svg>
-)
-
 export const CopyIcon = () => (
   <svg {...base}>
     <rect x="8.5" y="8.5" width="11" height="11" rx="2" />

@@ -12,6 +12,7 @@
 
 import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { dockHome, dockSideAt, type Dock } from '@shared/ghosts'
 import type { AppSnapshot } from '@shared/ipc'
 
 /** Wide enough for the sidebar layout (ghosts and chats beside the conversation). */
@@ -21,8 +22,9 @@ const PANEL_MARGIN = 48
 const QUICK_WIDTH = 640
 const QUICK_MIN_HEIGHT = 64
 const QUICK_MAX_HEIGHT = 520
-const GHOST_SIZE = 72
-const EDGE = 24
+/** The quick bar's top edge, as a share of the work area: low, near where the eye already is. */
+const QUICK_TOP = 0.64
+const QUICK_BOTTOM_GAP = 24
 
 function preloadPath(): string {
   return join(__dirname, '../preload/index.js')
@@ -56,6 +58,8 @@ export class Windows {
   panel: BrowserWindow | null = null
   quickBar: BrowserWindow | null = null
   private quickBarLoaded = false
+  /** Where the quick bar opened. A long reply only pushes it up as far as it has to. */
+  private quickTop: { y: number; bottom: number } = { y: 0, bottom: 0 }
   /** Overlays (by webContents id) whose pointer is over a ghost or its bubble. */
   private interactive = new Set<number>()
   private forceClickThrough = false
@@ -63,18 +67,8 @@ export class Windows {
   /** Called after displays are added, removed or rearranged. */
   onDisplaysChanged: () => void = () => {}
 
-  /** `getAnchor` gives the selected ghost's position, used as a default home. */
-  constructor(private getAnchor: () => { x: number; y: number } | null) {}
-
   displayBounds(): Rectangle {
     return screen.getPrimaryDisplay().bounds
-  }
-
-  /** Resting spot for the nth ghost: along the bottom edge, from the right corner leftwards. */
-  defaultHome(index = 0): { x: number; y: number } {
-    const d = screen.getPrimaryDisplay()
-    const wa = d.workArea
-    return { x: wa.x + wa.width - GHOST_SIZE - EDGE - d.bounds.x - index * (GHOST_SIZE + 40), y: wa.y + wa.height - GHOST_SIZE - EDGE - d.bounds.y }
   }
 
   /** Every display's bounds, in global points (the primary display's top-left is 0, 0). */
@@ -82,15 +76,16 @@ export class Windows {
     return screen.getAllDisplays().map((d) => ({ ...d.bounds }))
   }
 
-  /** Keep a saved position if it is still on some display. */
-  fitHome(saved: { x: number; y: number } | null, index: number): { x: number; y: number } {
-    const on = (b: Rectangle) => saved && saved.x >= b.x && saved.y >= b.y && saved.x <= b.x + b.width - GHOST_SIZE && saved.y <= b.y + b.height - GHOST_SIZE
-    if (saved && screen.getAllDisplays().some((d) => on(d.bounds))) return saved
-    return this.defaultHome(index)
+  /** The nth desktop ghost's resting spot, in global points. */
+  dockSpot(dock: Dock, slot: number): { x: number; y: number } {
+    const d = screen.getAllDisplays().find((x) => x.id === dock.displayId) ?? screen.getPrimaryDisplay()
+    return dockHome(d.workArea, dock.side, slot)
   }
 
-  home(): { x: number; y: number } {
-    return this.getAnchor() ?? this.defaultHome()
+  /** The dock nearest to a point, for a ghost dropped there. */
+  dockAt(x: number, y: number): Dock {
+    const d = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
+    return { side: dockSideAt(d.workArea, x), displayId: d.id }
   }
 
   /** Create an overlay for each display, and keep them matched as displays come and go. */
@@ -221,8 +216,9 @@ export class Windows {
   showQuickBar(onShown: () => void): void {
     const win = this.quickBar ?? this.createQuickBar()
     const wa = screen.getPrimaryDisplay().workArea
-    const [w] = win.getSize() as [number, number]
-    win.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.round(wa.y + wa.height * 0.18))
+    const [w, h] = win.getSize() as [number, number]
+    this.quickTop = { y: Math.round(wa.y + wa.height * QUICK_TOP), bottom: wa.y + wa.height - QUICK_BOTTOM_GAP }
+    win.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.min(this.quickTop.y, this.quickTop.bottom - h))
     win.show()
     win.focus()
     if (this.quickBarLoaded) onShown()
@@ -243,7 +239,9 @@ export class Windows {
     if (!win || win.isDestroyed()) return
     const h = Math.round(Math.min(QUICK_MAX_HEIGHT, Math.max(QUICK_MIN_HEIGHT, height)))
     const [w, current] = win.getContentSize() as [number, number]
-    if (current !== h) win.setContentSize(w, h)
+    if (current === h) return
+    const { x } = win.getBounds()
+    win.setBounds({ x, y: Math.min(this.quickTop.y, this.quickTop.bottom - h), width: w, height: h })
   }
 
   /** The panel's opening size: large, but never more than the screen minus a margin. */

@@ -55,10 +55,10 @@ export interface ProbeResult {
   permissions: Permissions
 }
 
-/** Ask ghost-hands for permission status. With prompt, macOS shows its permission dialogs. */
-export function probe(uv: string, prompt = false): Promise<ProbeResult> {
+/** Ask ghost-hands for permission status. With prompt, macOS shows its dialog for that permission (true: both). */
+export function probe(uv: string, prompt: keyof Permissions | boolean = false): Promise<ProbeResult> {
   const dir = ghostHandsDir()
-  const args = ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--probe', ...(prompt ? ['--prompt'] : [])]
+  const args = ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--probe', ...(prompt === true ? ['--prompt'] : prompt ? [`--prompt=${prompt}`] : [])]
   return new Promise((resolvePromise, reject) => {
     // The first run creates the Python environment, which can take a minute.
     execFile(uv, args, { env: childEnv({ PYTHONPATH: join(dir, 'src') }), timeout: 180_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {

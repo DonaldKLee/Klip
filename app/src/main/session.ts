@@ -35,13 +35,15 @@ export interface Task {
   glance: boolean
   /** Jobs this task handed out. */
   delegated: number
-  /** What the user asked for, as shown in the chat (for the Tasks view). */
+  /** What the user asked for, as shown in the chat (for the action log). */
   title: string
   /** Steps the user approved, and whether the helper typed (for milestones). */
   approved: number
   typed: boolean
   /** Set when this task is a crew job for another ghost. */
   jobId: string | null
+  /** The chat already says why input was blocked; once per task is enough. */
+  toldLookOnly?: boolean
   /** A tapped proactive choice: runs in an off-the-record chat and is saved nowhere. */
   offRecord?: boolean
 }
@@ -54,7 +56,8 @@ export interface SessionRecord {
   costume: CostumeId | null
   hair?: HairId | null
   personality?: Personality
-  home: Point
+  /** Where it rested before ghosts docked in a corner; only read once, to pick the corner. */
+  home?: Point
   createdAt: number
   hidden?: boolean
   /** This ghost's own agent CLI; unset follows the default in Settings. */
@@ -134,7 +137,7 @@ export class Session {
     return effectiveMode(isHelperAsk(this.record.ask) ? this.record.ask : null, global)
   }
 
-  view(global: ApprovalMode, hasDesktop: boolean, crewRole: SessionView['crewRole'] = null, crewLead: string | null = null): SessionView {
+  view(global: ApprovalMode, hasDesktop: boolean, home: Point, crewRole: SessionView['crewRole'] = null, crewLead: string | null = null): SessionView {
     return {
       id: this.id,
       name: this.record.name,
@@ -158,7 +161,7 @@ export class Session {
       taskRunning: this.task !== null,
       hasDesktop,
       unread: this.unread,
-      home: this.record.home,
+      home,
       hidden: this.record.hidden === true,
       crewRole,
       crewLead,

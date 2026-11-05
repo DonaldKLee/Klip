@@ -1,6 +1,6 @@
 /**
- * Routines that ship with Klip (docs/10-proactive-mode-lld.md, section 14). The first
- * two are on; the user turns the others on in Routines. "Meeting soon" needs the calendar
+ * Routines that ship with Klip (docs/10-proactive-mode-lld.md, section 14). Agent finished,
+ * Copying by hand, Focus streak and Doomscroll are on; the user turns the others on in Routines. "Meeting soon" needs the calendar
  * turned on in Settings → Proactive.
  */
 
@@ -26,6 +26,33 @@ const RAW: Recipe[] = [
       },
     ],
     cooldownMin: 15,
+    auto: false,
+    origin: 'builtin',
+    createdAt: at,
+  },
+  {
+    id: 'builtin-copy-loop',
+    name: 'Copying by hand',
+    enabled: true,
+    when: { on: 'copyLoop' },
+    conditions: [],
+    steps: [
+      {
+        do: 'say',
+        text: 'You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?',
+        choices: [
+          {
+            label: 'Do the rest',
+            then: {
+              do: 'task',
+              prompt: 'I’ve been copying things from one app into another by hand, one at a time. Look at my screen, work out what I’m copying and where each piece goes, and do the rest the same way. Tell me what you did. Ask before submitting, sending, saving or deleting anything.',
+            },
+          },
+          { label: 'Not now', then: { do: 'mood', mood: 'cheer' } },
+        ],
+      },
+    ],
+    cooldownMin: 30,
     auto: false,
     origin: 'builtin',
     createdAt: at,

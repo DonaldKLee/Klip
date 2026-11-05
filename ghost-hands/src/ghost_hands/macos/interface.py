@@ -91,6 +91,10 @@ class Sensors(Protocol):
     def seconds_since_key(self) -> float:
         """Seconds since the last key press (not which key)."""
 
+    def copies(self) -> int | None:
+        """How many times anything has been copied (the pasteboard's change count), never
+        what was copied. None: unknown."""
+
     def mic_in_use(self) -> bool | None:
         """Any app is recording from the default input. None: unknown."""
 

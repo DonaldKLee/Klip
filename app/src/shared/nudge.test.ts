@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_RECIPES } from './builtin-recipes'
-import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, allowNudge, parseCounters, recordOutcome, shownToday, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
+import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, allowNudge, parseCounters, recordOutcome, shownToday, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
 import { parseSignal } from './signals'
 import { isWipeEvent, wipeReasonFor, type SystemEvent } from './privacy'
 import { showsBubble, type Recipe } from './recipes'
@@ -137,5 +137,29 @@ describe('wipe events', () => {
   it('every lid close, sleep, lock, logout and quit wipes; resume and unlock don’t', () => {
     for (const e of ['lid-closed', 'suspend', 'lock-screen', 'shutdown', 'before-quit', 'proactive-off', 'wipe-now'] as SystemEvent[]) expect(isWipeEvent(e)).toBe(true)
     for (const e of ['resume', 'unlock-screen', 'lid-opened'] as SystemEvent[]) expect(wipeReasonFor(e)).toBeNull()
+  })
+})
+
+describe('tip count', () => {
+  it('says which of today\'s tips this is', () => {
+    expect(tipCount('stretch', 2, 3)).toBe('Tip 2 of 3 today')
+    expect(tipCount('stretch', 1, 1)).toBe('Tip 1 of 1 today')
+  })
+
+  it('stays quiet for timers, previews and an empty budget', () => {
+    expect(tipCount('timer', 1, 3)).toBeNull()
+    expect(tipCount('preview', 1, 3)).toBeNull()
+    expect(tipCount('stretch', 0, 3)).toBeNull()
+    expect(tipCount('stretch', 1, 0)).toBeNull()
+  })
+
+  it('never counts past the budget', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 1, max: 10 }), (shown, perDay) => {
+        const m = /^Tip (\d+) of (\d+) today$/.exec(tipCount('r', shown, perDay)!)
+        expect(m).not.toBeNull()
+        expect(Number(m![1])).toBeLessThanOrEqual(Number(m![2]))
+      }),
+    )
   })
 })

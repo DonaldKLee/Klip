@@ -14,8 +14,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 72px;
-  height: 72px;
+  width: 56px;
+  height: 56px;
   will-change: transform;
 }
 
@@ -29,14 +29,12 @@
 /*
  * Floating. Two animations on separate properties (translate, rotate) compose, so the
  * ghost can bob and sway at once. Each status gets its own rhythm:
- * calm breathing when ready, a curious sway while looking, a quick bob while typing.
+ * barely moving when ready, a curious sway while looking, a quick bob while typing.
  */
 .overlay__float {
   width: 100%;
   height: 100%;
-  animation:
-    float-bob 4s var(--ease-wave) infinite,
-    float-breathe 4s var(--ease-wave) infinite;
+  animation: float-bob-low 6s var(--ease-wave) infinite;
 }
 
 .overlay__float[data-status='offline'] {
@@ -77,8 +75,8 @@
 
 .overlay__button {
   display: block;
-  width: 72px;
-  height: 72px;
+  width: 100%;
+  height: 100%;
   padding: 0;
   border: 0;
   background: none;
@@ -113,16 +111,6 @@
   }
   50% {
     translate: 0 -3px;
-  }
-}
-
-@keyframes float-breathe {
-  0%,
-  100% {
-    scale: 1 1;
-  }
-  50% {
-    scale: 1.015 0.985;
   }
 }
 
@@ -487,91 +475,17 @@
   --look: #f9a8c9;
 }
 
-.nametag {
+/* A reply waiting for you: a dot, no words. */
+.overlay__unread {
   position: absolute;
-  bottom: calc(100% + 2px);
-  left: 50%;
-  translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 240px;
-  height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
-  box-shadow: var(--shadow-1), inset 0 0 0 1.5px color-mix(in srgb, var(--look) 70%, transparent);
-  color: var(--text-1);
-  font-family: var(--font-heading);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  pointer-events: none;
-  transition: box-shadow var(--dur) var(--ease-out);
-}
-
-.nametag[data-selected] {
-  box-shadow: var(--shadow-1), inset 0 0 0 2px var(--look);
-}
-
-.nametag__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Which agent CLI this helper runs on: every helper is Klip, so the tag says it. */
-.nametag__agent {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-family: var(--font-body);
-  font-weight: var(--weight-medium);
-}
-
-.nametag__state {
-  flex: none;
-  color: var(--text-2);
-  font-family: var(--font-body);
-  font-weight: var(--weight-medium);
-}
-
-.nametag__state::before {
-  content: '·';
-  margin-right: var(--space-1);
-}
-
-.nametag[data-status='asking'] .nametag__state {
-  color: var(--ask-text);
-}
-
-.nametag[data-status='moving'] .nametag__state,
-.nametag[data-status='acting'] .nametag__state {
-  color: var(--possess-text);
-}
-
-.nametag__desk {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--possess-text);
-}
-
-.nametag__desk svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-}
-
-.nametag__unread {
-  width: 6px;
-  height: 6px;
-  flex: none;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
   border-radius: var(--radius-full);
   background: var(--accent-text);
+  box-shadow: 0 0 0 1.5px var(--surface-1);
 }
 
 /* A ghost waiting for you pulses its badge so you notice it from across the screen. */
@@ -585,106 +499,6 @@
   }
 }
 
-/* ---- Idle play: emotes when ghosts visit each other ---- */
-
-.emote {
-  position: absolute;
-  bottom: calc(100% + 28px);
-  left: 58%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 36px;
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-m);
-  background: var(--surface-1);
-  box-shadow: var(--shadow-1);
-  color: var(--text-1);
-  font-family: var(--font-heading);
-  font-size: var(--text-small);
-  font-weight: var(--weight-bold);
-  animation: emote-in 2600ms var(--ease-out) forwards;
-  transform-origin: bottom left;
-}
-
-.emote::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  bottom: -4px;
-  width: 8px;
-  height: 8px;
-  rotate: 45deg;
-  background: inherit;
-}
-
-.emote__dot {
-  width: 5px;
-  height: 5px;
-  border-radius: var(--radius-full);
-  background: var(--text-2);
-  animation: key-press 900ms var(--ease-wave) infinite;
-}
-
-.emote__dot:nth-child(2) {
-  animation-delay: 150ms;
-}
-
-.emote__dot:nth-child(3) {
-  animation-delay: 300ms;
-}
-
-.emote[data-emote='heart'] {
-  color: #f07aa6;
-}
-
-.emote[data-emote='heart'] svg {
-  width: 16px;
-  height: 16px;
-  animation: heart-beat 700ms var(--ease-wave) infinite;
-}
-
-@keyframes heart-beat {
-  50% {
-    scale: 1.18;
-  }
-}
-
-@keyframes emote-in {
-  0% {
-    opacity: 0;
-    transform: translateY(6px) scale(0.8);
-  }
-  12%,
-  85% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.96);
-  }
-}
-
-/* The friend who got a "Boo!" jumps. */
-.overlay__float[data-emote='startle'] .ghost__body {
-  animation: ghost-startle 700ms var(--ease-out) 260ms;
-}
-
-@keyframes ghost-startle {
-  25% {
-    transform: translateY(-16px) scale(0.94, 1.08) rotate(-6deg);
-  }
-  55% {
-    transform: translateY(0) scale(1.06, 0.92);
-  }
-  75% {
-    transform: rotate(3deg);
-  }
-}
-
 .bubble__who {
   color: var(--text-2);
   font-size: var(--text-caption);
@@ -692,11 +506,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .emote,
-  .emote__dot,
-  .emote svg,
-  .ghost__badge,
-  .overlay__float[data-emote='startle'] .ghost__body {
+  .ghost__badge {
     animation: none !important;
   }
 }
@@ -705,7 +515,7 @@
 
 .nudge {
   position: absolute;
-  bottom: calc(100% + 42px);
+  bottom: calc(100% + 12px);
   left: 50%;
   width: max-content;
   max-width: 280px;
@@ -761,6 +571,15 @@
   background: var(--accent-hover);
 }
 
+.nudge__choice {
+  box-shadow: 0 2px 0 var(--accent-edge);
+}
+
+.nudge__choice:active {
+  box-shadow: none;
+  transform: translateY(2px);
+}
+
 .nudge__dismiss {
   display: grid;
   place-items: center;
@@ -799,6 +618,13 @@
 .nudge__hint {
   color: var(--text-3);
   font-size: var(--text-caption);
+}
+
+/* "Tip 2 of 3 today": the daily budget, said where the tip is. */
+.nudge__count {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes nudge-countdown {
@@ -840,7 +666,7 @@
 /* The agent's latest words while it works, above it. Click-through: it never blocks the app being used. */
 .say {
   position: absolute;
-  bottom: calc(100% + 42px);
+  bottom: calc(100% + 12px);
   left: 50%;
   width: max-content;
   max-width: 300px;
@@ -875,7 +701,7 @@
 }
 
 .say[data-below] {
-  top: calc(100% + 40px);
+  top: calc(100% + 12px);
   bottom: auto;
 }
 
@@ -883,6 +709,36 @@
   top: -6px;
   bottom: auto;
   rotate: 225deg;
+}
+
+/* Docked near a side of the display: line up with that side instead of hanging off it. */
+.overlay__ghost[data-edge='left'] :is(.say, .nudge, .overlay__caption) {
+  left: 0;
+  translate: 0 0;
+}
+
+.overlay__ghost[data-edge='right'] :is(.say, .nudge, .overlay__caption) {
+  left: auto;
+  right: 0;
+  translate: 0 0;
+}
+
+.overlay__ghost[data-edge='left'] .say::after {
+  left: 28px;
+}
+
+.overlay__ghost[data-edge='right'] .say::after {
+  left: calc(100% - 28px);
+}
+
+/* No room underneath: the caption goes on top, and the words above that. */
+.overlay__ghost[data-low] .overlay__caption {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+}
+
+.overlay__ghost[data-low] :is(.say, .nudge) {
+  bottom: calc(100% + 44px);
 }
 
 @media (prefers-reduced-motion: reduce) {

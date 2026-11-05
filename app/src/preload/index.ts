@@ -27,6 +27,7 @@ const api: KiroGoApi = {
   createGhost: (templateId) => ipcRenderer.invoke(CH.createGhost, templateId),
   closeGhost: (id) => ipcRenderer.invoke(CH.closeGhost, id),
   selectGhost: (id) => ipcRenderer.invoke(CH.selectGhost, id),
+  reorderGhosts: (ids) => ipcRenderer.invoke(CH.reorderGhosts, ids),
   sendPrompt: (id, text, options) => ipcRenderer.invoke(CH.sendPrompt, id, text, options),
   stop: (id) => ipcRenderer.invoke(CH.stop, id),
   resolveApproval: (id, approved) => ipcRenderer.invoke(CH.resolveApproval, id, approved),
@@ -44,6 +45,7 @@ const api: KiroGoApi = {
   setGhostAsk: (id, ask) => ipcRenderer.invoke(CH.setGhostAsk, id, ask),
   setGhostRole: (id, role) => ipcRenderer.invoke(CH.setGhostRole, id, role),
   setGhostLookOnly: (id, lookOnly) => ipcRenderer.invoke(CH.setGhostLookOnly, id, lookOnly),
+  enableRemoteControl: (id) => ipcRenderer.invoke(CH.enableRemoteControl, id),
   stopAll: () => ipcRenderer.invoke(CH.stopAll),
   refreshUsage: (agent) => ipcRenderer.invoke(CH.refreshUsage, agent),
   refreshModels: (agent, force) => ipcRenderer.invoke(CH.refreshModels, agent, force),
@@ -68,7 +70,7 @@ const api: KiroGoApi = {
   openPanel: (id) => ipcRenderer.invoke(CH.openPanel, id),
   onQuickBarShown: (listener) => subscribe<{ listen: boolean }>(CH.quickBarShown, listener),
   setOverlayInteractive: (interactive) => ipcRenderer.send(CH.overlayInteractive, interactive),
-  moveGhostHome: (id, x, y) => ipcRenderer.send(CH.moveGhostHome, id, x, y),
+  dockGhosts: (x, y) => ipcRenderer.send(CH.dockGhosts, x, y),
 }
 
 contextBridge.exposeInMainWorld('kirogo', api)

@@ -122,6 +122,11 @@ describe('sensor lines', () => {
     )
     const good = { type: 'sample', v: 1, at: 1, app: { name: 'Chrome', bundleId: 'com.google.Chrome', pid: 3 }, title: 'Gmail', fullScreen: false, keyIdleS: 2, lidClosed: false, mic: null, camera: null, events: null, permissions: { accessibility: true } }
     expect(parseSensorLine(JSON.stringify(good)).ok).toBe(true)
+    // The copy counter: a whole number or unknown; an older helper that sends none is unknown.
+    const copies = (v: unknown) => parseSensorLine(JSON.stringify({ ...good, copies: v }))
+    expect(copies(12)).toMatchObject({ ok: true, value: { copies: 12 } })
+    expect(parseSensorLine(JSON.stringify(good))).toMatchObject({ ok: true, value: { copies: null } })
+    for (const bad of [-1, 1.5, 'x', true]) expect(copies(bad).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'a\nb' })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'x'.repeat(257) })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, keyIdleS: -1 })).ok).toBe(false)

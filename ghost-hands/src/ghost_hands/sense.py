@@ -7,8 +7,8 @@ Klip's main process drives it over stdio:
          sample every 2 seconds (see core/sensing.py).
 
 Facts only: which app is in front, the front window title for watched apps, whether
-it's full screen, seconds since the last key press, the lid state, whether the mic or a
-camera is in use, and (only if the user turned it on) calendar event times. No keystroke
+it's full screen, seconds since the last key press, how many times anything was copied (a
+counter, never the clipboard), the lid state, whether the mic or a camera is in use, and (only if the user turned it on) calendar event times. No keystroke
 values, page text or screenshots are read, and nothing is written to disk.
 """
 
@@ -79,7 +79,7 @@ class SenseLoop:
                 self._events = self.sensors.events(EVENTS_WITHIN_S)
                 self._events_at = now
             events = self._events
-        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self.sensors.lid_closed(), ax, self.sensors.mic_in_use(), self.sensors.camera_in_use(), events)
+        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self.sensors.lid_closed(), ax, self.sensors.mic_in_use(), self.sensors.camera_in_use(), events, self.sensors.copies())
         self.emit(sample)
         return sample
 

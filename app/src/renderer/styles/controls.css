@@ -75,11 +75,13 @@ p {
 .btn:disabled {
   cursor: default;
   opacity: 0.5;
+  box-shadow: none;
 }
 
 .btn--primary {
   background: var(--accent);
   color: var(--on-accent);
+  box-shadow: 0 2px 0 var(--accent-edge);
 }
 
 .btn--primary:hover:not(:disabled) {
@@ -88,12 +90,20 @@ p {
 
 .btn--primary:active:not(:disabled) {
   background: var(--accent-pressed);
+  box-shadow: 0 0 0 var(--accent-edge);
+  transform: translateY(2px);
 }
 
 .btn--secondary {
   background: var(--surface-2);
   border-color: var(--line-strong);
   color: var(--text-1);
+  box-shadow: 0 2px 0 var(--line-strong);
+}
+
+.btn--secondary:active:not(:disabled) {
+  box-shadow: 0 0 0 var(--line-strong);
+  transform: translateY(2px);
 }
 
 .btn--secondary:hover:not(:disabled) {

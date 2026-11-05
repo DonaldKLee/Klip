@@ -65,6 +65,7 @@ def build_sample(
     mic: bool | None = None,
     camera: bool | None = None,
     events: list[dict[str, Any]] | None = None,
+    copies: int | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "sample",
@@ -79,5 +80,7 @@ def build_sample(
         "mic": mic,
         "camera": camera,
         "events": clean_events(events),
+        # How many times anything was copied, so main can spot copy-and-switch loops. Never the content.
+        "copies": copies if isinstance(copies, int) and not isinstance(copies, bool) and 0 <= copies < 2**53 else None,
         "permissions": {"accessibility": bool(accessibility)},
     }

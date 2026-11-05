@@ -236,7 +236,12 @@ body,
   color: var(--accent-text);
 }
 
-.qb__mode[aria-pressed='true']:first-child {
+/* macOS still has to allow it. */
+.qb__mode[data-needs] {
+  color: var(--ask-text);
+}
+
+.qb__mode--glance[aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--hue-observe) 45%, transparent);
   background: color-mix(in srgb, var(--hue-observe) 16%, transparent);
   color: var(--observe-text);

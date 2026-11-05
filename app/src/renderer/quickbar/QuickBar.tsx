@@ -2,13 +2,18 @@
  * The quick bar: ⌥Space from anywhere, type or say what you want, Return. The ghost's
  * answer streams in right here, approvals included, so short tasks never need the panel.
  *
+ * The bar talks to the selected helper, the same one the panel shows, and stays with it
+ * while it works. Picking another here selects it everywhere.
+ *
+ * Remote control is that helper's own switch: on, it may use the mouse and keyboard.
+ *
  * Modes, picked by the user here and enforced in main and the policy engine:
  * - About my screen (glance): the helper looks at the screen once and answers. It can't act.
  * - Team up (crew, Labs): the helper leads, and may hand parts of the task to other helpers.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
+import type { ApprovalRequest, SessionView } from '@shared/ipc'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
@@ -16,6 +21,7 @@ import { CrewIcon, ExpandIcon, EyeIcon, MicIcon, SendIcon, StopIcon } from '../s
 import { isReady } from '../shared/setup'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { AttachmentChips } from '../shared/AttachmentChips'
+import { RemoteToggle, missingPermissions, remoteOn, toggleRemote } from '../shared/RemoteToggle'
 import { useAttachments } from '../shared/useAttachments'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
@@ -24,17 +30,9 @@ import { moodOf, moodText } from '../shared/useMood'
 
 type Mode = 'task' | 'glance' | 'crew'
 
-/** The ghost a new prompt goes to: the selected one if it is free, else any free one. */
-function defaultTarget(snap: AppSnapshot): SessionView | null {
-  const selected = snap.sessions.find((s) => s.id === snap.selectedId) ?? snap.sessions[0] ?? null
-  if (selected && !selected.taskRunning) return selected
-  return snap.sessions.find((s) => !s.taskRunning) ?? selected
-}
-
 export function QuickBar() {
   const snap = useSnapshot()
   const [draft, setDraft] = useState('')
-  const [targetId, setTargetId] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('task')
   const [sent, setSent] = useState<{ id: string; at: number } | null>(null)
   const [sending, setSending] = useState(false)
@@ -46,8 +44,8 @@ export function QuickBar() {
   const autoSend = useRef(false)
 
   const sessions = snap?.sessions ?? []
-  const target = (targetId ? sessions.find((s) => s.id === targetId) : null) ?? (snap ? defaultTarget(snap) : null)
-  const watched = sent ? sessions.find((s) => s.id === sent.id) ?? null : target && (target.taskRunning || target.approval) ? target : null
+  const target = sessions.find((s) => s.id === snap?.selectedId) ?? sessions[0] ?? null
+  const watched = target && (sent?.id === target.id || target.taskRunning || target.approval) ? target : null
   const ready = snap ? isReady(snap) : false
 
   const att = useAttachments()
@@ -55,6 +53,12 @@ export function QuickBar() {
   sendRef.current = async (text: string) => {
     const t = text.trim()
     if ((!t && att.files.length === 0) || !target || target.taskRunning || sending || !ready) return
+    // Looking needs macOS first. The question stays in the box for when the user comes back.
+    const needs = snap && mode === 'glance' ? missingPermissions(snap)[0] : undefined
+    if (needs) {
+      void window.kirogo.openPermissionSettings(needs)
+      return
+    }
     setSending(true)
     try {
       const at = Date.now() - 50
@@ -73,6 +77,11 @@ export function QuickBar() {
   const addFiles = (files: FileList | File[]) => {
     if (mode === 'glance') att.setError('Look only looks at your screen. Switch it off to attach files.')
     else att.add(files)
+  }
+
+  const pick = (id: string) => {
+    void window.kirogo.selectGhost(id)
+    inputRef.current?.focus()
   }
 
   const dictation = useDictation((text) => {
@@ -103,7 +112,6 @@ export function QuickBar() {
           const s = prev ? snapRef.current?.sessions.find((x) => x.id === prev.id) : null
           return s && (s.taskRunning || s.approval) ? prev : null
         })
-        setTargetId(null)
         setMode('task')
         dictationRef.current.clearError()
         requestAnimationFrame(() => inputRef.current?.focus())
@@ -129,6 +137,14 @@ export function QuickBar() {
   useAutoGrow(inputRef, shown, 6)
   useTint(target?.look)
   const busy = Boolean(target?.taskRunning)
+  // About my screen only looks, so switching remote control on leaves that mode.
+  const remote = () => {
+    if (!snap || !target) return
+    if (mode === 'glance') {
+      setMode('task')
+      if (!remoteOn(snap, target)) toggleRemote(snap, target)
+    } else toggleRemote(snap, target)
+  }
 
   const onKeyDown = (e: KeyboardEvent) => {
     const meta = e.metaKey && !e.altKey && !e.ctrlKey
@@ -139,10 +155,13 @@ export function QuickBar() {
     } else if (meta && /^[1-5]$/.test(e.key)) {
       e.preventDefault()
       const s = sessions[Number(e.key) - 1]
-      if (s) setTargetId(s.id)
+      if (s) pick(s.id)
     } else if (meta && e.key.toLowerCase() === 'g') {
       e.preventDefault()
       setMode((m) => (m === 'glance' ? 'task' : 'glance'))
+    } else if (meta && e.key.toLowerCase() === 'r' && snap && target) {
+      e.preventDefault()
+      remote()
     } else if (meta && e.key.toLowerCase() === 'e' && snap?.labs.crew) {
       e.preventDefault()
       setMode((m) => (m === 'crew' ? 'task' : 'crew'))
@@ -170,7 +189,7 @@ export function QuickBar() {
     : dictation.listening
       ? 'Listening…'
       : busy
-        ? `${name} is busy. Pick another agent with ⌘1–⌘5`
+        ? `${name} is working. It can take your next message when it’s done`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
           : mode === 'crew'
@@ -264,10 +283,7 @@ export function QuickBar() {
               aria-checked={s.id === target?.id}
               className="qb__ghost"
               title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
-              onClick={() => {
-                setTargetId(s.id)
-                inputRef.current?.focus()
-              }}
+              onClick={() => pick(s.id)}
             >
               <Ghost look={s.look} status={s.ghost.status} costume={null} size={22} badge={false} />
               <span className="qb__ghost-name">{s.name}</span>
@@ -276,7 +292,8 @@ export function QuickBar() {
           ))}
         </div>
         <div className="qb__modes" role="group" aria-label="Mode">
-          <button type="button" className="qb__mode" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
+          {target && <RemoteToggle snap={snap} session={target} className="qb__mode qb__mode--remote" off={mode === 'glance'} onToggle={remote} />}
+          <button type="button" className="qb__mode qb__mode--glance" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
             <EyeIcon /> About my screen
           </button>
           {snap?.labs.crew && (
@@ -293,7 +310,7 @@ export function QuickBar() {
         </p>
       )}
       {otherAsking && (
-        <button type="button" className="qb__nudge" onClick={() => setTargetId(otherAsking.id)}>
+        <button type="button" className="qb__nudge" onClick={() => pick(otherAsking.id)}>
           <span className="qb__ghost-dot" data-ask aria-hidden="true" />
           {otherAsking.name} needs your OK
         </button>

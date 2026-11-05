@@ -26,6 +26,8 @@ export type Trigger =
   | { on: 'time'; at: string; days: Weekday[] }
   | { on: 'calendar'; minutesBefore: number }
   | { on: 'meeting'; edge: 'start' | 'end' }
+  /** Copying in one app and switching to another, again and again (shared/repetition.ts). */
+  | { on: 'copyLoop' }
 
 export type Condition =
   | { if: 'state'; is: ActivityState[] }
@@ -130,7 +132,7 @@ const states = (v: unknown, key: string) => [...new Set(list(v, key, ACTIVITY_ST
 
 function trigger(v: unknown): Trigger {
   const o = obj(v, 'when')
-  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting'] as const)) {
+  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop'] as const)) {
     case 'state': {
       const t: Trigger = { on: 'state', state: oneOf(o.state, 'state', ACTIVITY_STATES.filter((s) => s !== 'unknown') as Exclude<ActivityState, 'unknown'>[]) }
       if (o.forMin !== undefined) t.forMin = int(o, 'forMin', 1, 240)
@@ -151,6 +153,8 @@ function trigger(v: unknown): Trigger {
       return { on: 'calendar', minutesBefore: int(o, 'minutesBefore', 1, 60) }
     case 'meeting':
       return { on: 'meeting', edge: oneOf(o.edge, 'edge', ['start', 'end'] as const) }
+    case 'copyLoop':
+      return { on: 'copyLoop' }
   }
 }
 
@@ -313,6 +317,8 @@ export type TriggerEvent =
   | { type: 'time'; hhmm: string; day: Weekday }
   | { type: 'calendar'; minutesBefore: number }
   | { type: 'meeting'; edge: 'start' | 'end' }
+  /** App names cleaned for display (showName): for the bubble only, never for an agent. */
+  | { type: 'copyLoop'; from: string; to: string; rounds: number }
 
 export interface MatchContext {
   state: ActivityState
@@ -338,6 +344,8 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
       return e.type === 'calendar' && e.minutesBefore === t.minutesBefore
     case 'meeting':
       return e.type === 'meeting' && e.edge === t.edge
+    case 'copyLoop':
+      return e.type === 'copyLoop'
   }
 }
 
@@ -429,6 +437,8 @@ export function describeTrigger(t: Trigger): string {
       return `${t.minutesBefore} minute${t.minutesBefore === 1 ? '' : 's'} before a calendar event`
     case 'meeting':
       return t.edge === 'start' ? 'When a call starts (mic or camera on)' : 'When a call ends'
+    case 'copyLoop':
+      return 'When you copy from one app into another over and over'
   }
 }
 
@@ -487,16 +497,24 @@ export function describeRecipe(r: Pick<Recipe, 'when' | 'conditions' | 'steps' |
   return lines
 }
 
-/** Variables Klip computes itself. Untrusted strings (titles, event names) never go in here (HLD P9). */
+/**
+ * Variables Klip computes itself. Untrusted strings (titles, event names) never go in here
+ * (HLD P9). App names are the one exception, cleaned by showName: they appear in the bubble
+ * the user reads and never in a prompt or question an agent gets.
+ */
 export interface SayVars {
   minutes?: number
   /** "3 minutes", from the calendar; never the event's title. */
   nextEventIn?: string
   agent?: 'Claude Code' | 'Codex' | 'Your agent' | 'Your agent'
+  /** A copy loop's apps and how many rounds it took. */
+  from?: string
+  to?: string
+  rounds?: number
 }
 
 export function renderSay(text: string, vars: SayVars): string {
-  return text.replace(/\{(minutes|agent|nextEventIn)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
+  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
 }
 
 export const AGENT_DISPLAY: Record<'claude' | 'codex' | 'helper', NonNullable<SayVars['agent']>> = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' }

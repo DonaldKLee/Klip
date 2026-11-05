@@ -4,6 +4,7 @@
  * name, costume, hairstyle and personality, even after the ghost is closed.
  */
 
+import { isPossessing, type GhostState } from './ghost-state'
 import type { ModelChoice } from './models'
 import type { CostumeId, HairId } from './achievements'
 import type { HelperAsk } from './policy'
@@ -115,9 +116,56 @@ export function validateName(raw: string, look: LookId, remembered: RememberedLo
 
 /**
  * Whether a ghost shows on the desktop. Hiding is the user's choice, except that a ghost
- * using the mouse and keyboard, or asking for approval, is always visible (tenet 1).
+ * using the mouse and keyboard, asking for approval, or offering the nudge the user turned
+ * proactive mode on for, is always visible (tenet 1).
  */
-export function visibleOnDesktop(g: { hidden: boolean; hasDesktop: boolean; asking: boolean; possessing: boolean }, allHidden: boolean): boolean {
-  if (g.asking || (g.hasDesktop && g.possessing)) return true
+export function visibleOnDesktop(g: { hidden: boolean; hasDesktop: boolean; asking: boolean; possessing: boolean; nudging?: boolean }, allHidden: boolean): boolean {
+  if (g.asking || g.nudging || (g.hasDesktop && g.possessing)) return true
   return !g.hidden && !allHidden
+}
+
+/** visibleOnDesktop for a session. `nudgeHelperId` is the helper showing a proactive nudge, if any. */
+export function onDesktop(s: { id: string; hidden: boolean; hasDesktop: boolean; approval: unknown; ghost: GhostState }, allHidden: boolean, nudgeHelperId: string | null | undefined): boolean {
+  return visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost), nudging: nudgeHelperId === s.id }, allHidden)
+}
+
+/** The ghost's box on the desktop: small enough to sit in a corner without covering much. */
+export const DESKTOP_GHOST_SIZE = 56
+const DOCK_EDGE = 20
+const DOCK_GAP = 12
+
+/** Ghosts rest in a bottom corner of one display, away from where text usually is. */
+export type DockSide = 'left' | 'right'
+
+export interface Dock {
+  side: DockSide
+  /** The display it is on; null or a display that is gone means the primary one. */
+  displayId: number | null
+}
+
+export function isDock(v: unknown): v is Dock {
+  const d = v as Dock | null
+  return Boolean(d) && (d!.side === 'left' || d!.side === 'right') && (d!.displayId === null || typeof d!.displayId === 'number')
+}
+
+/** The nth desktop ghost's resting spot in a work area: along the bottom, inward from the corner. */
+export function dockHome(area: { x: number; y: number; width: number; height: number }, side: DockSide, slot: number): { x: number; y: number } {
+  const inset = DOCK_EDGE + slot * (DESKTOP_GHOST_SIZE + DOCK_GAP)
+  return {
+    x: side === 'left' ? area.x + inset : area.x + area.width - DESKTOP_GHOST_SIZE - inset,
+    y: area.y + area.height - DESKTOP_GHOST_SIZE - DOCK_EDGE,
+  }
+}
+
+/** Which corner a ghost dropped with its left edge at `x` belongs to. */
+export function dockSideAt(area: { x: number; width: number }, x: number): DockSide {
+  return x + DESKTOP_GHOST_SIZE / 2 < area.x + area.width / 2 ? 'left' : 'right'
+}
+
+/** The list with `item` moved to index `to`, for reordering ghosts. Unknown items change nothing. */
+export function moveItem<T>(items: readonly T[], item: T, to: number): T[] {
+  if (!items.includes(item)) return [...items]
+  const rest = items.filter((x) => x !== item)
+  rest.splice(Math.max(0, Math.min(to, rest.length)), 0, item)
+  return rest
 }

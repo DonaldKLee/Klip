@@ -4,21 +4,21 @@ import { join } from 'node:path'
 import { ImageResponse } from 'next/og'
 
 export const dynamic = 'force-static'
-export const alt = 'Five friendly ghosts floating in a night sky under the words: Back from the dead. Now it does the work.'
+export const alt = 'Five Klips, small blob helpers with paperclip tails, under the words: It looks like you’re busy. Want a hand?'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-const GHOSTS: { look: string; size: number; flip?: boolean; y: number }[] = [
-  { look: 'frost', size: 150, y: 20 },
-  { look: 'moss', size: 128, y: 44 },
-  { look: 'ember', size: 172, y: 0, flip: true },
-  { look: 'dusk', size: 128, y: 40, flip: true },
-  { look: 'rose', size: 120, y: 52, flip: true },
+const CREW: { look: string; size: number; y: number }[] = [
+  { look: 'frost', size: 150, y: 30 },
+  { look: 'moss', size: 130, y: 50 },
+  { look: 'dusk', size: 180, y: 0 },
+  { look: 'ember', size: 130, y: 50 },
+  { look: 'rose', size: 150, y: 30 },
 ]
 
-/** The share image, drawn at build time from the same ghost art the app uses. */
+/** The share image, drawn at build time from the app's own Klip sprites. */
 export default async function OgImage() {
-  const art = await Promise.all(GHOSTS.map(async (g) => `data:image/png;base64,${(await readFile(join(process.cwd(), 'public/ghosts', `${g.look}.png`))).toString('base64')}`))
+  const art = await Promise.all(CREW.map(async (g) => `data:image/png;base64,${(await readFile(join(process.cwd(), 'public/klip', `${g.look}.png`))).toString('base64')}`))
 
   return new ImageResponse(
     (
@@ -29,18 +29,19 @@ export default async function OgImage() {
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          paddingTop: 64,
-          background: 'radial-gradient(90% 60% at 50% 115%, #8a4a4a 0%, rgba(58,37,70,0) 70%), linear-gradient(180deg, #1b1630 0%, #3a2546 100%)',
-          color: '#f3f0fb',
+          paddingTop: 70,
+          backgroundColor: '#eeecf4',
+          backgroundImage: 'radial-gradient(#cdc7dd 2px, transparent 2.5px)',
+          backgroundSize: '32px 32px',
+          color: '#1b1530',
           fontFamily: 'sans-serif',
         }}
       >
-        <div style={{ fontSize: 34, color: '#c4bdd9', letterSpacing: 1 }}>Klip</div>
-        <div style={{ marginTop: 14, fontSize: 76, fontWeight: 700, lineHeight: 1.05 }}>Back from the dead.</div>
-        <div style={{ fontSize: 76, fontWeight: 700, lineHeight: 1.05, color: '#fdb27f' }}>Now it does the work.</div>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 28, marginTop: 40 }}>
-          {GHOSTS.map((g, i) => (
-            <img key={g.look} src={art[i]} width={g.size} height={g.size} style={g.flip ? { marginTop: g.y, transform: 'scaleX(-1)' } : { marginTop: g.y }} />
+        <div style={{ fontSize: 80, fontWeight: 800, lineHeight: 1.05, letterSpacing: -2 }}>It looks like you’re busy.</div>
+        <div style={{ fontSize: 80, fontWeight: 800, lineHeight: 1.05, letterSpacing: -2, color: '#5236c9' }}>Want a hand?</div>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20, marginTop: 44 }}>
+          {CREW.map((g, i) => (
+            <img key={g.look} src={art[i]} width={g.size} height={g.size} style={{ marginTop: g.y }} />
           ))}
         </div>
       </div>

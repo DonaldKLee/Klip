@@ -1,4 +1,4 @@
-/** Plain-language descriptions of actions, shared by the approval UI and the Tasks view. */
+/** Plain-language descriptions of actions, for the approval UI. */
 
 import { formatKeys } from '@shared/policy'
 import type { Action } from '@shared/protocol'
@@ -39,13 +39,6 @@ export function describeAction(action: Action): string {
     case 'wait':
       return `Wait ${Math.round(action.seconds * 10) / 10} s`
   }
-}
-
-const TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-
-/** "Fri 4:05 PM": minutes are enough to find a task. */
-export function formatTime(at: number): string {
-  return TIME.format(at)
 }
 
 const ACCELERATOR_KEYS: Record<string, string> = { Alt: '⌥', Option: '⌥', Shift: '⇧', Control: '⌃', Ctrl: '⌃', Command: '⌘', Cmd: '⌘', CommandOrControl: '⌘', CmdOrCtrl: '⌘', Space: 'Space' }

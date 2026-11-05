@@ -1,0 +1,439 @@
+/**
+ * Costume accessories, copied from app/src/renderer/ghost/Costume.tsx. Each is drawn once, on the original Kiro ghost in its 256 x 256
+ * box, and moved onto Klip through Klip's anchors (mascot-geometry.ts, generated from
+ * the sprites), so a hat sits on Klip's head. Each costume has a back layer (behind the
+ * sprite) and/or a front layer. Hair sits between the sprite and the costume, so hats
+ * go on over it.
+ */
+
+import type { CostumeId, HairId } from '@/lib/site'
+import { REFERENCE_GEOMETRY, type MascotGeometry } from './geometry'
+
+const VIEW = '0 0 256 256'
+
+/** The art below is drawn on the original Kiro ghost. Each piece is moved onto Klip by anchor. */
+const REF = REFERENCE_GEOMETRY
+
+type Anchor = 'head' | 'face' | 'neck' | 'hand'
+
+/**
+ * Maps a point on the reference ghost onto the same part of mascot `g`: hats follow the
+ * top of the head and scale with its width, shades follow the eyes, scarves the neck,
+ * and so on. Tilt follows the line between the eyes.
+ */
+export function anchorTransform(kind: Anchor, g: MascotGeometry, tune: Tune = {}): string {
+  const tilt = (g.face.tilt - REF.face.tilt).toFixed(2)
+  const dx = tune.dx ?? 0
+  const dy = tune.dy ?? 0
+  const t = tune.k ?? 1
+  switch (kind) {
+    case 'head': {
+      const k = ((g.head.w / REF.head.w) * t).toFixed(4)
+      return `translate(${g.head.x + dx} ${g.head.y + dy}) rotate(${tilt}) scale(${k}) translate(${-REF.head.x} ${-REF.head.y})`
+    }
+    case 'face': {
+      const k = ((g.face.span / REF.face.span) * t).toFixed(4)
+      return `translate(${g.face.x + dx} ${g.face.y + dy}) rotate(${tilt}) scale(${k}) translate(${-REF.face.x} ${-REF.face.y})`
+    }
+    case 'neck': {
+      const k = (Math.min(1.3, g.neck.w / REF.neck.w) * t).toFixed(4)
+      return `translate(${g.neck.x + dx} ${g.neck.y + dy}) scale(${k}) translate(${-REF.neck.x} ${-REF.neck.y})`
+    }
+    case 'hand':
+      return `translate(${g.hand.x - REF.hand.x + dx} ${g.hand.y - REF.hand.y + dy})`
+  }
+}
+
+/** A hand-tuned nudge on top of the anchors: shift in sprite units, and extra scale. */
+interface Tune {
+  dx?: number
+  dy?: number
+  k?: number
+}
+
+/**
+ * Adjustments for Klip, checked by eye on the contact sheet (#contact in dev builds).
+ * The art is drawn on the ghost's round dome; Klip's flatter head needs hats and hair
+ * lifted onto its top edge. Its neck is measured across the paperclip tail, so neck
+ * pieces move back to the middle of the body (and shrink to its width, except the cape,
+ * which has to stay wider than Klip to show).
+ */
+const TUNE: Partial<Record<CostumeId | HairId, Tune>> = {
+  'bow-tie': { dx: -28, k: 0.76 },
+  scarf: { dx: -28, k: 0.76 },
+  cape: { dx: -28 },
+  'witch-hat': { dy: -22, k: 1.05 },
+  shades: { k: 1.2 },
+  'middle-part': { dy: -24, k: 0.92 },
+  quiff: { dy: -16 },
+  'curly-bob': { dy: -20, k: 0.9 },
+  'space-buns': { dy: -16 },
+  mohawk: { dy: -6 },
+  'long-waves': { dy: -24, k: 0.78 },
+}
+
+const COSTUME_ANCHOR: Record<CostumeId, Anchor> = {
+  'witch-hat': 'head',
+  'top-hat': 'head',
+  horns: 'head',
+  halo: 'head',
+  crown: 'head',
+  headphones: 'head',
+  shades: 'face',
+  'bow-tie': 'neck',
+  scarf: 'neck',
+  cape: 'neck',
+  bolts: 'neck',
+  pumpkin: 'hand',
+}
+
+function WitchHat({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <defs>
+        <linearGradient id="hat-cone" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#5a4aa8" />
+          <stop offset="1" stopColor="#3a2f78" />
+        </linearGradient>
+      </defs>
+      <g transform="rotate(8 150 40)">
+        {/* Cone, with the tip bent over */}
+        <path d="M112 50 C 128 34, 138 2, 168 -14 C 176 -18, 190 -14, 186 -6 C 176 -6, 168 6, 170 22 L 190 50 Z" fill="url(#hat-cone)" />
+        {/* Band */}
+        <path d="M117 42 C 140 46, 168 46, 186 41 L 190 50 C 168 56, 138 56, 112 50 Z" fill="#f5b23e" />
+        {/* Brim */}
+        <ellipse cx="151" cy="52" rx="58" ry="11" fill="#2f2664" />
+        <ellipse cx="151" cy="49" rx="52" ry="7" fill="#4a3d93" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Bolts({ g }: { g: MascotGeometry }) {
+  const r = REF.sides
+  const bolt = (x: number, flip: boolean) => (
+    <g transform={`translate(${x} ${g.sides.y + (112 - r.y)}) ${flip ? 'scale(-1 1)' : ''}`}>
+      <rect x="0" y="-7" width="14" height="14" rx="3" fill="#8d87a8" />
+      <rect x="12" y="-11" width="9" height="22" rx="3" fill="#b3aecb" />
+      <rect x="14" y="-11" width="3" height="22" rx="1.5" fill="#d6d2e6" />
+    </g>
+  )
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      {bolt(g.sides.l + (26 - r.l), true)}
+      {bolt(g.sides.r + (236 - r.r), false)}
+    </svg>
+  )
+}
+
+/** Drawn behind the sprite: only the parts outside the ghost's outline show. */
+function CapeBack({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M40 92 C 30 60, 70 42, 84 58 L 150 74 L 222 54 C 244 46, 262 76, 252 104 C 262 160, 252 214, 234 248 C 200 236, 120 240, 70 250 C 40 220, 24 150, 40 92 Z" fill="#2a2340" />
+      <path d="M58 70 C 70 54, 84 58, 92 66 L 76 112 Z M234 60 C 246 66, 250 80, 246 96 L 218 82 Z" fill="#c2405a" />
+      </g>
+    </svg>
+  )
+}
+
+function CapeFront({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {/* Clasp at the throat */}
+      <circle cx="176" cy="150" r="9" fill="#fdc36d" />
+      <circle cx="176" cy="150" r="4" fill="#c2405a" />
+      </g>
+    </svg>
+  )
+}
+
+function Pumpkin({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {/* Handle */}
+      <path d="M176 168 C 176 136, 236 136, 236 168" fill="none" stroke="#3a2f52" strokeWidth="6" strokeLinecap="round" />
+      {/* Body with ridges */}
+      <ellipse cx="206" cy="196" rx="38" ry="32" fill="#f07d3f" />
+      <ellipse cx="206" cy="196" rx="22" ry="32" fill="#fd925f" />
+      <ellipse cx="206" cy="196" rx="8" ry="31" fill="#ffa877" />
+      <rect x="201" y="160" width="10" height="9" rx="3" fill="#3f8f5a" />
+      {/* Face */}
+      <path d="M190 188 l 7 -8 l 7 8 Z M210 188 l 7 -8 l 7 8 Z" fill="#3a2230" />
+      <path d="M188 203 C 198 214, 216 214, 226 203 C 216 208, 198 208, 188 203 Z" fill="#3a2230" />
+      </g>
+    </svg>
+  )
+}
+
+function BowTie({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="translate(178 152) rotate(-6)">
+        <path d="M0 0 L -24 -14 C -30 -10, -30 10, -24 14 Z" fill="#e2475f" />
+        <path d="M0 0 L 24 -14 C 30 -10, 30 10, 24 14 Z" fill="#e2475f" />
+        <path d="M-20 -8 L -6 -2 M -20 8 L -6 2 M 20 -8 L 6 -2 M 20 8 L 6 2" stroke="#b8304a" strokeWidth="2.5" strokeLinecap="round" />
+        <rect x="-7" y="-8" width="14" height="16" rx="5" fill="#c23552" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Scarf({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {/* Band across the body, then a tail with fringe hanging at the back */}
+      <path d="M22 138 C 80 156, 180 160, 252 136 L 254 160 C 182 186, 80 182, 24 162 Z" fill="#4fc27a" />
+      <path d="M22 142 C 80 160, 180 164, 252 140" fill="none" stroke="#f7f5ee" strokeWidth="5" strokeDasharray="10 12" opacity="0.85" />
+      <path d="M58 166 L 46 224 L 74 228 L 82 170 Z" fill="#43a868" />
+      <path d="M48 214 L 74 218" stroke="#f7f5ee" strokeWidth="5" opacity="0.85" />
+      <path d="M48 228 l -2 10 M 56 229 l -1 10 M 64 230 l 0 10 M 72 230 l 1 10" stroke="#43a868" strokeWidth="3.5" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+function Shades({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(-11 176 92)">
+        <path d="M118 84 L 236 84" stroke="#1d1b2b" strokeWidth="6" strokeLinecap="round" />
+        <rect x="126" y="80" width="46" height="34" rx="12" fill="#1d1b2b" />
+        <rect x="182" y="80" width="44" height="32" rx="12" fill="#1d1b2b" />
+        <path d="M134 88 L 146 88 M 190 88 L 202 88" stroke="#8fd8ff" strokeWidth="4" strokeLinecap="round" opacity="0.8" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Headphones({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M44 92 C 34 10, 120 -16, 168 -10 C 222 -4, 256 34, 246 84" fill="none" stroke="#3a3550" strokeWidth="12" strokeLinecap="round" />
+      <path d="M44 92 C 34 10, 120 -16, 168 -10 C 222 -4, 256 34, 246 84" fill="none" stroke="#5c5578" strokeWidth="4" strokeLinecap="round" />
+      <rect x="26" y="70" width="34" height="50" rx="14" fill="#f5b23e" />
+      <rect x="34" y="78" width="18" height="34" rx="8" fill="#ffb48a" />
+      <rect x="230" y="62" width="30" height="46" rx="13" fill="#f5b23e" />
+      <rect x="236" y="70" width="16" height="30" rx="7" fill="#ffb48a" />
+      </g>
+    </svg>
+  )
+}
+
+function TopHat({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(6 152 20)">
+        <ellipse cx="152" cy="22" rx="60" ry="12" fill="#1f1c2c" />
+        <path d="M114 20 L 118 -54 C 132 -60, 172 -60, 186 -54 L 190 20 Z" fill="#2b2740" />
+        <path d="M116 -8 L 188 -8 L 189 8 L 115 8 Z" fill="#9877ee" />
+        <ellipse cx="152" cy="-55" rx="34" ry="7" fill="#3a3552" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Horns({ t }: { t: string }) {
+  const horn = (x: number, tilt: number) => (
+    <g transform={`translate(${x} 24) rotate(${tilt})`}>
+      <path d="M-14 6 C -14 -16, -6 -34, 8 -44 C 2 -28, 6 -10, 14 6 Z" fill="#e2475f" />
+      <path d="M-6 2 C -6 -12, -2 -26, 6 -36" fill="none" stroke="#ff7a8f" strokeWidth="3" strokeLinecap="round" />
+    </g>
+  )
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {horn(108, -14)}
+      {horn(200, 12)}
+      </g>
+    </svg>
+  )
+}
+
+function Halo({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <ellipse cx="156" cy="-16" rx="50" ry="12" fill="none" stroke="#ffe7a3" strokeWidth="12" opacity="0.45" />
+      <ellipse cx="156" cy="-16" rx="50" ry="12" fill="none" stroke="#fdc36d" strokeWidth="6" />
+      </g>
+    </svg>
+  )
+}
+
+function Crown({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(6 152 10)">
+        <path d="M108 26 L 104 -22 L 128 0 L 152 -32 L 176 0 L 200 -22 L 196 26 Z" fill="#fdc36d" />
+        <path d="M108 26 L 196 26 L 197 14 L 107 14 Z" fill="#f0a93c" />
+        <circle cx="104" cy="-24" r="6" fill="#fdc36d" />
+        <circle cx="152" cy="-34" r="7" fill="#fdc36d" />
+        <circle cx="200" cy="-24" r="6" fill="#fdc36d" />
+        <circle cx="130" cy="20" r="5" fill="#e2475f" />
+        <circle cx="152" cy="20" r="6" fill="#5db8f0" />
+        <circle cx="174" cy="20" r="5" fill="#4fc27a" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+export function CostumeLayer({ id, layer, g }: { id: CostumeId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
+  if (!id) return null
+  const t = anchorTransform(COSTUME_ANCHOR[id], g, TUNE[id])
+  if (layer === 'back') return id === 'cape' ? <CapeBack t={t} /> : null
+  switch (id) {
+    case 'witch-hat':
+      return <WitchHat t={t} />
+    case 'bolts':
+      return <Bolts g={g} />
+    case 'cape':
+      return <CapeFront t={t} />
+    case 'pumpkin':
+      return <Pumpkin t={t} />
+    case 'bow-tie':
+      return <BowTie t={t} />
+    case 'scarf':
+      return <Scarf t={t} />
+    case 'shades':
+      return <Shades t={t} />
+    case 'headphones':
+      return <Headphones t={t} />
+    case 'top-hat':
+      return <TopHat t={t} />
+    case 'horns':
+      return <Horns t={t} />
+    case 'halo':
+      return <Halo t={t} />
+    case 'crown':
+      return <Crown t={t} />
+  }
+}
+
+// ---- Hair -------------------------------------------------------------------
+// The head's top edge runs roughly (50, 70) → (150, 4) → (248, 60). The ghost faces
+// right, so fringes fall over the right half, above the eyes (y ≈ 70).
+
+const HAIR = '#4a3328'
+const HAIR_LIGHT = '#6e4c3b'
+
+function MiddlePart({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M46 96 C 34 34, 92 -4, 152 -2 C 214 0, 258 34, 250 92 C 244 70, 230 52, 210 44 C 194 38, 180 28, 172 16 C 164 30, 148 42, 124 46 C 96 50, 66 66, 46 96 Z" fill={HAIR} />
+      <path d="M172 16 C 168 6, 160 2, 150 2" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" />
+      <path d="M86 30 C 110 16, 134 12, 156 12 M 196 22 C 214 28, 232 42, 240 58" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" opacity="0.8" />
+      </g>
+    </svg>
+  )
+}
+
+function Quiff({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M50 70 C 50 30, 96 6, 140 4 C 160 -24, 210 -34, 238 -6 C 222 -12, 206 -8, 200 4 C 228 10, 252 34, 250 64 C 230 40, 190 30, 150 32 C 110 34, 70 48, 50 70 Z" fill={HAIR} />
+      <path d="M150 0 C 170 -20, 200 -24, 222 -12 M 120 16 C 140 8, 170 8, 200 14" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+function CurlyBob({ t }: { t: string }) {
+  const curls: [number, number, number][] = [
+    [50, 96, 20], [44, 122, 18], [54, 70, 22], [72, 44, 24], [100, 22, 25], [132, 8, 25], [164, 4, 25], [196, 12, 24], [224, 28, 22], [244, 52, 20], [252, 78, 16], [118, 36, 18], [150, 30, 18], [182, 34, 17], [208, 48, 15],
+  ]
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {curls.map(([cx, cy, r], i) => (
+        <circle key={i} cx={cx} cy={cy} r={r} fill={i % 3 === 0 ? HAIR_LIGHT : HAIR} />
+      ))}
+      </g>
+    </svg>
+  )
+}
+
+function SpaceBuns({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <circle cx="96" cy="8" r="28" fill={HAIR} />
+      <circle cx="214" cy="6" r="26" fill={HAIR} />
+      <path d="M82 0 C 90 -10, 104 -12, 112 -4 M 200 -2 C 208 -12, 222 -12, 230 -4" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" />
+      <path d="M52 70 C 58 30, 104 6, 152 6 C 200 6, 246 30, 248 66 C 230 44, 200 34, 152 34 C 110 34, 72 46, 52 70 Z" fill={HAIR} />
+      <path d="M190 34 C 200 42, 206 52, 206 62 M 214 38 C 224 48, 228 58, 226 68" fill="none" stroke={HAIR} strokeWidth="6" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+function Mohawk({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M70 44 L 72 2 L 96 26 L 106 -22 L 128 14 L 146 -36 L 160 8 L 182 -30 L 190 12 L 216 -12 L 214 22 L 238 10 L 232 40 C 190 22, 120 22, 70 44 Z" fill="#e2475f" />
+      <path d="M106 -10 L 112 16 M 146 -24 L 148 12 M 182 -18 L 182 14" stroke="#ff8aa0" strokeWidth="4" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+function LongWavesBack({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M60 30 C 10 70, 30 120, 8 160 C -6 190, 20 220, 6 250 L 70 250 C 60 220, 80 190, 66 160 C 56 130, 76 100, 70 60 Z" fill={HAIR} />
+      <path d="M236 30 C 268 60, 248 100, 262 130 L 240 140 C 236 110, 250 80, 226 50 Z" fill={HAIR} />
+      <path d="M30 120 C 20 150, 40 180, 24 214" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+function LongWavesFront({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M44 100 C 30 36, 90 -2, 150 -2 C 212 -2, 256 30, 252 96 C 244 66, 226 46, 200 40 C 170 34, 150 20, 140 10 C 132 30, 112 44, 92 50 C 70 58, 54 76, 44 100 Z" fill={HAIR} />
+      <path d="M100 24 C 120 14, 140 10, 160 10 M 190 18 C 214 24, 236 42, 244 64" fill="none" stroke={HAIR_LIGHT} strokeWidth="4" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+export function HairLayer({ id, layer, g }: { id: HairId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
+  if (!id) return null
+  const t = anchorTransform('head', g, TUNE[id])
+  if (layer === 'back') return id === 'long-waves' ? <LongWavesBack t={t} /> : null
+  switch (id) {
+    case 'middle-part':
+      return <MiddlePart t={t} />
+    case 'quiff':
+      return <Quiff t={t} />
+    case 'curly-bob':
+      return <CurlyBob t={t} />
+    case 'space-buns':
+      return <SpaceBuns t={t} />
+    case 'mohawk':
+      return <Mohawk t={t} />
+    case 'long-waves':
+      return <LongWavesFront t={t} />
+  }
+}

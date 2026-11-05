@@ -172,3 +172,12 @@ def test_event_lists_are_bounded_and_links_https(events):
         assert set(e) == {"startAt", "endAt", "hasVideoLink", "link"}
         assert e["link"] is None or (e["link"].startswith("https://") and len(e["link"]) <= 300)
     assert len(json.dumps(out)) < 4096
+
+
+def test_copy_count_passes_through_and_never_the_clipboard():
+    s = SenseLoop(FakeSensors(copy_count=42), io.StringIO(), clock=lambda: 1000.0).tick()
+    assert s["copies"] == 42
+    assert SenseLoop(FakeSensors(copy_count=None), io.StringIO(), clock=lambda: 1000.0).tick()["copies"] is None
+    # Only a number ever goes out: anything else becomes unknown.
+    for bad in (-1, True, 2**60, "7"):
+        assert build_sample(1, None, None, False, 1.0, None, True, copies=bad)["copies"] is None

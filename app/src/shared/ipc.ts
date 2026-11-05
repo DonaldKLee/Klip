@@ -64,7 +64,7 @@ export interface ActivityItem {
   reason: string
   status: 'pending' | 'running' | 'ok' | 'failed' | 'denied' | 'declined'
   summary: string
-  /** The task this step belongs to, and what the user asked for (for the Tasks view). Missing on old entries. */
+  /** The task this step belongs to, and what the user asked for. Missing on old entries. */
   taskId?: string
   taskTitle?: string
 }
@@ -123,9 +123,9 @@ export interface SessionView {
   hasDesktop: boolean
   /** Replies or results the user has not seen in the panel yet. */
   unread: boolean
-  /** Where the ghost rests, in overlay coordinates. */
+  /** Where the ghost rests, in overlay coordinates: its spot in the docked corner. */
   home: Point
-  /** The user hid this ghost from the desktop. It still shows while using the mouse or asking. */
+  /** Not on the desktop: every helper but the first starts this way. It still shows while using the mouse or asking. */
   hidden: boolean
   /** In a crew task: leading it, or helping another ghost (named in crewLead). */
   crewRole: 'lead' | 'helper' | null
@@ -190,7 +190,6 @@ export interface AppSnapshot {
   /** The ghost holding the desktop, if any. */
   desktopHolderId: string | null
   setup: Setup
-  activity: ActivityItem[]
   wardrobe: WardrobeState
   approvalMode: ApprovalMode
   maxGhosts: number
@@ -294,6 +293,8 @@ export interface KiroGoApi {
   createGhost(templateId?: TemplateId): Promise<void>
   closeGhost(sessionId: string): Promise<void>
   selectGhost(sessionId: string): Promise<void>
+  /** The helpers in their new order. The first is the main one, the one on the desktop. */
+  reorderGhosts(ids: string[]): Promise<void>
   sendPrompt(sessionId: string, text: string, options?: PromptOptions): Promise<void>
   stop(sessionId: string): Promise<void>
   resolveApproval(approvalId: string, approved: boolean): Promise<void>
@@ -317,6 +318,8 @@ export interface KiroGoApi {
   setGhostAsk(sessionId: string, ask: HelperAsk | null): Promise<void>
   setGhostRole(sessionId: string, role: string): Promise<void>
   setGhostLookOnly(sessionId: string, lookOnly: boolean): Promise<void>
+  /** Let a helper use the mouse and keyboard, and take the user to whatever macOS still needs. */
+  enableRemoteControl(sessionId: string): Promise<void>
   /** Stop every helper's task (⌥⌘. and the menu bar). */
   stopAll(): Promise<void>
   /** Ask the agent CLIs for their usage limits now (one, or all installed). */
@@ -351,5 +354,6 @@ export interface KiroGoApi {
   // Overlay only
   openGhost(sessionId: string): Promise<void>
   setOverlayInteractive(interactive: boolean): void
-  moveGhostHome(sessionId: string, x: number, y: number): void
+  /** A ghost was dropped here: they all dock in the nearer bottom corner of this display. */
+  dockGhosts(x: number, y: number): void
 }

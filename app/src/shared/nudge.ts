@@ -15,13 +15,21 @@ export interface ProactiveSettings {
   quietHours: QuietHours | null
   pausedUntil: number | null
   pactAcceptedAt: number | null
+  /** Which wording of the pact was accepted. A pact that now lists more needs accepting again. */
+  pactVersion: number
   /** The user's own category rules (distracting apps and sites), before the defaults. */
   rules: CategoryRule[]
   /** Read calendar event times (phase D). Off until the user turns it on; macOS asks then. */
   calendar: boolean
 }
 
-export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, rules: [], calendar: false }
+export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false }
+
+/**
+ * The pact's wording. Raise it whenever the pact starts listing something new that proactive
+ * mode notices, so nobody is watched for more than they agreed to. 2: how often you copy.
+ */
+export const PACT_VERSION = 2
 
 const CATEGORIES = ['work', 'comms', 'distracting', 'meeting', 'agent', 'other'] as const
 const BUNDLE_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/
@@ -41,6 +49,7 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
   if (o.pausedUntil === null || (typeof o.pausedUntil === 'number' && Number.isFinite(o.pausedUntil))) out.pausedUntil = o.pausedUntil as number | null
   if (typeof o.calendar === 'boolean') out.calendar = o.calendar
   if (o.pactAcceptedAt === null || (typeof o.pactAcceptedAt === 'number' && Number.isFinite(o.pactAcceptedAt))) out.pactAcceptedAt = o.pactAcceptedAt as number | null
+  if (typeof o.pactVersion === 'number' && Number.isInteger(o.pactVersion) && o.pactVersion >= 0) out.pactVersion = o.pactVersion
   if (Array.isArray(o.rules)) {
     out.rules = o.rules
       .slice(0, 50)
@@ -163,4 +172,13 @@ export function recordOutcome(ledger: readonly LedgerEntry[], counters: DurableC
   else if (entry.outcome === 'dismissed') c.recipes[entry.recipeId] = rec.dismissStreak === 1 ? { dismissStreak: 0, snoozedUntil: addDays(localDate, 7) } : { ...rec, dismissStreak: 1 }
   else if (entry.outcome === 'tapped' || entry.outcome === 'ran') c.recipes[entry.recipeId] = { ...rec, dismissStreak: 0 }
   return { ledger: nextLedger, counters: c }
+}
+
+/**
+ * "Tip 2 of 3 today", under a routine's bubble, so the daily budget is visible where it
+ * matters. Timers and previews don't count against it, so they show nothing.
+ */
+export function tipCount(recipeId: string, shown: number, perDay: number): string | null {
+  if (recipeId === 'timer' || recipeId === 'preview' || perDay <= 0 || shown <= 0) return null
+  return `Tip ${Math.min(shown, perDay)} of ${perDay} today`
 }

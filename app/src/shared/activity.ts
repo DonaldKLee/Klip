@@ -175,6 +175,8 @@ export interface SensorSample {
   camera: boolean | null
   /** Timed calendar events under way or in the next 30 minutes; null when the calendar is off. */
   events: CalendarEvent[] | null
+  /** How many times anything was copied (a counter, never the clipboard). null: unknown. */
+  copies: number | null
 }
 
 export interface CalendarEvent {
@@ -237,7 +239,10 @@ export function parseSensorLine(line: string): ParseResult<SensorLine> {
       events.push({ startAt: x.startAt as number, endAt: x.endAt as number, hasVideoLink: x.hasVideoLink, link })
     }
   }
-  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events } }
+  // An older helper sends no count: unknown.
+  const copies = o.copies === undefined || o.copies === null ? null : Number.isSafeInteger(o.copies) && (o.copies as number) >= 0 ? (o.copies as number) : undefined
+  if (copies === undefined) return { ok: false, error: 'bad copies' }
+  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies } }
 }
 
 /** Minutes after local midnight, and the local date and weekday, for a time. */

@@ -22,6 +22,7 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
       group: 'In Klip',
       items: [
         ['Pick agent 1 to 5', '⌘1 – ⌘5'],
+        ['Move the selected agent up or down', '⌥↑ · ⌥↓'],
         ['New agent', '⌘⇧N'],
         ['New chat', '⌘N'],
         ['Dictate', '⌘D'],
@@ -36,6 +37,7 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
       items: [
         ['Pick agent 1 to 5', '⌘1 – ⌘5'],
         ['Ask about my screen', '⌘G'],
+        ['Remote control on or off', '⌘R'],
       ],
     },
   ]

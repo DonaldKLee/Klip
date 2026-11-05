@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { isModelId, parseClaudeAliases, parseCodexModels, parseKiroModels, parseModelChoice, resolveModel, type ModelCatalog } from './models'
+import { isModelId, parseClaudeAliases, parseCodexModels, parseKiroModels, parseModelChoice, resolveModel, whoLine, type ModelCatalog } from './models'
 
 describe('model properties', () => {
   const junk = fc.oneof(fc.string({ maxLength: 500 }), fc.jsonValue().map((v) => JSON.stringify(v)), fc.constantFrom('{"models":[{"model_id":"a b"}]}', '{"models":[{"slug":"$(rm -rf ~)"}]}', '--model <m> e.g. \'x y\''))
@@ -41,5 +41,14 @@ describe('model properties', () => {
       }),
     )
     expect(parseModelChoice({ agent: 'codex', id: 'gpt; rm -rf' })).toBeNull()
+  })
+})
+
+describe('who line', () => {
+  it('names the helper, its agent and its model', () => {
+    expect(whoLine('Wisp', 'Claude Code', 'Sonnet')).toBe('Wisp · Claude Code · Sonnet')
+    expect(whoLine('Wisp', 'Kiro CLI', null)).toBe('Wisp · Kiro CLI')
+    expect(whoLine('Wisp', null, null)).toBe('Wisp')
+    expect(whoLine('Wisp', ' ', '')).toBe('Wisp')
   })
 })

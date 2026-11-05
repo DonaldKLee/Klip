@@ -222,6 +222,11 @@ class FakeSensors:
     def seconds_since_key(self):
         return self.key_idle
 
+    copy_count: int | None = 7
+
+    def copies(self):
+        return self.copy_count
+
     mic: bool | None = None
     camera: bool | None = None
     access: str = "denied"

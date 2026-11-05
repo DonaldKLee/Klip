@@ -13,15 +13,61 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:53
 export const LEGAL_UPDATED = 'November 2, 2026'
 
 export type LookId = 'mist' | 'frost' | 'ember' | 'moss' | 'dusk' | 'rose'
+export type CostumeId = 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
+export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves'
+export type AgentId = 'kiro' | 'claude' | 'codex'
 
-/** The six looks from the app, with the names the site's demo crew uses. */
-export const CREW: readonly { look: LookId; name: string; hue: string }[] = [
-  { look: 'frost', name: 'Wisp', hue: '#7ed5fc' },
-  { look: 'moss', name: 'Bramble', hue: '#9eea90' },
-  { look: 'ember', name: 'Cinder', hue: '#fdc36d' },
-  { look: 'dusk', name: 'Hollow', hue: '#b996fb' },
-  { look: 'rose', name: 'Pip', hue: '#f9a8c9' },
-  { look: 'mist', name: 'Mallow', hue: '#c9b8fb' },
+/** Klip's body and paperclip per look, from app/scripts/klip-sprites.py. */
+export const LOOKS: Record<LookId, { name: string; body: string; clip: string }> = {
+  mist: { name: 'Mist', body: '#cfc6f7', clip: '#f5b23e' },
+  frost: { name: 'Frost', body: '#5db8f0', clip: '#f5b23e' },
+  ember: { name: 'Ember', body: '#f5b23e', clip: '#7b5cf0' },
+  moss: { name: 'Moss', body: '#6cc66a', clip: '#f5b23e' },
+  dusk: { name: 'Dusk', body: '#9877ee', clip: '#f5b23e' },
+  rose: { name: 'Rose', body: '#ee7bb0', clip: '#f5b23e' },
+}
+export const LOOK_IDS = Object.keys(LOOKS) as LookId[]
+
+export const AGENTS: Record<AgentId, { name: string; short: string }> = {
+  kiro: { name: 'Kiro CLI', short: 'Kiro' },
+  claude: { name: 'Claude Code', short: 'Claude' },
+  codex: { name: 'Codex', short: 'Codex' },
+}
+
+/** The demo crew. Names come from the app's Halloween name list. */
+export const CREW: readonly { look: LookId; name: string; agent: AgentId }[] = [
+  { look: 'frost', name: 'Wisp', agent: 'claude' },
+  { look: 'moss', name: 'Bramble', agent: 'kiro' },
+  { look: 'ember', name: 'Cinder', agent: 'codex' },
+  { look: 'dusk', name: 'Hex', agent: 'claude' },
+  { look: 'rose', name: 'Mallow', agent: 'kiro' },
+  { look: 'mist', name: 'Moth', agent: 'codex' },
 ]
 
-export type Badge = 'dot-cyan' | 'live' | 'dot-violet' | 'check' | 'pause' | 'ring-green' | 'alert'
+/** Names for Klips the visitor summons. */
+export const SUMMON_NAMES = ['Pumpkin', 'Gourd', 'Raven', 'Cobweb', 'Midnight', 'Willow', 'Nettle', 'Thistle', 'Sable', 'Vesper']
+
+/** Costumes and hairstyles from the app (app/src/shared/achievements.ts), with how they unlock. */
+export const COSTUMES: readonly { id: CostumeId; name: string; hint: string }[] = [
+  { id: 'bow-tie', name: 'Bow tie', hint: 'Finish your first task' },
+  { id: 'scarf', name: 'Scarf', hint: 'Finish 3 tasks' },
+  { id: 'witch-hat', name: 'Witch hat', hint: 'Let an agent use your Mac once' },
+  { id: 'shades', name: 'Shades', hint: 'Ask about your screen' },
+  { id: 'headphones', name: 'Headphones', hint: 'Finish 5 tasks' },
+  { id: 'bolts', name: 'Neck bolts', hint: 'Finish a task across 3 apps' },
+  { id: 'cape', name: 'Vampire cape', hint: 'Say no to an agent once' },
+  { id: 'pumpkin', name: 'Pumpkin pail', hint: 'Finish 10 tasks' },
+  { id: 'top-hat', name: 'Top hat', hint: 'Approve 10 important steps' },
+  { id: 'horns', name: 'Little horns', hint: 'Finish 25 tasks' },
+  { id: 'halo', name: 'Halo', hint: 'Finish 50 tasks' },
+  { id: 'crown', name: 'Crown', hint: 'Have 5 agents' },
+]
+
+export const HAIRSTYLES: readonly { id: HairId; name: string; hint: string }[] = [
+  { id: 'middle-part', name: 'Middle part', hint: 'Finish 2 tasks' },
+  { id: 'quiff', name: 'Quiff', hint: 'Have 2 agents' },
+  { id: 'curly-bob', name: 'Curly bob', hint: 'Finish 7 tasks' },
+  { id: 'space-buns', name: 'Space buns', hint: 'Ask about your screen 5 times' },
+  { id: 'mohawk', name: 'Mohawk', hint: 'Let agents use your Mac 10 times' },
+  { id: 'long-waves', name: 'Long waves', hint: 'Finish 20 tasks' },
+]

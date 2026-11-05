@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { INITIAL_GHOST, WORKING, reduceGhost, type GhostEvent, type GhostState } from './ghost-state'
+import { INITIAL_GHOST, WORKING, actingWord, eyesFor, reduceGhost, type GhostEvent, type GhostState, type GhostStatus } from './ghost-state'
 
 const ids = fc.constantFrom('r1', 'r2', 'r3')
 const point = fc.option(fc.record({ x: fc.integer({ min: 0, max: 2000 }), y: fc.integer({ min: 0, max: 1200 }) }))
@@ -76,5 +76,32 @@ describe('ghost state machine examples', () => {
   it('ignores progress for a different request', () => {
     const states = run([{ type: 'backend.ready' }, { type: 'task.started' }, { type: 'action.requested', id: 'r1', kind: 'click' }, { type: 'action.progress', id: 'r2', phase: 'moving', to: null, durationMs: null }])
     expect(states.at(-1)!.status).toBe('thinking')
+  })
+})
+
+describe('name tag words and eyes', () => {
+  it('says what the hands are doing only while acting', () => {
+    expect(actingWord({ status: 'acting', actionKind: 'type' })).toBe('Typing')
+    expect(actingWord({ status: 'acting', actionKind: 'click' })).toBe('Clicking')
+    expect(actingWord({ status: 'acting', actionKind: 'keys' })).toBe('Pressing keys')
+    expect(actingWord({ status: 'moving', actionKind: 'type' })).toBeNull()
+    expect(actingWord({ status: 'acting', actionKind: null })).toBeNull()
+    expect(actingWord({ status: 'acting', actionKind: 'observe' })).toBeNull()
+  })
+
+  it('gives every state eyes', () => {
+    const all: GhostStatus[] = ['offline', 'idle', 'thinking', 'observing', 'moving', 'acting', 'asking', 'done', 'error', 'aborted']
+    for (const s of all) expect(['open', 'wide', 'happy', 'asleep', 'dizzy']).toContain(eyesFor(s))
+    expect(eyesFor('done')).toBe('happy')
+    expect(eyesFor('asking')).toBe('wide')
+    expect(eyesFor('error')).toBe('dizzy')
+  })
+
+  it('never claims typing for a state that is not acting', () => {
+    fc.assert(
+      fc.property(fc.constantFrom<GhostStatus>('offline', 'idle', 'thinking', 'observing', 'moving', 'asking', 'done', 'error', 'aborted'), fc.option(fc.string()), (status, kind) => {
+        expect(actingWord({ status, actionKind: kind })).toBeNull()
+      }),
+    )
   })
 })

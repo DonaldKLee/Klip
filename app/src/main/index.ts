@@ -54,6 +54,7 @@ app.whenReady().then(async () => {
   handle(CH.createGhost, (_e, templateId) => void c.createGhost(true, templateId))
   handle(CH.closeGhost, (_e, id) => c.closeGhost(id))
   handle(CH.selectGhost, (_e, id) => c.selectGhost(id))
+  handle(CH.reorderGhosts, (_e, ids) => c.reorderGhosts(ids))
   handle(CH.openGhost, (_e, id) => c.openGhost(id))
   handle(CH.sendPrompt, (_e, id, text, options) => c.sendPrompt(id, text, options))
   handle(CH.stop, (_e, id) => c.stop(id))
@@ -72,6 +73,7 @@ app.whenReady().then(async () => {
   handle(CH.setGhostAsk, (_e, id, ask) => c.setGhostAsk(id, ask))
   handle(CH.setGhostRole, (_e, id, role) => c.setGhostRole(id, role))
   handle(CH.setGhostLookOnly, (_e, id, lookOnly) => c.setGhostLookOnly(id, lookOnly))
+  handle(CH.enableRemoteControl, (_e, id) => c.enableRemoteControl(id))
   handle(CH.stopAll, () => c.stopAll())
   handle(CH.refreshUsage, (_e, agent) => c.refreshUsage(agent))
   handle(CH.refreshModels, (_e, agent, force) => c.refreshModels(agent, force))
@@ -92,7 +94,7 @@ app.whenReady().then(async () => {
   ipcMain.on(CH.hideQuickBar, (e) => trusted(e) && c.hideQuickBar())
   ipcMain.on(CH.resizeQuickBar, (e, h) => trusted(e) && typeof h === 'number' && Number.isFinite(h) && c.resizeQuickBar(h))
   ipcMain.on(CH.overlayInteractive, (e, v) => trusted(e) && c.setOverlayInteractive(e.sender.id, v))
-  ipcMain.on(CH.moveGhostHome, (e, id, x, y) => trusted(e) && c.setGhostHome(id, x, y))
+  ipcMain.on(CH.dockGhosts, (e, x, y) => trusted(e) && c.dockGhosts(x, y))
 
   await c.start()
 
@@ -106,13 +108,13 @@ app.whenReady().then(async () => {
     // KIROGO_CAPTURE_GHOSTS=n makes sure at least n ghosts exist before the capture.
     const wanted = Math.min(5, Number(process.env.KIROGO_CAPTURE_GHOSTS ?? 0))
     for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
-    // KIROGO_CAPTURE_HOME=x,y puts the first ghost there (global points) for the capture,
-    // then puts it back, to check overlays on other displays.
+    // KIROGO_CAPTURE_HOME=x,y docks the ghosts at that point (global points) for the capture,
+    // then puts them back, to check overlays on other displays.
     // KIROGO_CAPTURE_NUDGE="text" shows a sample proactive bubble above the proactive agent.
     if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
     const at = process.env.KIROGO_CAPTURE_HOME?.split(',').map(Number)
     const first = c.snapshot().sessions[0]
-    if (at?.length === 2 && first) c.setGhostHome(first.id, at[0], at[1])
+    if (at?.length === 2 && first) c.dockGhosts(at[0], at[1])
     setTimeout(async () => {
       // KIROGO_CAPTURE_OPEN=1 opens the selected ghost's panel the way a ghost click does,
       // then records where the panel sits and what has focus.
@@ -181,7 +183,7 @@ app.whenReady().then(async () => {
           writeFileSync(join(captureDir, `${name}.json`), JSON.stringify({ dom: JSON.parse(info), window: win.getBounds() }))
         }
       }
-      if (at?.length === 2 && first) c.setGhostHome(first.id, first.home.x, first.home.y)
+      if (at?.length === 2 && first) c.dockGhosts(first.home.x, first.home.y)
       // KIROGO_CAPTURE_CLICKS="sel1;sel2": click each CSS selector in the panel, then save panel-1.png, panel-2.png…
       const clicks = process.env.KIROGO_CAPTURE_CLICKS?.split(';').filter(Boolean) ?? []
       const panel = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('panel'))

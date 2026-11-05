@@ -93,7 +93,7 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 | PFR-11 | Steps that only affect Klip (say, mood, timer) run on their own. Steps that affect anything else (open a link, file or app, run a Shortcut) run on a tap, unless the user ticked "Do this without asking" for that recipe. Steps that cost tokens (a helper task or Glance) run only on a tap, always. |
 | PFR-12 | Dismissing the same recipe twice within 7 days snoozes it for 7 days. The Routines screen says so. |
 | PFR-13 | Every nudge and every step is recorded in an in-memory ledger: when, which recipe, which trigger, outcome. No window titles or content. The ledger is wiped with the rest of the context (PFR-15). |
-| PFR-14 | Every nudge also appears in the panel's Tasks view as one line, so screen-reader users get it (the overlay never takes focus, D6). These lines are in memory only and are wiped too. |
+| PFR-14 | Every nudge also appears in the panel as one line, so screen-reader users get it (the overlay never takes focus, D6). These lines are in memory only and are wiped too. |
 | PFR-15 | **Wipe.** Klip wipes all proactive context when the lid closes (including closed-lid mode with an external display), before the Mac sleeps, when the screen locks, when the user logs out or shuts down, when Klip quits, and when proactive mode is turned off. After a wipe, the helper's state is `unknown` and it knows nothing from before. |
 | PFR-16 | **Off-the-record taps.** A task or Glance started by a nudge tap runs in an off-the-record chat. That chat's messages are kept in memory only, its agent CLI runs with session saving off, and its working folder is temporary. All of it is wiped with the context. If a helper's agent CLI can't run without saving, the choices that think or look are hidden for that helper, and the pact says why. |
 | PFR-17 | Settings shows "Proactive memory: wiped when you close the lid" and the time of the last wipe, plus a "Wipe now" button. |
@@ -181,7 +181,7 @@ Everything that decides is a pure function in `app/src/shared`, like the policy 
 
 | Component | Where | Responsibility |
 |---|---|---|
-| Sensor helper | `ghost_hands/sense.py`, macOS code in `ghost_hands/macos/sensors.py` | Emits one sample every 2 seconds: frontmost app, front window title (only for apps on a watch list), full screen, seconds since the last key press, and later mic, camera and calendar facts. Behind a `Sensors` interface with a fake for tests |
+| Sensor helper | `ghost_hands/sense.py`, macOS code in `ghost_hands/macos/sensors.py` | Emits one sample every 2 seconds: frontmost app, front window title (only for apps on a watch list), full screen, seconds since the last key press, how many times anything was copied (a counter), and later mic, camera and calendar facts. Behind a `Sensors` interface with a fake for tests |
 | SensorHost | `main/proactive/sensor-host.ts` | Spawns the helper like `DictationHost` does, validates every line with `parseSample`, restarts with backoff, and reports `unknown` when there's no fresh sample |
 | SignalWatcher | `main/proactive/signals.ts` | Watches the spool folder, validates each signal file, deletes it, rate-limits, and ignores signals from Klip's own agent CLI processes |
 | Hook installer | `main/proactive/hooks.ts` | Adds and removes Klip's entries in `~/.claude/settings.json` (and Codex's file after SP-5), with a backup and a diff shown first |
@@ -337,6 +337,7 @@ The wipe runs synchronously in the first event that arrives. On a MacBook that's
 | Which app is in front (bundle id, name) | What you type: key values are never read |
 | The front window title, only for apps on the watch list (browsers, Mail, Calendar by default), matched in memory | Page or document text, the AX tree beyond the window title |
 | Seconds since the last key press and since any input | Screenshots or screen recording |
+| How many times anything was copied (a counter), to spot copying from one app into another over and over | What was copied: the clipboard is never read |
 | Whether the front window is full screen | Passwords or secure fields (no field is read at all) |
 | Agent signal events: which CLI, which event, parent pid | The agent CLI's prompts, replies or tool input: the hook drains its stdin unread |
 | Later: mic or camera in use (yes/no), calendar event times | Audio, video, attendee lists, event notes |

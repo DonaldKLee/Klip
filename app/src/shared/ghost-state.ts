@@ -159,3 +159,27 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
 export function isPossessing(state: GhostState): boolean {
   return state.status === 'moving' || state.status === 'acting'
 }
+
+/** What the name tag says while a helper holds the mouse or keyboard ("Typing", "Clicking"…); null otherwise. */
+export function actingWord(state: Pick<GhostState, 'status' | 'actionKind'>): string | null {
+  if (state.status !== 'acting' || !state.actionKind) return null
+  return ACTING_MESSAGES[state.actionKind] ?? null
+}
+
+export type KlipEyes = 'open' | 'wide' | 'happy' | 'asleep' | 'dizzy'
+
+/** Klip's eyes for each state: happy when done, wide when it needs you, crossed out after a problem. */
+export function eyesFor(status: GhostStatus): KlipEyes {
+  switch (status) {
+    case 'done':
+      return 'happy'
+    case 'asking':
+      return 'wide'
+    case 'error':
+      return 'dizzy'
+    case 'offline':
+      return 'asleep'
+    default:
+      return 'open'
+  }
+}

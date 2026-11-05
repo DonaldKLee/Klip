@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { Logo } from './Brand'
 import { RELEASES_URL, REPO_URL } from '@/lib/site'
 
 export function Footer() {
@@ -7,11 +8,8 @@ export function Footer() {
     <footer className="footer">
       <div className="footer__inner">
         <div className="footer__brand">
-          <img src="/ghosts/mist.png" alt="" width={36} height={36} />
-          <div>
-            <p className="footer__name">Klip</p>
-            <p>Free and open source under the MIT License. © 2026 Donald Lee.</p>
-          </div>
+          <Logo size={36} />
+          <p>Free and open source under the MIT License. © 2026 Donald Lee.</p>
         </div>
         <nav aria-label="Footer">
           <ul className="footer__links">

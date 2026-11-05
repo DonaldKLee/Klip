@@ -21,15 +21,17 @@ import { randomUUID } from 'node:crypto'
 import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
 import { BUILTIN_RECIPES } from '@shared/builtin-recipes'
 import type { ChatMessage, NudgeView, ProactiveView, RecipeCardView, RoutineView } from '@shared/ipc'
-import { allowNudge, isSnoozed, parseCounters, parseProactiveSettings, recordOutcome, shownToday, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { PACT_VERSION, allowNudge, isSnoozed, parseCounters, parseProactiveSettings, recordOutcome, shownToday, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
 import { restartsAfter, type WipeReason } from '@shared/privacy'
 import { describeRecipe, describeStep, matchRecipes, parseRecipe, renderSay, titleEdges, type ChoiceStep, type ProactiveMood, type Proposal, type Recipe, type Step, type TriggerEvent } from '@shared/recipes'
 import type { AgentSignal } from '@shared/signals'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import type { SignalSource } from './signals'
+import { EMPTY_COPY_LOOP, showName, stepCopyLoop, type CopyLoopState } from '@shared/repetition'
 
 export const NUDGE_MS = 20_000
+const BLOCKED: ReadonlySet<string> = new Set(DEFAULT_POLICY.blockedApps)
 export const MOOD_MS = 10 * 60_000
 /** After a lid-close wipe the sensor is stopped; try again this often (it wipes again while the lid stays closed). */
 export const LID_RETRY_MS = 30_000
@@ -100,6 +102,8 @@ export class ProactiveService {
   private events: CalendarEvent[] = []
   private inCall: boolean | null = null
   private calendarFired = new Set<string>()
+  /** Recent copies and app switches, for spotting copy-and-switch loops. */
+  private copyLoop: CopyLoopState = EMPTY_COPY_LOOP
   private titles = new Set<string>()
   private forMin = 0
   private minute = ''
@@ -123,6 +127,8 @@ export class ProactiveService {
     this.recipes = loadRecipes(deps.store.recipeBodies(), deps.log)
     // A helper that was closed while Klip was not running can't be the proactive helper.
     if (this.settings.helperId && !deps.helpers().some((h) => h.id === this.settings.helperId)) this.save({ ...this.settings, on: false, helperId: null })
+    // The pact now lists more than the user accepted: off until they read it and accept again.
+    if (this.settings.pactAcceptedAt !== null && this.settings.pactVersion < PACT_VERSION) this.save({ ...this.settings, on: false, pactAcceptedAt: null })
   }
 
   /** Begin sensing if the user turned proactive mode on. Call once setup has found the desktop tools. */
@@ -139,12 +145,13 @@ export class ProactiveService {
   // ---- settings ------------------------------------------------------------------
 
   acceptPact(): void {
-    if (this.settings.pactAcceptedAt === null) this.save({ ...this.settings, pactAcceptedAt: this.deps.now() })
+    if (this.settings.pactAcceptedAt === null) this.save({ ...this.settings, pactAcceptedAt: this.deps.now(), pactVersion: PACT_VERSION })
   }
 
   /** Validates in main. Turning off wipes synchronously, before this returns (PNFR-4). */
   setSettings(patch: unknown): Ok {
-    const next = parseProactiveSettings(patch, this.settings)
+    // Accepting the pact goes through acceptPact only, never through a settings patch.
+    const next = { ...parseProactiveSettings(patch, this.settings), pactAcceptedAt: this.settings.pactAcceptedAt, pactVersion: this.settings.pactVersion }
     if (next.helperId !== null && !this.deps.helpers().some((h) => h.id === next.helperId)) return { ok: false, error: 'That agent is gone.' }
     if (next.on && next.pactAcceptedAt === null) return { ok: false, error: 'Read and accept what proactive mode watches first.' }
     if (next.on && next.helperId === null) return { ok: false, error: 'Pick which agent nudges you.' }
@@ -287,6 +294,10 @@ export class ProactiveService {
       if (this.inCall !== null && call !== this.inCall) events.push({ type: 'meeting', edge: call ? 'start' : 'end' })
       this.inCall = call
     }
+    // Copying in one app and switching to another, over and over. Blocked apps never count.
+    const looped = stepCopyLoop(this.copyLoop, { at: now, app: sample.app, copies: raw.copies ?? null }, BLOCKED)
+    this.copyLoop = looped.state
+    if (looped.loop) events.push({ type: 'copyLoop', from: showName(looped.loop.from.name), to: showName(looped.loop.to.name), rounds: looped.loop.rounds })
     // N minutes before an event: once per event and minute mark.
     for (const e of this.events) {
       const m = Math.ceil((e.startAt - now) / 60_000)
@@ -395,7 +406,8 @@ export class ProactiveService {
     for (const step of now) this.runStep(step)
     if (blocked) this.outcome(r.id, 'blocked')
     if (bubble) {
-      const vars = { agent: e.type === 'agent' ? AGENT_NAMES[e.agent] : undefined, nextEventIn: this.nextEventIn() }
+      const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
+      const vars = { agent: e.type === 'agent' ? AGENT_NAMES[e.agent] : undefined, nextEventIn: this.nextEventIn(), ...loop }
       this.showNudge(r.id, say ? renderSay(say.text, vars) : r.name, [...asks, ...(say?.choices ?? [])].slice(0, 3))
     } else if (!blocked) this.outcome(r.id, 'ran')
   }
@@ -551,6 +563,7 @@ export class ProactiveService {
       this.events = []
       this.inCall = null
       this.calendarFired = new Set()
+      this.copyLoop = EMPTY_COPY_LOOP
       this.titles = new Set()
       this.forMin = 0
       this.minute = ''

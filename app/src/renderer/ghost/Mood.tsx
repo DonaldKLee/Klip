@@ -128,19 +128,25 @@ export function MoodEffects({ mood, g }: { mood: Mood | null | undefined; g: Mas
           ))}
         </g>
       )}
-      {mood === 'sleeping' &&
-        [0, 1, 2].map((i) => (
-          <text
-            key={i}
-            className="mood__z"
-            x={right - unit * 0.15 + i * unit * 0.42}
-            y={head.top + unit * 0.5 - i * unit * 0.5}
-            fontSize={unit * (0.62 + i * 0.18)}
-            style={{ animationDelay: `${i * 0.7}s` }}
-          >
-            z
-          </text>
-        ))}
+      {mood === 'sleeping' && (
+        <>
+          {/* A snore bubble by the cheek that swells and shrinks with each breath. */}
+          <circle className="mood__snore" cx={g.eyes.r.x + 30} cy={g.eyes.r.y + 40} r={unit * 0.17} style={{ transformOrigin: `${g.eyes.r.x + 22}px ${g.eyes.r.y + 46}px` }} />
+          {/* Rounded z's, drawn like the wordmark's strokes, drifting up and away. */}
+          {[0, 1, 2].map((i) => {
+            const k = unit * (0.22 + i * 0.08)
+            const x = right - unit * 0.05 + i * unit * 0.36
+            const y = head.top + unit * 0.2 - i * unit * 0.42
+            const d = `M${x} ${y}h${k}l${-k} ${k}h${k}`
+            return (
+              <g key={i} className="mood__z" style={{ animationDelay: `${i * 0.7}s`, transformOrigin: `${x}px ${y}px` }}>
+                <path d={d} fill="none" stroke="#ffffff" strokeWidth={k * 0.42} strokeLinecap="round" strokeLinejoin="round" />
+                <path d={d} fill="none" stroke={LASH} strokeWidth={k * 0.2} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            )
+          })}
+        </>
+      )}
     </svg>
   )
 }

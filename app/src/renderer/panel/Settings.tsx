@@ -8,31 +8,34 @@ import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/i
 import { APPROVAL_MODES } from '@shared/policy'
 import { describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
 import { relativeTime } from '@shared/chats'
+import { Ghost } from '../ghost/Ghost'
 import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
+import { Profile } from './Profile'
 import { Routines } from './Routines'
-import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
+import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden']
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'app' | 'permissions' | 'approvals' | 'proactive' | 'routines' | 'usage' | 'safety' | 'data' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'permissions' | 'approvals' | 'proactive' | 'routines' | 'usage' | 'safety' | 'data' | 'labs'
 
 const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
+  agent: { title: 'Agent', about: 'Name, color, role and how each agent works. Pick one to edit it.', Icon: PencilIcon },
   app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   usage: { title: 'Usage', about: 'How much of your AI app’s limit is left. An agent’s battery shows the same.', Icon: TokenIcon },
   proactive: { title: 'Proactive', about: 'An agent that notices what you’re doing and nudges you now and then.', Icon: SparkleIcon },
   routines: { title: 'Routines', about: 'Things proactive mode does by itself when something happens.', Icon: ListIcon },
-  permissions: { title: 'Permissions', about: 'What macOS lets agents do: see the screen, and use the mouse and keyboard.', Icon: LockIcon },
+  permissions: { title: 'Permissions', about: 'What macOS lets agents do. Chat works without these; Remote control and About my screen need both.', Icon: LockIcon },
   data: { title: 'Privacy', about: 'What Klip keeps on this Mac, and how to clear it.', Icon: EyeOffIcon },
   safety: { title: 'Safety', about: 'Rules every agent follows, whatever its settings.', Icon: ShieldIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
 }
 
 const GROUPS: { label: string; pages: SettingsPage[] }[] = [
-  { label: 'Agents', pages: ['app', 'approvals', 'usage'] },
+  { label: 'Agents', pages: ['agent', 'app', 'approvals', 'usage'] },
   { label: 'Proactive', pages: ['proactive', 'routines'] },
   { label: 'This Mac', pages: ['permissions', 'data', 'safety'] },
   { label: 'More', pages: ['labs'] },
@@ -40,7 +43,7 @@ const GROUPS: { label: string; pages: SettingsPage[] }[] = [
 
 export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void }) {
   const top = useRef<HTMLDivElement>(null)
-  const current = page ?? 'app'
+  const current = page ?? 'agent'
   useEffect(() => {
     top.current?.scrollTo(0, 0)
   }, [current])
@@ -89,7 +92,6 @@ export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | 
 function needsAttention(id: SettingsPage, snap: AppSnapshot): boolean {
   const s = snap.setup
   if (id === 'app') return Boolean(s.backends.find((b) => b.id === s.selected)?.problem)
-  if (id === 'permissions') return Boolean(s.permissions && (!s.permissions.accessibility || !s.permissions.screenRecording))
   if (id === 'approvals') return snap.approvalMode === 'run_free'
   if (id === 'routines') return snap.proactive.recipes.some((r) => r.recipe.enabled && r.problem)
   return false
@@ -97,6 +99,22 @@ function needsAttention(id: SettingsPage, snap: AppSnapshot): boolean {
 
 function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null; onPage: (p: SettingsPage | null) => void }) {
   switch (page) {
+    case 'agent':
+      return (
+        <>
+          {snap.sessions.length > 1 && (
+            <div className="prefs__agents" role="radiogroup" aria-label="Agent to edit">
+              {snap.sessions.map((s) => (
+                <button key={s.id} type="button" role="radio" aria-checked={s.id === session?.id} className="prefs__agent" onClick={() => void window.kirogo.selectGhost(s.id)}>
+                  <Ghost look={s.look} status={s.ghost.status} costume={null} size={22} badge={false} />
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <Profile snap={snap} session={session} />
+        </>
+      )
     case 'app':
       return <AppPage snap={snap} />
     case 'permissions':
@@ -383,7 +401,7 @@ function DataPage({ session }: { session: SessionView | null }) {
       <ul className="ilist">
         <li className="irow irow--fact">
           <span className="irow__label">Stays on this Mac</span>
-          <span className="irow__help">Chats and the task log. Typed text is logged only as a character count.</span>
+          <span className="irow__help">Chats and a log of agents’ actions. Typed text is logged only as a character count.</span>
         </li>
         <li className="irow irow--fact">
           <span className="irow__label">Never saved</span>

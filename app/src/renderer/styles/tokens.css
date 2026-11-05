@@ -75,6 +75,8 @@
   --accent: #6f52ea;
   --accent-hover: #7356ec;
   --accent-pressed: #6447de;
+  /* The darker edge under primary buttons, so they read as pressable (as on the website). */
+  --accent-edge: #4b30c4;
   --on-accent: #ffffff;
   --accent-text: #b9a8ff;
   --accent-soft: rgb(123 92 240 / 0.18);
@@ -105,6 +107,7 @@
     --accent: #6448d6;
     --accent-hover: #6f54df;
     --accent-pressed: #573bc7;
+    --accent-edge: #4028a6;
     --on-accent: #ffffff;
     --accent-text: #5236c9;
     --accent-soft: rgb(100 72 214 / 0.1);

@@ -6,7 +6,7 @@ Status: sections 1 to 4 are implemented. Section 5 (paid roster) is a product de
 
 A ghost has a name, a look, an agent CLI, a personality, a costume and a hairstyle. All of it is set from the ghost's profile: click the name strip above the chat.
 
-- **Agent per ghost.** Each ghost can run on Kiro CLI, Claude Code or Codex. "Default" follows the agent chosen in Settings. Switching starts a fresh conversation, and is locked while the ghost has a task running. Every helper is Klip, whatever its agent, so the agent is said in words: a one-word chip on the desktop name tag ("Claude"), "on Claude Code" in the identity strip, and in each helper tab's tooltip. **Runs on** is a top-level profile section; the exact model stays under Advanced.
+- **Agent per ghost.** Each ghost can run on Kiro CLI, Claude Code or Codex. "Default" follows the agent chosen in Settings. Switching starts a fresh conversation, and is locked while the ghost has a task running. Every helper is Klip, whatever its agent, so the agent is said in words: "on Claude Code" in the identity strip, and in each helper tab's tooltip. The desktop ghost carries no label. **Runs on** is a top-level profile section; the exact model stays under Advanced.
 - **Rename** inline in the profile. Names stay unique across colors (existing `validateName` rules).
 - **Color** from the profile: six small Klips, one per look. A color another open helper has is shown but disabled, with who has it. The helper keeps its name and outfit; whatever a closed helper left under the new color moves to the old one (`changeLook`, property-tested), so nothing remembered is lost.
 

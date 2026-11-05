@@ -2,7 +2,8 @@
 
 Reads only facts: the front app (window list), the front window's AXTitle for watched
 apps, AXFullScreen, seconds since the last key press (CGEventSource, no Input Monitoring
-needed, verified on the demo Mac), the lid state from the IO registry, whether any app
+needed, verified on the demo Mac), how many times anything was copied (the pasteboard's
+change count, which needs no permission; the clipboard itself is never read), the lid state from the IO registry, whether any app
 is using the microphone or a camera (CoreAudio, CoreMediaIO; no permission, no audio or
 video read), and, only if the user turned it on and allowed it, calendar event times.
 """
@@ -18,6 +19,7 @@ from typing import Any
 
 import ApplicationServices as AX
 import Quartz
+from AppKit import NSPasteboard
 
 from ..core.sensing import meeting_link
 from ..core.snapshot import AppInfo
@@ -62,6 +64,12 @@ class QuartzSensors:
 
     def seconds_since_key(self) -> float:
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventKeyDown))
+
+    def copies(self) -> int | None:
+        try:
+            return int(NSPasteboard.generalPasteboard().changeCount())
+        except Exception:
+            return None
 
     def mic_in_use(self) -> bool | None:
         """Whether any app is recording from the default input device. Never reads audio."""

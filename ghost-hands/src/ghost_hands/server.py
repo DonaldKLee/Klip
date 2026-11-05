@@ -188,11 +188,12 @@ def wait(seconds: float) -> str:
     return actuator().wait(seconds)
 
 
-def probe(prompt: bool = False) -> dict:
+def probe(prompt: bool | str = False) -> dict:
     """Permission and display check used by Klip's onboarding. Takes no input actions.
 
     With prompt=True, macOS adds Klip to the Accessibility and Screen Recording lists
-    and shows its own permission prompts, so the user only has to flip the switches."""
+    and shows its own permission prompts, so the user only has to flip the switches.
+    prompt="accessibility" or "screenRecording" asks for just that one."""
     from .macos.quartz import QuartzDesktop
 
     desktop = QuartzDesktop()
@@ -200,9 +201,9 @@ def probe(prompt: bool = False) -> dict:
         import ApplicationServices as AX
         import Quartz
 
-        if not desktop.permissions()["accessibility"]:
+        if prompt in (True, "accessibility") and not desktop.permissions()["accessibility"]:
             AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True})
-        if not desktop.permissions()["screenRecording"]:
+        if prompt in (True, "screenRecording") and not desktop.permissions()["screenRecording"]:
             Quartz.CGRequestScreenCaptureAccess()
     d = desktop.display()
     return {
@@ -226,7 +227,8 @@ def main() -> None:
     if "--probe" in sys.argv[1:]:
         import json
 
-        print(json.dumps(probe(prompt="--prompt" in sys.argv[1:])))
+        kinds = [a.partition("=")[2] for a in sys.argv[1:] if a.startswith("--prompt=")]
+        print(json.dumps(probe(prompt=kinds[0] if kinds else "--prompt" in sys.argv[1:])))
         return
     mcp.run("stdio")
 

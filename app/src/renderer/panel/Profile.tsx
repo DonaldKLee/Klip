@@ -196,10 +196,10 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         </p>
         <label className="switch">
           <span className="switch__text">
-            <span className="switch__label">Only look at the screen</span>
-            <span className="switch__help">{session.name} can see the screen and answer, but can’t click, type, scroll or open apps.</span>
+            <span className="switch__label">Remote control</span>
+            <span className="switch__help">{session.name} can click, type, scroll and open apps. Off, it only looks at the screen and answers.</span>
           </span>
-          <input type="checkbox" role="switch" checked={session.lookOnly} onChange={(e) => void window.kirogo.setGhostLookOnly(session.id, e.target.checked)} />
+          <input type="checkbox" role="switch" checked={!session.lookOnly} onChange={(e) => void (e.target.checked ? window.kirogo.enableRemoteControl(session.id) : window.kirogo.setGhostLookOnly(session.id, true))} />
         </label>
       </section>
 
@@ -237,7 +237,7 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         <label className="switch">
           <span className="switch__text">
             <span className="switch__label">Show {session.name}</span>
-            <span className="switch__help">Hidden agents still chat, and always appear while using your Mac or asking you something.</span>
+            <span className="switch__help">Only your first agent shows by default. Hidden agents still chat, and appear while using your Mac or asking you something.</span>
           </span>
           <input type="checkbox" role="switch" checked={!session.hidden} onChange={(e) => void window.kirogo.setGhostHidden(session.id, !e.target.checked)} />
         </label>

@@ -16,7 +16,7 @@ import { app, globalShortcut, powerMonitor, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
-import { MAX_GHOSTS, changeLook, isLook, pickIdentity, rememberLooks, validateName, type RememberedLooks } from '@shared/ghosts'
+import { MAX_GHOSTS, changeLook, isDock, isLook, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
@@ -68,6 +68,8 @@ function clip(text: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
 
+const PERMISSION_WATCH_MS = 3 * 60_000
+
 const PERMISSION_URLS: Record<keyof Permissions, string> = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
   screenRecording: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
@@ -98,6 +100,10 @@ export class Controller {
   /** Name and costume per color, kept after a ghost closes. */
   private looks: RememberedLooks
   private allHidden: boolean
+  /** The corner the ghosts rest in. */
+  private dock: Dock = { side: 'right', displayId: null }
+  /** After sending the user to System Settings: keep checking until this time, or until allowed. */
+  private watchPermissionsUntil = 0
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
   /** What each agent CLI says it offers. */
@@ -151,7 +157,7 @@ export class Controller {
       this.store.set('usageReports', all)
       this.emit()
     })
-    this.windows = new Windows(() => (this.selected() ? this.selected()!.record.home : null))
+    this.windows = new Windows()
     this.bridge = new BridgeServer(join(data, 'run'), {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
       onProgress: (sid, msg) => this.onProgress(sid, msg),
@@ -194,7 +200,7 @@ export class Controller {
       ),
       now: () => Date.now(),
       emit: () => this.emit(),
-      helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null, hidden: this.allHidden || s.record.hidden === true })),
+      helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null, hidden: this.allHidden })),
       desktopHeld: () => this.desktopHolderId !== null,
       helperTasksRunning: () => [...this.sessions.values()].filter((s) => s.task).length,
       system: () => ({ idleS: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === 'locked' }),
@@ -219,9 +225,20 @@ export class Controller {
   // ---- sessions --------------------------------------------------------------
 
   private loadSessions(): void {
-    const records = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS)
+    const saved = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS)
+    const dock = this.store.get<unknown>('dock', null)
+    // Before ghosts docked, each wandered from its own spot. Once: only the first stays out,
+    // in the corner it was nearest.
+    const records = isDock(dock) ? saved : saved.map((r, i) => ({ ...r, hidden: i > 0 }))
+    if (isDock(dock)) this.dock = dock
+    else {
+      const was = saved[0]?.home
+      this.dock = was ? this.windows.dockAt(was.x, was.y) : this.dock
+      this.store.set('dock', this.dock)
+    }
     for (const r of records) this.addSession(r)
     this.looks = rememberLooks(this.looks, records)
+    if (records.length && !isDock(dock)) this.saveSessions()
     if (this.sessions.size === 0) {
       const first = this.createGhost(false)
       // Messages from before multiple ghosts existed belong to the first ghost.
@@ -230,8 +247,8 @@ export class Controller {
         first.messages = this.store.messages(first.chatId)
       }
     }
-    const saved = this.store.get<string | null>('selectedSession', null)
-    this.selectedId = saved && this.sessions.has(saved) ? saved : ([...this.sessions.keys()][0] ?? null)
+    const selected = this.store.get<string | null>('selectedSession', null)
+    this.selectedId = selected && this.sessions.has(selected) ? selected : ([...this.sessions.keys()][0] ?? null)
   }
 
   private addSession(record: SessionRecord): Session {
@@ -345,11 +362,8 @@ export class Controller {
     const identity = t
       ? { ...remembered, template: t.id, role: t.role, personality: { pace: t.pace, traits: [...t.traits] }, ask: t.ask, lookOnly: t.lookOnly, model: null }
       : remembered
-    const used = new Set([...this.sessions.values()].map((s) => `${s.record.home.x},${s.record.home.y}`))
-    let index = 0
-    let home = this.windows.defaultHome(0)
-    while (used.has(`${home.x},${home.y}`) && index < MAX_GHOSTS) home = this.windows.defaultHome(++index)
-    const s = this.addSession({ id: randomUUID(), ...identity, home, createdAt: Date.now() })
+    // Only the first helper floats on the desktop until the user shows another.
+    const s = this.addSession({ id: randomUUID(), ...identity, hidden: this.sessions.size > 0, createdAt: Date.now() })
     if (this.isReady()) s.reduce({ type: 'backend.ready' })
     else s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
     this.saveSessions()
@@ -371,7 +385,10 @@ export class Controller {
     s.dispose()
     this.bridge.revoke(id)
     this.store.deleteChatsOf(id)
+    const wasMain = this.main() === s
     this.sessions.delete(id)
+    const next = this.main()
+    if (wasMain && next) next.record = { ...next.record, hidden: false }
     this.proactive.helperClosed(id)
     if (this.selectedId === id) this.selectedId = [...this.sessions.keys()][0] ?? null
     this.store.set('selectedSession', this.selectedId)
@@ -385,6 +402,27 @@ export class Controller {
     this.sessions.get(id)!.unread = false
     this.store.set('selectedSession', id)
     this.windows.followSelection()
+    this.emit()
+  }
+
+  private main(): Session | null {
+    return [...this.sessions.values()][0] ?? null
+  }
+
+  /** Put the helpers in the user's order. The first is the one on the desktop, so a new first takes the old one's place there. */
+  reorderGhosts(raw: unknown): void {
+    if (!Array.isArray(raw) || raw.length !== this.sessions.size || new Set(raw).size !== raw.length) return
+    if (!raw.every((id) => typeof id === 'string' && this.sessions.has(id))) return
+    const before = this.main()
+    const ordered = (raw as string[]).map((id) => this.sessions.get(id)!)
+    this.sessions = new Map(ordered.map((s) => [s.id, s]))
+    const after = this.main()
+    if (before && after && before !== after) {
+      const was = before.record.hidden
+      before.record = { ...before.record, hidden: after.record.hidden }
+      after.record = { ...after.record, hidden: was }
+    }
+    this.saveSessions()
     this.emit()
   }
 
@@ -439,8 +477,12 @@ export class Controller {
       for (const b of this.setup.backends) if (b.installed && !b.problem) void this.usage.refresh(b.id)
     }, 10 * 60_000)
     this.setupPoll = setInterval(() => {
-      if (!this.isReady() && !this.setup.checking && this.windows.panel?.isVisible()) void this.recheckSetup()
-    }, 5000)
+      if (this.setup.checking) return
+      const open = this.windows.panel?.isVisible()
+      if (Date.now() < this.watchPermissionsUntil) void this.refreshPermissions()
+      else if (!this.isReady() && open) void this.recheckSetup()
+      else if (!this.screenAllowed() && open) void this.refreshPermissions()
+    }, 3000)
   }
 
   shutdown(): void {
@@ -462,17 +504,21 @@ export class Controller {
   // ---- snapshot --------------------------------------------------------------
 
   snapshot(): AppSnapshot {
+    const proactive = this.proactive.view()
+    const views = [...this.sessions.values()].map((s) => {
+      const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
+      const lead = job ? this.sessions.get(job.leadId) : undefined
+      const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
+      return s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.dockSpot(this.dock, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+    })
+    // Whoever is on the desktop lines up from the corner, so nobody sits on anybody.
+    let slot = 0
+    const sessions = views.map((v) => (onDesktop(v, this.allHidden, proactive.nudge?.helperId) ? { ...v, home: this.windows.dockSpot(this.dock, slot++) } : v))
     return {
-      sessions: [...this.sessions.values()].map((s) => {
-        const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
-        const lead = job ? this.sessions.get(job.leadId) : undefined
-        const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
-        return s.view(this.approvalMode, s.id === this.desktopHolderId, lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
-      }),
+      sessions,
       selectedId: this.selectedId,
       desktopHolderId: this.desktopHolderId,
       setup: this.setup,
-      activity: this.activity.slice(-200),
       wardrobe: this.wardrobeState(),
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
@@ -483,7 +529,7 @@ export class Controller {
       usage: this.usage.all(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
-      proactive: this.proactive.view(),
+      proactive,
     }
   }
 
@@ -513,7 +559,13 @@ export class Controller {
   private isReady(): boolean {
     const s = this.setup
     const backend = s.backends.find((b) => b.id === s.selected)
-    return Boolean(backend?.installed && !backend.problem && !s.ghostHandsProblem && s.permissions?.accessibility && s.permissions.screenRecording && s.disclosureAccepted)
+    return Boolean(backend?.installed && !backend.problem && !s.ghostHandsProblem && s.disclosureAccepted)
+  }
+
+  /** macOS lets helpers see and use the screen. Chat works without it. */
+  private screenAllowed(): boolean {
+    const p = this.setup.permissions
+    return Boolean(p?.accessibility && p.screenRecording)
   }
 
   async recheckSetup(promptForPermissions = false): Promise<void> {
@@ -560,9 +612,34 @@ export class Controller {
   }
 
   async openPermissionSettings(kind: keyof Permissions): Promise<void> {
+    // Klip notices the switch being flipped by itself, even with its windows closed.
+    this.watchPermissionsUntil = Date.now() + PERMISSION_WATCH_MS
     // Probing with prompt adds Klip to the list in System Settings, so the user only flips a switch.
-    if (this.uv) await probe(this.uv, true).catch(() => undefined)
+    if (this.uv) await probe(this.uv, kind).catch(() => undefined)
     await shell.openExternal(PERMISSION_URLS[kind])
+  }
+
+  /** Just the macOS permissions, without the rest of setup's checks. Stops watching once both are on. */
+  private async refreshPermissions(): Promise<void> {
+    if (!this.uv) return
+    const watching = Date.now() < this.watchPermissionsUntil
+    const permissions = (await probe(this.uv).catch(() => null))?.permissions
+    if (!permissions) return
+    if (permissions.accessibility && permissions.screenRecording) this.watchPermissionsUntil = 0
+    const p = this.setup.permissions
+    if (p?.accessibility === permissions.accessibility && p.screenRecording === permissions.screenRecording) return
+    this.setup = { ...this.setup, permissions }
+    this.syncReadiness()
+    // One done: go straight to the other, so it's one trip through Settings.
+    if (watching && permissions.accessibility !== permissions.screenRecording) void this.openPermissionSettings(permissions.accessibility ? 'screenRecording' : 'accessibility')
+  }
+
+  /** The one switch for remote control: clears look-only, then opens whatever macOS still needs. */
+  async enableRemoteControl(sessionId: unknown): Promise<void> {
+    this.setGhostLookOnly(sessionId, false)
+    const p = this.setup.permissions
+    if (p && !p.accessibility) await this.openPermissionSettings('accessibility')
+    else if (p && !p.screenRecording) await this.openPermissionSettings('screenRecording')
   }
 
   selectBackend(id: BackendId): void {
@@ -662,7 +739,7 @@ export class Controller {
   private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[] } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
-      this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app and both macOS permissions.')
+      this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
       return null
     }
     const agent = s.record.backend ?? this.setup.selected!
@@ -714,7 +791,9 @@ export class Controller {
     s.renamedFrom = null
     // The personality goes with every turn, so a change applies from the next message.
     const personality = parsePersonality(s.record.personality)
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}`
+    // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
+    const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     const full = `${preamble}${preamble ? '\n' : ''}${attachmentPrompt(saved)}${prompt}`
     // The model the user picked, if it belongs to this CLI (and Kiro still offers it).
@@ -796,7 +875,7 @@ export class Controller {
   /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */
   private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean }): boolean {
     const s = this.sessions.get(helperId)
-    if (!s || s.task || !this.isReady() || !this.uv) return false
+    if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false
     const agent = s.record.backend ?? this.setup.selected
     if (!this.offRecord.available(agent)) return false
     return this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true }) !== null
@@ -1179,11 +1258,11 @@ export class Controller {
     this.emit()
   }
 
-  setGhostHome(sessionId: unknown, x: unknown, y: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
-    s.record = { ...s.record, home: this.windows.fitHome({ x: Math.round(x), y: Math.round(y) }, 0) }
-    this.saveSessions()
+  /** A ghost was dropped: they all dock in the nearer bottom corner of that display. */
+  dockGhosts(x: unknown, y: unknown): void {
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
+    this.dock = this.windows.dockAt(x, y)
+    this.store.set('dock', this.dock)
     this.emit()
   }
 
@@ -1198,8 +1277,10 @@ export class Controller {
   // ---- quick bar & dictation --------------------------------------------------
 
   private toggleQuickBar(): void {
-    if (this.windows.quickBarVisible()) this.hideQuickBar()
-    else this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
+    if (this.windows.quickBarVisible()) return this.hideQuickBar()
+    this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
+    // The user may have allowed Klip in System Settings since the last check.
+    if (!this.screenAllowed() && !this.setup.checking) void this.refreshPermissions()
   }
 
   /** Press to talk, press again to send: the quick bar sends when the transcript is final. */
@@ -1307,6 +1388,10 @@ export class Controller {
     if (verdict.decision === 'deny') {
       task.consecutiveErrors += 1
       this.record({ ...item, status: 'denied' })
+      if (verdict.rule === 'observe_only' && !task.toldLookOnly) {
+        task.toldLookOnly = true
+        this.addMessage(s, 'system', task.glance ? `About my screen only looks. Turn it off to let ${s.name} click and type.` : `${s.name} can only look right now. Turn on Remote control next to the message box, then ask again.`)
+      }
       return { decision: 'deny', reason: verdict.reason }
     }
     if (verdict.decision === 'ask') {

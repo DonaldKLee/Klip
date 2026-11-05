@@ -29,11 +29,11 @@ The ghost sits at a screen edge over whatever the user is doing, including full-
 - Esc or mouse movement during possession aborts within one second.
 - Never reads or types into password fields.
 - Costumes and hairstyles bought with the tokens ghosts use (cosmetic, local; see docs/05-ghost-identity-and-roster.md).
-- Requires macOS Accessibility and Screen Recording permissions.
+- Seeing and using the screen requires macOS Accessibility and Screen Recording permissions; chat works without them.
 
 ## Brand Commitments
 - Name: Klip, a nod to the 1990s Office assistant brought back (formerly KiroGo). Needs a trademark search before use beyond the hackathon. The app id, data folder and `kirogo` code names keep the old name so existing data and macOS permissions carry over.
-- Character: Klip, a small blob spirit with a paperclip for a tail, in the same style as the app icon: one flat color per look, a rounded body, tall rounded eyes with a square glint, rounded drips. The same character for every agent CLI; it wears the costumes and hairstyles. Playful and gender-neutral, not horror or gore. Sprites and sprite sheets are drawn by `app/scripts/klip-sprites.py`.
+- Character: Klip, a small blob spirit with a paperclip for a tail, in the same style as the app icon: one flat color per look, a rounded body, tall rounded eyes with a square glint, rounded drips. The same character for every agent CLI; it wears the costumes and hairstyles. Playful and gender-neutral, not horror or gore. Sprites and sprite sheets are drawn by `app/scripts/klip-sprites.py`; the app (`KlipArt.tsx`) and the website draw Klip in layers from the same shapes, so it blinks, its eyes follow the pointer and its tail waves.
 - Copy: plain, specific, no marketing filler. Example names use ordinary names (Gregory, Katie, David, Ashley).
 
 ## Evidence on Hand

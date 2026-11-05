@@ -15,6 +15,8 @@ import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
+import { RemoteToggle } from '../shared/RemoteToggle'
+import { helperWho } from '../shared/agent'
 
 /** Examples for a helper without a template (or a Blank one). */
 const EXAMPLES = template('errands')!.starters
@@ -198,7 +200,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         )}
       </div>
 
-      {session.approval && <ApprovalCard approval={session.approval} session={session} />}
+      {session.approval && <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} />}
       {snap.proactive.cards
         .filter((c) => c.helperId === session.id)
         .map((c) => (
@@ -277,6 +279,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
               <BoltIcon /> Full access: no approvals
             </span>
           )}
+          <RemoteToggle snap={snap} session={session} className="composer__toggle" disabled={running} />
           {snap.labs.crew && (
             <button
               type="button"
@@ -324,7 +327,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   )
 }
 
-function ApprovalCard({ approval, session }: { approval: ApprovalRequest; session: SessionView }) {
+function ApprovalCard({ approval, session, who }: { approval: ApprovalRequest; session: SessionView; who: string }) {
   const seconds = useCountdown(approval.expiresAt)
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState<'approve' | 'decline' | null>(null)
@@ -364,6 +367,7 @@ function ApprovalCard({ approval, session }: { approval: ApprovalRequest; sessio
       <div className="approval__head">
         <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} size={40} />
         <div>
+          <p className="approval__who">{who} asks</p>
           <h2 className="approval__title" id="approval-title">
             {describeAction(approval.action)}?
           </h2>

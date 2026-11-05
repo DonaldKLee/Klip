@@ -1,14 +1,15 @@
 /**
  * The helper character, Klip: a blob spirit with a paperclip tail, the same for every
  * agent CLI. Its look (color) is its identity, so up to five helpers stay
- * distinguishable on screen. Its state is shown by a badge from the sticker sheet, its
- * name label, and its motion; never by color alone.
+ * distinguishable on screen. Its state is shown by a badge from the sticker sheet and
+ * its motion; never by color alone.
  *
- * The sprites are drawn by app/scripts/klip-sprites.py.
+ * Klip is drawn in layers (KlipArt.tsx) from the shapes app/scripts/klip-sprites.py uses
+ * for the sprites: it blinks, its eyes follow the pointer, and its tail waves when it's done.
  */
 
 import type { CostumeId, HairId } from '@shared/achievements'
-import type { GhostStatus } from '@shared/ghost-state'
+import { eyesFor, type GhostStatus } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
 import type { Mood } from '@shared/usage'
 import alertIcon from '../assets/icons/alert.png'
@@ -17,17 +18,10 @@ import cyanDot from '../assets/icons/dot-cyan.png'
 import violetDot from '../assets/icons/dot-violet.png'
 import liveIcon from '../assets/icons/live.png'
 import pauseIcon from '../assets/icons/pause.png'
-import dusk from '../assets/klip/dusk.png'
-import ember from '../assets/klip/ember.png'
-import frost from '../assets/klip/frost.png'
-import mist from '../assets/klip/mist.png'
-import moss from '../assets/klip/moss.png'
-import rose from '../assets/klip/rose.png'
 import { CostumeLayer, HairLayer } from './Costume'
+import { KlipArt, type ArtEyes } from './KlipArt'
 import { KLIP_GEOMETRY } from './mascot-geometry'
-import { MoodEffects, MoodLids } from './Mood'
-
-const SPRITES: Record<LookId, string> = { mist, frost, ember, moss, dusk, rose }
+import { MoodEffects } from './Mood'
 
 /**
  * Klip's body color per look (klip-sprites.py). The panel and the quick bar take their
@@ -80,18 +74,34 @@ interface GhostProps {
   badge?: boolean
   /** How much energy it has (usage limits) or how idle it is. Shown as eyelids, effects and motion. */
   mood?: Mood | null
+  /** Wave the paperclip tail (it also waves on its own when the task is done). */
+  wave?: boolean
 }
 
-export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood = null }: GhostProps) {
+/**
+ * Eyes for a mood. Sleeping and bored are idle moods, so they show only while nothing is
+ * happening (tenet 1); tiredness (usage limits) shows whenever the eyes are plain open.
+ */
+function moodEyes(base: ArtEyes, status: GhostStatus, mood: Mood | null): ArtEyes {
+  if (base !== 'open') return base
+  if (mood === 'sleeping' && (status === 'idle' || status === 'offline')) return 'asleep'
+  if (mood === 'bored' && status === 'idle') return 'half'
+  if (mood === 'exhausted') return 'droopy'
+  return base
+}
+
+export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood = null, wave = false }: GhostProps) {
   // Effects need room to read: tiny avatars get the motion and eyelids only.
   const effects = size >= 40
   const icon = badge ? BADGES[status] : undefined
   const g = KLIP_GEOMETRY[look]
+  const eyes = moodEyes(eyesFor(status), status, mood)
+  const gaze = !locked && (eyes === 'open' || eyes === 'wide')
   // Every look at the same visual size, standing on the same baseline. The whole body
   // (sprite, hair, costume) scales together, so anchors stay put.
   const fit = { transform: `translate(${(g.fit.dx / 256) * 100}%, ${(g.fit.dy / 256) * 100}%) scale(${g.fit.scale})`, transformOrigin: '0 0' }
   return (
-    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} style={{ width: size, height: size }} aria-hidden="true">
+    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} data-gaze={gaze || undefined} data-wave={wave || status === 'done' || undefined} style={{ width: size, height: size }} aria-hidden="true">
       <span className="ghost__body">
         <span className="ghost__fit" style={fit}>
         <span className="ghost__pose">
@@ -101,10 +111,7 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
         <span className="ghost__layer">
           <HairLayer id={hair} layer="back" g={g} />
         </span>
-        <img className="ghost__sprite" src={SPRITES[look]} width={size} height={size} alt="" draggable={false} />
-        <span className="ghost__layer">
-          <MoodLids mood={mood} g={g} />
-        </span>
+        <KlipArt className="ghost__sprite" look={look} eyes={eyes} />
         <span className="ghost__layer">
           <HairLayer id={hair} layer="front" g={g} />
         </span>

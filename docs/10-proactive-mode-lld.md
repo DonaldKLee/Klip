@@ -101,7 +101,7 @@ Phase D methods return `None` until their dependencies are approved and installe
  "app":{"name":"Google Chrome","bundleId":"com.google.Chrome","pid":812},
  "title":"Inbox (23) - katie@example.com - Gmail",
  "fullScreen":false,"keyIdleS":3.4,"lidClosed":false,
- "mic":null,"camera":null,"events":null,
+ "mic":null,"camera":null,"events":null,"copies":1001,
  "permissions":{"accessibility":true}}
 ```
 
@@ -110,6 +110,7 @@ Phase D methods return `None` until their dependencies are approved and installe
 | `title` | Present only for watched apps, truncated to 256 characters, control characters stripped in Python and checked again in TS. Never logged and never stored. The helper keeps no history: each sample replaces the last |
 | `lidClosed` | Read every sample (2 s). A change to `true` makes main wipe at once (section 8.6), even when the Mac stays awake in closed-lid mode with an external display |
 | `keyIdleS` | Seconds, 0 to 86 400 |
+| `copies` | The pasteboard's change count (`NSPasteboard.changeCount`): how many times anything was copied, never what. No permission needed. A whole number, or null when unknown (an older helper sends none). Main uses it only to spot copy-and-switch loops (section 3.5) |
 | `events` | Phase D. Up to 5 events in the next 30 minutes: `{startAt, endAt, title (≤120), hasVideoLink, link}`. `link` is kept only if its scheme is https; otherwise null |
 
 Main adds what Electron already knows to each sample: `idleS` from `powerMonitor.getSystemIdleTime()`, `locked` from the `lock-screen` and `unlock-screen` events, and `agents` (section 4).
@@ -207,6 +208,12 @@ The exact bundle ids are verified during phase A with `osascript -e 'id of app "
 - A stale sample always yields `unknown`.
 - Apart from `away`, `unknown` and `meeting`, the state never changes on a single sample (hysteresis).
 - `classify` never throws for any `Sample` with fields in range.
+
+### 3.5 Copy-and-switch loops (`shared/repetition.ts`)
+
+Repetitive work, spotted without reading it. Each sample adds a mark to an in-memory trail: a `switch` when the front app changes, then a `copy` when `copies` went up (the copy was made in the app now in front). A round is a copy in app A followed by a switch to a different app B. Four rounds between the same A and B within five minutes is a loop: main raises a `copyLoop` trigger event once and starts the trail over, so the next one needs four new rounds. A counter that goes down is a new baseline, not a copy. Blocked apps (`DEFAULT_POLICY.blockedApps`, such as password managers) never take part. The trail holds at most 200 marks, and the wipe drops it.
+
+The event carries the two app names cleaned by `showName` (letters, digits, a little punctuation, at most 32 characters) for the bubble only. The routine's task prompt is fixed text and never contains them, so an app's name can't steer the agent.
 
 ## 4. Agent signals (phase C)
 
@@ -778,11 +785,12 @@ The card shows in the helper's chat, like approval cards:
 
 ## 14. Built-in recipes (`shared/builtin-recipes.ts`)
 
-They ship disabled except the first two. The user turns them on in Routines.
+Agent finished, Copying by hand, Focus streak and Doomscroll ship on; the user turns the others on in Routines.
 
 | Name | When | If | Steps | Cooldown |
 |---|---|---|---|---|
 | Agent finished | `agent` `claude`/`codex`/`helper` `stop` | `idleAtLeast` 120 s | say "{agent}'s done. Want ideas for what's next?", choices: "Look at my screen" (`glance` "Suggest 3 next steps for what I'm building, from what you see"), "Not now" (`mood` `cheer`) | 15 min |
+| Copying by hand | `copyLoop` (section 3.5) | | say "You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?", choices: "Do the rest" (`task`, a fixed prompt: work out what's being copied and where it goes from the screen, do the rest, ask before submitting, sending, saving or deleting), "Not now" (`mood` `cheer`) | 30 min |
 | Focus streak | `state` `focused` for 50 | | mood `glow`; say "50 minutes straight. Stretch?" | 60 min |
 | Stuck? | `state` `idle` for 3, `from` `focused` | | say "Stuck? Want a fresh pair of eyes?", choice "Look at my screen" (`glance` "What might I be stuck on? One or two suggestions.") | 60 min |
 | Doomscroll | `state` `distracted` for 25 | `agents` working false | say "That's 25 minutes. Even I'm bored." | 1 day |

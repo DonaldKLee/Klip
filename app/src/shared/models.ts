@@ -176,3 +176,8 @@ export function modelName(choice: ModelChoice | null, catalog: ModelCatalog | nu
   if (!choice) return null
   return catalog?.models.find((m) => m.id === choice.id)?.name ?? choice.id
 }
+
+/** Who a bubble is from: the helper, its agent CLI and, when one is picked, its model ("Wisp · Claude Code · Sonnet"). */
+export function whoLine(name: string, agent: string | null, model: string | null): string {
+  return [name, agent, model].filter((p): p is string => Boolean(p && p.trim())).join(' · ')
+}

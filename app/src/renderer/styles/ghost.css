@@ -58,6 +58,67 @@
   animation: ghost-live 1.1s ease-in-out infinite;
 }
 
+/* ---- Klip's layers (KlipArt.tsx): eyes that follow the pointer and blink, a tail that waves ---- */
+
+.ghost__sprite {
+  overflow: visible;
+}
+
+.klip__eyes {
+  translate: calc(var(--gx, 0) * 7px) calc(var(--gy, 0) * 4px);
+  transition: translate 200ms var(--ease-out);
+}
+
+.klip__eye {
+  animation: klip-blink 5.6s infinite;
+}
+
+/* Out of step with each other, so a crew doesn't blink in unison. */
+.overlay__ghost[data-look='frost'] .klip__eye {
+  animation-delay: -1.3s;
+}
+
+.overlay__ghost[data-look='ember'] .klip__eye {
+  animation-delay: -2.6s;
+}
+
+.overlay__ghost[data-look='moss'] .klip__eye {
+  animation-delay: -3.9s;
+}
+
+.overlay__ghost[data-look='rose'] .klip__eye {
+  animation-delay: -4.7s;
+}
+
+.klip__tail {
+  transform-origin: 180px 184px;
+}
+
+.ghost[data-wave] .klip__tail {
+  animation: klip-wag 0.9s var(--ease-wave) 3;
+}
+
+@keyframes klip-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes klip-wag {
+  0%,
+  100% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(-26deg);
+  }
+}
+
 @keyframes ghost-swap {
   from {
     opacity: 0;
@@ -79,8 +140,14 @@
 @media (prefers-reduced-motion: reduce) {
   .ghost .ghost__body,
   .ghost .ghost__sprite,
-  .ghost .ghost__badge {
+  .ghost .ghost__badge,
+  .ghost .klip__eye,
+  .ghost .klip__tail {
     animation: none !important;
+  }
+
+  .ghost .klip__eyes {
+    translate: none;
   }
 }
 
@@ -141,13 +208,25 @@
 }
 
 .mood__z {
-  fill: #ffffff;
-  stroke: #2a2238;
-  stroke-width: 5px;
-  paint-order: stroke;
-  font-family: var(--font-heading, system-ui);
-  font-weight: 800;
-  animation: mood-z 2.1s ease-in-out infinite;
+  animation: mood-z 2.4s ease-in-out infinite;
+}
+
+/* A shiny, see-through snore bubble. */
+.mood__snore {
+  fill: rgb(214 238 255 / 0.55);
+  stroke: rgb(255 255 255 / 0.95);
+  stroke-width: 3px;
+  animation: mood-snore 4.5s ease-in-out infinite;
+}
+
+@keyframes mood-snore {
+  0%,
+  100% {
+    transform: scale(0.35);
+  }
+  50% {
+    transform: scale(1);
+  }
 }
 
 @keyframes mood-bounce {

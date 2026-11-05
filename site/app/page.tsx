@@ -1,47 +1,35 @@
-import { ApprovalDemo } from '@/components/ApprovalDemo'
 import { DownloadButton } from '@/components/DownloadButton'
 import { Footer } from '@/components/Footer'
-import { Ghost } from '@/components/Ghost'
-import { HeroDesk } from '@/components/HeroDesk'
-import { MenuBar } from '@/components/MenuBar'
-import { Roamers } from '@/components/Roamers'
+import { HeroScene } from '@/components/HeroScene'
+import { Klip } from '@/components/Klip'
+import { Playground } from '@/components/Playground'
 import { TakeOver } from '@/components/TakeOver'
-import { REPO_URL, RELEASES_URL, type Badge, type LookId } from '@/lib/site'
-
-const STEPS: { badge: Badge; name: string; text: string }[] = [
-  { badge: 'dot-cyan', name: 'Looks', text: 'Reads the screen and the names of the buttons, so it clicks the right thing.' },
-  { badge: 'live', name: 'Moves', text: 'Glides to each spot before it acts. You see every click coming.' },
-  { badge: 'dot-violet', name: 'Asks', text: 'Stops before Send, Submit, Pay or Delete and waits for you.' },
-  { badge: 'check', name: 'Done', text: 'Says what it did. Every step lands in the activity log.' },
-]
-
-const LINEUP: { look: LookId; name: string; badge: Badge | null; doing: string; cursor?: boolean }[] = [
-  { look: 'frost', name: 'Wisp', badge: 'live', doing: 'Has the mouse', cursor: true },
-  { look: 'moss', name: 'Bramble', badge: 'ring-green', doing: 'Chatting' },
-  { look: 'ember', name: 'Cinder', badge: 'dot-violet', doing: 'Needs you' },
-  { look: 'dusk', name: 'Hollow', badge: 'dot-cyan', doing: 'Looking' },
-  { look: 'rose', name: 'Pip', badge: null, doing: 'Napping' },
-]
-
-const AGENTS = [
-  { img: '/mascots/kiro.png', name: 'Kiro CLI', shape: 'a ghost' },
-  { img: '/mascots/claude.png', name: 'Claude Code', shape: 'a pixel crab' },
-  { img: '/mascots/codex.png', name: 'Codex', shape: 'a plush friend' },
-]
+import { TopBar } from '@/components/TopBar'
+import { ApprovalCard, Cursor, FrameLabel, Nametag, NudgeCard, StatusBadge, type Badge, type Status } from '@/components/Ui'
+import { Wardrobe } from '@/components/Wardrobe'
+import { AGENTS, REPO_URL, RELEASES_URL, type AgentId, type CostumeId, type HairId, type LookId } from '@/lib/site'
 
 const THEN_NOW: [string, string][] = [
-  ['Popped up mid-sentence and stole your typing.', 'The bubble can never take focus. A few times a day at most, never in full screen or a meeting, and it leaves on its own.'],
-  ['Guessed from keywords, like typing “Dear”.', 'Tap Look and the agent reads your actual screen, then answers about what’s there.'],
+  ['Popped up mid-sentence and stole your typing.', 'The bubble never takes focus. A few times a day at most, never during a meeting, and it leaves on its own.'],
+  ['Guessed from keywords, like typing “Dear”.', 'Tap Look and your agent reads your actual screen, then answers about what’s there.'],
   ['Never learned that you said no.', 'Dismiss the same tip twice and it’s snoozed for a week.'],
-  ['On by default, everywhere, and hard to turn off.', 'Tips are off until you read a short pact and switch them on. Off again in one click.'],
-  ['Offered help, then left the work to you.', 'Say yes and a ghost does the task: it moves the mouse and types while you watch.'],
+  ['On by default, everywhere, and hard to turn off.', 'Tips stay off until you read a short pact and switch them on. Off again in one click.'],
+  ['Offered help, then left the work to you.', 'Say yes and a Klip does the task: it moves the mouse and types while you watch.'],
+]
+
+const LINEUP: { look: LookId; name: string; agent: AgentId; status: Status; badge: Badge | null; costume?: CostumeId; hair?: HairId }[] = [
+  { look: 'frost', name: 'Wisp', agent: 'claude', status: 'acting', badge: 'live', costume: 'headphones' },
+  { look: 'moss', name: 'Bramble', agent: 'kiro', status: 'chatting', badge: null, costume: 'scarf' },
+  { look: 'ember', name: 'Cinder', agent: 'codex', status: 'asking', badge: 'ask', costume: 'witch-hat' },
+  { look: 'mist', name: 'Moth', agent: 'codex', status: 'looking', badge: 'look', costume: 'top-hat', hair: 'quiff' },
+  { look: 'rose', name: 'Mallow', agent: 'kiro', status: 'napping', badge: null, hair: 'curly-bob' },
 ]
 
 const FAQ: [string, React.ReactNode][] = [
   ['Does Klip have its own AI?', 'No. It drives the agent app you already use (Kiro CLI, Claude Code or Codex) and gives it hands through ghost-hands, an open-source tool server that ships inside the app. Your agent’s own plan and limits apply.'],
-  ['What leaves my Mac?', 'What you ask, plus screenshots when a ghost needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
+  ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
   ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
-  ['How do I stop it?', 'Press Esc or move the mouse and it lets go within a second. ⌥⌘. stops every ghost at once. Quitting Klip stops everything.'],
+  ['How do I stop it?', 'Press Esc or move the mouse and it lets go within a second. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
   ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Two dismissals snooze a tip for a week.'],
   ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
   ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],
@@ -51,123 +39,115 @@ const FAQ: [string, React.ReactNode][] = [
 export default function Home() {
   return (
     <>
-      <MenuBar />
-      <Roamers />
+      <TopBar />
+      <Playground />
       <main id="main">
+        {/* ---- Hero: the offer, and the product doing its job beside it ---- */}
         <section className="hero" aria-labelledby="hero-title">
-          <h1 id="hero-title" className="display">
-            Back from the dead.
-            <br />
-            <span className="hero__now">Now it does the work.</span>
-          </h1>
-          <div className="hero__grid">
-            <div className="hero__copy">
-              <p className="lead">
-                Remember the paperclip that asked if you were writing a letter? Klip brings the desktop helper back as a crew of friendly ghosts. Give one a task and it clicks and types in your real Mac apps while you watch. Anything risky waits for your OK.
-              </p>
-              <div className="hero__actions">
-                <DownloadButton />
-                <a className="btn btn--ghost" href="#how">
-                  See how it works
-                </a>
-              </div>
+          <div className="hero__copy">
+            <h1 id="hero-title" className="display" data-roam="That’s us. Hi!">
+              It looks like you’re{' '}
+              <span className="sel" style={{ '--c': '#9877ee' } as React.CSSProperties}>
+                busy
+                <span className="sel__tag" aria-hidden="true">
+                  <Cursor look="dusk" label="Hex · Claude" />
+                </span>
+              </span>
+              .<br />
+              <span className="display__two">Want a hand?</span>
+            </h1>
+            <p className="lead">
+              Klip brings back the paperclip from 1997, and this time it actually helps. Little agents notice what you’re working on, offer once, then click and type in your real Mac apps while you watch. Anything risky waits for your OK.
+            </p>
+            <div className="hero__actions">
+              <DownloadButton />
+              <a className="btn btn--quiet" href="#crew">
+                Meet the crew
+              </a>
             </div>
-            <HeroDesk />
+          </div>
+          <div className="hero__demo" id="demo">
+            <FrameLabel>Live: Wisp files your receipts</FrameLabel>
+            <HeroScene />
+            <p className="hero__caption">Answer Wisp yourself, or let your cursor do it. The receipts are made up; the tip, its words and its rules are the app’s own.</p>
           </div>
         </section>
 
+        {/* ---- How it helps: four frames, one per step ---- */}
         <section className="section" id="how" aria-labelledby="how-title">
+          <FrameLabel>How it helps</FrameLabel>
           <div className="section__head">
-            <h2 id="how-title" className="h2">It looks like you’re filing an expense.</h2>
-            <p className="lead">The paperclip would have offered a tutorial. A ghost picks up the receipt and does it, one visible step at a time.</p>
+            <h2 id="how-title" className="h2">Proactive, not pushy.</h2>
+            <p className="lead">Clippy had the right idea: a character on your desktop that notices what you’re doing. Klip keeps the idea and finishes the job.</p>
           </div>
-          <ol className="steps">
-            {STEPS.map((s) => (
-              <li key={s.name} className="step">
-                <img src={`/icons/${s.badge}.png`} alt="" width={40} height={40} />
-                <h3>{s.name}</h3>
-                <p>{s.text}</p>
-              </li>
-            ))}
+          <ol className="steps" data-roam="Step 4 is my favorite. I always ask.">
+            <li className="step">
+              <div className="step__art step__art--frost" aria-hidden="true">
+                <div className="mini-win">
+                  <i />
+                  <i />
+                  <i className="mini-win__hot" />
+                  <i />
+                </div>
+                <span className="step__klip step__klip--peek">
+                  <Klip look="frost" size={78} eyes="wide" gaze={false} />
+                  <StatusBadge kind="look" />
+                </span>
+              </div>
+              <h3 className="h3"><span className="step__n">1</span>Notices</h3>
+              <p>With tips switched on, it notices when you copy from one app into another again and again. It counts the copies; it never reads them.</p>
+            </li>
+            <li className="step">
+              <div className="step__art step__art--dusk" aria-hidden="true">
+                <NudgeCard className="step__nudge" choices={['Look at my screen', 'Not now']}>
+                  Claude Code is done. Want ideas for what’s next?
+                </NudgeCard>
+                <span className="step__klip step__klip--low">
+                  <Klip look="dusk" size={64} wave gaze={false} costume="bow-tie" />
+                </span>
+              </div>
+              <h3 className="h3"><span className="step__n">2</span>Offers once</h3>
+              <p>A bubble that never steals your typing. Ignore it and it leaves in 20 seconds.</p>
+            </li>
+            <li className="step">
+              <div className="step__art step__art--moss" aria-hidden="true">
+                <div className="mini-field">
+                  <span>Amount</span>
+                  <b>$214.00<i className="caret" /></b>
+                </div>
+                <span className="step__klip step__klip--work">
+                  <Cursor look="moss" className="step__cursor" />
+                  <Nametag name="Bramble" status="typing" look="moss" />
+                  <Klip look="moss" size={70} gaze={false} costume="scarf" />
+                </span>
+              </div>
+              <h3 className="h3"><span className="step__n">3</span>Does it, visibly</h3>
+              <p>It moves to each spot before it clicks or types, so you see every step coming.</p>
+            </li>
+            <li className="step">
+              <div className="step__art step__art--ember" aria-hidden="true">
+                <ApprovalCard className="step__ask" title="Send this email?" reason="To katie@example.com · Sending always asks first." seconds={60} />
+                <span className="step__klip step__klip--low">
+                  <Klip look="ember" size={64} eyes="wide" gaze={false} />
+                  <StatusBadge kind="ask" />
+                </span>
+              </div>
+              <h3 className="h3"><span className="step__n">4</span>Asks first</h3>
+              <p>It stops before Send, Submit, Pay or Delete and waits for you. No answer in 60 seconds counts as no.</p>
+            </li>
           </ol>
         </section>
 
-        <section className="section section--split" id="safety" aria-labelledby="wheel-title">
-          <div className="section__head">
-            <h2 id="wheel-title" className="h2">Move your mouse. It lets go.</h2>
-            <p className="lead">
-              Press Esc or touch the mouse and the ghost lets go within a second. <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>.</kbd></span> stops every ghost at once. Try it on Cinder.
-            </p>
-          </div>
-          <TakeOver />
-        </section>
-
-        <section className="section section--split section--flip" aria-labelledby="ask-title">
-          <div className="section__head">
-            <h2 id="ask-title" className="h2">Anything risky waits for you.</h2>
-            <p className="lead">Sending, submitting, paying and deleting always ask first. Asleep? After 60 seconds the question counts as no.</p>
-            <div className="rules">
-              <div>
-                <h3>Never touched</h3>
-                <ul>
-                  <li>Terminal and other terminals</li>
-                  <li>Keychain Access and password managers</li>
-                  <li>Password fields, anywhere</li>
-                  <li>System Settings</li>
-                </ul>
-              </div>
-              <div>
-                <h3>Limits on every task</h3>
-                <ul>
-                  <li>120 actions</li>
-                  <li>10 minutes</li>
-                  <li>5 failures in a row</li>
-                </ul>
-              </div>
-            </div>
-            <p className="note">The rules run in Klip’s code, outside the model. Nothing it reads on screen can change them.</p>
-          </div>
-          <ApprovalDemo />
-        </section>
-
-        <section className="section" id="crew" aria-labelledby="crew-title">
-          <div className="section__head section__head--center">
-            <h2 id="crew-title" className="h2">A crew, not a chatbot.</h2>
-            <p className="lead">Up to five ghosts, each with its own name, color and conversation. Any number can chat. Only one uses the mouse at a time; the rest keep talking and wait their turn.</p>
-          </div>
-          <ul className="lineup">
-            {LINEUP.map((g, i) => (
-              <li key={g.name} className="lineup__ghost" style={{ '--i': i } as React.CSSProperties}>
-                {g.doing === 'Napping' && <span className="lineup__z" aria-hidden="true">z z</span>}
-                <Ghost look={g.look} size={104} badge={g.badge} name={g.name} cursor={g.cursor} />
-                <span className="lineup__doing">{g.doing}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="agents">
-            <div className="agents__copy">
-              <h3 className="h3">Bring the agent you already use.</h3>
-              <p>Klip has no AI of its own. It drives your agent app and gives it hands. Each agent’s ghosts take its shape.</p>
-            </div>
-            <ul className="agents__list">
-              {AGENTS.map((a) => (
-                <li key={a.name}>
-                  <img src={a.img} alt={`${a.name}’s character, ${a.shape}`} width={88} height={88} />
-                  <span>{a.name}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
+        {/* ---- Then and now: a whiteboard of everything the paperclip got wrong ---- */}
         <section className="section" id="clippy" aria-labelledby="clippy-title">
-          <div className="section__head">
-            <h2 id="clippy-title" className="h2">Everything the paperclip got wrong.</h2>
-            <p className="lead">The idea was right: a character on your desktop that notices what you’re doing and offers to help. Klip keeps the idea and fixes the rest.</p>
-          </div>
-          <div className="versus">
-            <figure className="versus__then">
-              <div className="retro" aria-hidden="true">
+          <FrameLabel>Then and now</FrameLabel>
+          <div className="board">
+            <div className="board__head">
+              <h2 id="clippy-title" className="h2">Everything the paperclip got wrong.</h2>
+              <p className="lead">The 1997 assistant interrupted, guessed and never learned. Here’s what changed.</p>
+            </div>
+            <figure className="retro" data-roam="We don’t talk about 1997.">
+              <div className="retro__win" aria-hidden="true">
                 <div className="retro__bar">Office Assistant</div>
                 <div className="retro__body">
                   <p>It looks like you’re writing a letter. Would you like help?</p>
@@ -176,73 +156,142 @@ export default function Home() {
                   <span className="retro__ok">OK</span>
                 </div>
               </div>
-              <figcaption>1997. Took your focus, every time.</figcaption>
+              <svg className="retro__scribble" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M20 40C90 70 170 120 280 170M28 172C110 120 190 80 276 26" fill="none" stroke="#ee7bb0" strokeWidth="10" strokeLinecap="round" />
+              </svg>
+              <span className="retro__klip" aria-hidden="true">
+                <Cursor look="rose" label="Mallow" />
+              </span>
+              <figcaption>1997: took your focus, every time.</figcaption>
             </figure>
-            <figure className="versus__now">
-              <div className="bubble-card" aria-hidden="true">
-                <p>Your agent finished. Want ideas for what’s next?</p>
-                <div className="bubble-card__actions">
-                  <span>Look at my screen</span>
-                  <span>Not now</span>
-                </div>
-              </div>
-              <Ghost look="dusk" size={84} badge="ring-green" />
-              <figcaption>Now. Never takes focus, and leaves on its own.</figcaption>
-            </figure>
+            <ul className="stickies">
+              {THEN_NOW.map(([then, now], i) => (
+                <li key={then} className="sticky" data-i={i}>
+                  <s>{then}</s>
+                  <p>{now}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="board__note">What a Klip notices about your day lives in memory and is wiped when you close the lid, lock the screen or quit. Quiet hours run 10 PM to 8 AM by default.</p>
           </div>
-          <dl className="thennow">
-            {THEN_NOW.map(([then, now]) => (
-              <div key={then} className="thennow__row">
-                <dt>{then}</dt>
-                <dd>{now}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="note note--wide">What a ghost notices about your day lives in memory and is wiped when you close the lid, lock the screen or quit. Quiet hours run 10 PM to 8 AM by default, which is why the clock up top has been quiet.</p>
         </section>
 
-        <section className="section morning" id="download" aria-labelledby="download-title">
-          <div className="morning__head">
-            <div className="morning__ghosts" aria-hidden="true">
-              <Ghost look="mist" size={72} />
-              <Ghost look="frost" size={88} />
-              <Ghost look="rose" size={72} />
+        {/* ---- The crew: dress one up ---- */}
+        <section className="section" id="crew" aria-labelledby="crew-title">
+          <FrameLabel>The crew</FrameLabel>
+          <div className="crew">
+            <div className="crew__head">
+              <h2 id="crew-title" className="h2">A crew, not a chatbot.</h2>
+              <p className="lead">Up to five Klips, each with its own name, color and conversation. Any number can chat; one uses the mouse at a time. Costumes and hairstyles unlock as they work.</p>
             </div>
-            <h2 id="download-title" className="h2">Good morning. Your crew is ready.</h2>
-            <p className="lead">Free and open source. Download it, give one ghost a small task, and watch.</p>
-            <DownloadButton size="l" />
-          </div>
-          <div className="install">
-            <div>
-              <h3 className="h3">You’ll need</h3>
-              <ul className="install__list">
-                <li>A Mac with Apple silicon, on macOS 14 or later</li>
-                <li>
-                  <a href="https://docs.astral.sh/uv/">uv</a>, which runs Klip’s screen tools: <code>brew install uv</code>
+            <div data-roam="Try the witch hat. Trust me.">
+              <Wardrobe />
+            </div>
+            <ul className="lineup">
+              {LINEUP.map((g, i) => (
+                <li key={g.name} className="lineup__one" style={{ '--i': i } as React.CSSProperties}>
+                  <Nametag name={g.name} agent={g.agent} status={g.status} look={g.look} />
+                  <span className="actor__klip">
+                    <Klip look={g.look} size={96} costume={g.costume} hair={g.hair} eyes={g.status === 'napping' ? 'asleep' : 'open'} mark={g.status === 'napping' ? 'sleep' : null} />
+                    {g.badge && <StatusBadge kind={g.badge} />}
+                  </span>
                 </li>
-                <li>One agent app, signed in: Kiro CLI, Claude Code or Codex</li>
+              ))}
+            </ul>
+            <div className="agents">
+              <h3 className="h3">Bring the agent you already use.</h3>
+              <p>Klip has no AI of its own. It drives your agent app and gives it hands. Every helper is Klip, so its name tag says which agent it runs on.</p>
+              <ul className="agents__list">
+                {(Object.keys(AGENTS) as AgentId[]).map((a) => (
+                  <li key={a}>{AGENTS[a].name}</li>
+                ))}
               </ul>
             </div>
-            <div>
-              <h3 className="h3">First launch</h3>
-              <ol className="install__steps">
-                <li>Open the .dmg and drag Klip to Applications.</li>
-                <li>This early build isn’t notarized yet. The first time, open System Settings → Privacy &amp; Security and click Open Anyway.</li>
-                <li>The setup checklist asks for Accessibility and Screen Recording. Switch both on.</li>
-                <li>
-                  Click a ghost or press <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>G</kbd></span>, type a task, and press Return.
-                </li>
-              </ol>
-            </div>
           </div>
-          <p className="morning__more">
-            Intel Mac, or rather build it yourself? <a href={REPO_URL}>Get the source</a>. Older versions are on the <a href={RELEASES_URL}>releases page</a>.
-          </p>
         </section>
 
+        {/* ---- Safety ---- */}
+        <section className="section" id="safety" aria-labelledby="safety-title">
+          <FrameLabel>You’re in charge</FrameLabel>
+          <div className="safety">
+            <div className="safety__copy">
+              <h2 id="safety-title" className="h2">Move your mouse. It lets go.</h2>
+              <p className="lead">
+                Press Esc or touch the mouse and the Klip lets go within a second. <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>.</kbd></span> stops every agent at once. Try it on Cinder.
+              </p>
+              <div className="rules" data-roam="These rules are in code. I can’t talk my way past them either.">
+                <div>
+                  <h3 className="h3">Never touched</h3>
+                  <ul>
+                    <li>Terminal and other terminals</li>
+                    <li>Keychain Access and password managers</li>
+                    <li>Password fields, anywhere</li>
+                    <li>System Settings</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3 className="h3">Limits on every task</h3>
+                  <ul>
+                    <li>120 actions</li>
+                    <li>10 minutes</li>
+                    <li>5 failures in a row</li>
+                  </ul>
+                </div>
+              </div>
+              <p className="note">The rules run in Klip’s code, outside the model. Nothing it reads on screen can change them.</p>
+            </div>
+            <div data-roam="Go on, wiggle your mouse at Cinder.">
+              <TakeOver />
+            </div>
+          </div>
+        </section>
+
+        {/* ---- Download ---- */}
+        <section className="section" id="download" aria-labelledby="download-title">
+          <FrameLabel>Get Klip</FrameLabel>
+          <div className="get">
+            <div className="get__crowd" aria-hidden="true">
+              <Klip look="frost" size={92} costume="headphones" wave />
+              <Klip look="moss" size={112} costume="crown" float />
+              <Klip look="dusk" size={92} costume="halo" wave flip />
+            </div>
+            <h2 id="download-title" className="h2">Your crew is ready.</h2>
+            <p className="lead">Free and open source. Download it, give one Klip a small task, and watch.</p>
+            <DownloadButton size="l" />
+            <div className="install" data-roam="Bring a Mac with Apple silicon.">
+              <div>
+                <h3 className="h3">You’ll need</h3>
+                <ul>
+                  <li>A Mac with Apple silicon, on macOS 14 or later</li>
+                  <li>
+                    <a href="https://docs.astral.sh/uv/">uv</a>, which runs Klip’s screen tools: <code>brew install uv</code>
+                  </li>
+                  <li>One agent app, signed in: Kiro CLI, Claude Code or Codex</li>
+                </ul>
+              </div>
+              <div>
+                <h3 className="h3">First launch</h3>
+                <ol>
+                  <li>Open the .dmg and drag Klip to Applications.</li>
+                  <li>This early build isn’t notarized yet. The first time, open System Settings → Privacy &amp; Security and click Open Anyway.</li>
+                  <li>The setup checklist asks for Accessibility and Screen Recording. Switch both on.</li>
+                  <li>
+                    Click a Klip or press <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>G</kbd></span>, type a task, and press Return.
+                  </li>
+                </ol>
+              </div>
+            </div>
+            <p className="get__more">
+              Intel Mac, or rather build it yourself? <a href={REPO_URL}>Get the source</a>. Older versions are on the <a href={RELEASES_URL}>releases page</a>.
+            </p>
+          </div>
+        </section>
+
+        {/* ---- FAQ ---- */}
         <section className="section faq" id="faq" aria-labelledby="faq-title">
+          <FrameLabel>Questions</FrameLabel>
           <h2 id="faq-title" className="h2">Questions</h2>
-          <div className="faq__list">
+          <div className="faq__list" data-roam="Ask me anything. Well, ask GitHub.">
             {FAQ.map(([q, a]) => (
               <details key={q} className="faq__item">
                 <summary>
