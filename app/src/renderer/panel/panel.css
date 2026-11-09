@@ -4173,3 +4173,40 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+/* Settings → Agent: the skills each agent CLI has. */
+.skills {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3);
+}
+
+.skills__agent {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.skills__who {
+  padding-top: 3px;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.skills__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.skills__none {
+  padding-top: 3px;
+  color: var(--text-3);
+  font-size: var(--text-small);
+}
+
+.skills__note {
+  margin: 0 0 var(--space-3);
+}

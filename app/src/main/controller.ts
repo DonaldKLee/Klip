@@ -27,6 +27,8 @@ import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
 import { MAX_ATTACHMENT_BYTES, attachmentPrompt, isImageName, parseAttachments, safeFileName, type Attachment, type SavedAttachment } from '@shared/attachments'
 import { parsePersonality, personalityPrompt } from '@shared/traits'
+import { skillCommand, splitSkillCall, type SkillInfo } from '@shared/skills'
+import { findSkills } from './skills'
 import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
@@ -131,6 +133,10 @@ export class Controller {
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
   private login: AppSnapshot['login'] = { on: false, approval: false }
+  /** Ghosts may use the skills the user installed in their agent CLI (shared/skills.ts). */
+  private useSkills: boolean
+  /** The user's skills per agent CLI, from the last look at their folders. */
+  private skills: Partial<Record<BackendId, SkillInfo[]>> = {}
   /** What each agent CLI says it offers. */
   private models: ModelCatalogs
   private usage: UsageMonitor
@@ -175,6 +181,8 @@ export class Controller {
     this.allHidden = this.store.get('allHidden', false)
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
     this.labs = { crew: savedLabs.crew === true }
+    this.useSkills = this.store.get<boolean>('useSkills', true) !== false
+    this.refreshSkills()
     this.models = new ModelCatalogs(this.store.get<unknown>('modelCatalogs', {}), (all) => {
       this.store.set('modelCatalogs', all)
       this.emit()
@@ -468,7 +476,8 @@ export class Controller {
     this.sessions.get(id)?.touch()
     // The same click arriving twice must not open the chat and then close it.
     if (this.windows.panelJustShown() && this.selectedId === id) return
-    if (this.selectedId === id && this.windows.panelOpen()) {
+    // Focus the click itself gave the panel (Klip activating from another app) is not "already open".
+    if (this.selectedId === id && this.windows.panelOpen() && !this.windows.panelJustFocused()) {
       this.windows.togglePanel()
       return
     }
@@ -590,6 +599,7 @@ export class Controller {
       allHidden: this.allHidden,
       labs: this.labs,
       login: this.login,
+      skills: { on: this.useSkills, byAgent: this.skills },
       models: this.models.all(),
       usage: this.usage.all(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
@@ -931,11 +941,11 @@ export class Controller {
       this.startTask(s, text, leadPrompt(text, free), { crew: true, attachments })
       return
     }
-    this.startTask(s, text, text, { attachments })
+    this.startTask(s, text, text, { attachments, skills: true })
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[] } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -997,7 +1007,12 @@ export class Controller {
     const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
     const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
-    const full = `${preamble}${preamble ? '\n' : ''}${attachmentPrompt(saved)}${prompt}`
+    // A plain task may use the user's skills. "/name …" at the start calls one: the call goes
+    // first so the CLI reads it as a command, and the rest of the message follows.
+    const skills = kind.skills === true && this.useSkills && !off
+    const call = skills ? splitSkillCall(prompt, new Set(this.skillsFor(agent).map((k) => k.name))) : null
+    const body = call ? call.rest : prompt
+    const full = `${preamble}${preamble ? '\n' : ''}${attachmentPrompt(saved)}${body}`
     // The model the user picked, if it belongs to this CLI (and Kiro still offers it).
     const model = resolveModel(parseModelChoice(s.record.model), agent, this.models.get(agent))
     if (model.notice) this.addMessage(s, 'system', model.notice)
@@ -1007,7 +1022,7 @@ export class Controller {
       if (s.task === task && !task.aborted) this.addMessage(s, 'system', `${backend.name} hasn’t said anything for 2 minutes. It may be stuck. Press Stop if you don’t want to wait.`)
     })
     task.idle.touch()
-    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}) }, {
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}) }, {
       onAgentText: (segment, chunk, append) => {
         task.idle?.touch()
         this.agentText(s, task.id, segment, chunk, append)
@@ -1281,6 +1296,33 @@ export class Controller {
     }
     const s = app.getLoginItemSettings()
     this.login = { on: s.openAtLogin, approval: s.status === 'requires-approval' }
+  }
+
+  /** Look at the user's skill folders again (each CLI reads them itself; this is what Klip shows). */
+  refreshSkills(): void {
+    const next: Partial<Record<BackendId, SkillInfo[]>> = {}
+    for (const agent of ['claude', 'codex', 'kiro'] as const) next[agent] = findSkills(agent)
+    this.skills = next
+  }
+
+  private skillsFor(agent: BackendId): SkillInfo[] {
+    this.skills = { ...this.skills, [agent]: findSkills(agent) }
+    return this.skills[agent] ?? []
+  }
+
+  /** Settings → Agent: ghosts use the skills from the user's agent CLIs, or not. */
+  setUseSkills(on: unknown): void {
+    if (typeof on !== 'boolean') return
+    this.useSkills = on
+    this.store.set('useSkills', on)
+    this.refreshSkills()
+    this.emit()
+  }
+
+  /** Settings → Agent opened: show the skills as they are now. */
+  checkSkills(): void {
+    this.refreshSkills()
+    this.emit()
   }
 
   setOpenAtLogin(on: unknown): void {

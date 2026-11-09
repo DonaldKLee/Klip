@@ -46,6 +46,8 @@ export const CH = {
   hidePanel: 'kirogo:hide-panel',
   setLab: 'kirogo:set-lab',
   setOpenAtLogin: 'kirogo:set-open-at-login',
+  setUseSkills: 'kirogo:set-use-skills',
+  checkSkills: 'kirogo:check-skills',
   openChat: 'kirogo:open-chat',
   deleteChat: 'kirogo:delete-chat',
   setGhostHidden: 'kirogo:set-ghost-hidden',

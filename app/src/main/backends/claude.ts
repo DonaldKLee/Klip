@@ -17,9 +17,34 @@ import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import { applyStep, parseClaudeEvent, parseJsonLine } from './events'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ephemeralArgs, ghostBrief } from './types'
+import { ephemeralArgs, ghostBrief, lead } from './types'
 
 const READ_ONLY_TOOLS = 'Read,Glob,Grep'
+
+/**
+ * The arguments for one Claude Code turn, after the MCP config path. Pure, for tests.
+ * With skills on, the Skill tool is added: it loads a skill's instructions and grants
+ * nothing else, because the tool list (--tools) still has no shell and no file writes,
+ * and a skill's own `allowed-tools` can only pre-approve tools that are in that list.
+ */
+export function claudeArgs(ctx: TurnContext, configPath: string, mcpName: string, sessionId: string | null): string[] {
+  const tools = ctx.skills ? `${READ_ONLY_TOOLS},Skill` : READ_ONLY_TOOLS
+  return [
+    '-p',
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--strict-mcp-config',
+    `--mcp-config=${configPath}`,
+    `--tools=${tools}`,
+    // Klip's own policy engine decides on every ghost-hands action.
+    `--allowedTools=mcp__${mcpName}${ctx.skills ? ',Skill' : ''}`,
+    '--permission-mode', 'dontAsk',
+    ...(ctx.skills ? [] : ['--disable-slash-commands']),
+    // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
+    ...(ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
+    ...(ctx.ephemeral ? ephemeralArgs('claude')! : sessionId ? ['--resume', sessionId] : []),
+  ]
+}
 
 export class ClaudeBackend implements Backend {
   readonly id = 'claude' as const
@@ -59,20 +84,7 @@ export class ClaudeBackend implements Backend {
     writeFileSync(configPath, JSON.stringify({ mcpServers: { [m.name]: { type: 'stdio', command: m.command, args: m.args, env: m.env } } }), { mode: 0o600 })
     const cleanup = () => rmSync(configDir, { recursive: true, force: true })
 
-    const args = [
-      '-p',
-      '--output-format', 'stream-json',
-      '--verbose',
-      '--strict-mcp-config',
-      `--mcp-config=${configPath}`,
-      `--tools=${READ_ONLY_TOOLS}`,
-      // Klip's own policy engine decides on every ghost-hands action.
-      `--allowedTools=mcp__${m.name}`,
-      '--permission-mode', 'dontAsk',
-      // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
-      ...(ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
-      ...(ctx.ephemeral ? ephemeralArgs('claude')! : this.sessionId ? ['--resume', this.sessionId] : []),
-    ]
+    const args = claudeArgs(ctx, configPath, m.name, this.sessionId)
     const env = {
       ...childEnv(),
       // Tells Klip's own agent-signal hook to stay quiet: this run is a helper's.
@@ -81,13 +93,15 @@ export class ClaudeBackend implements Backend {
       MCP_TIMEOUT: '120000',
       // A tool call can wait up to 60 s for the user's approval.
       MCP_TOOL_TIMEOUT: '150000',
+      // Skills synced from the Claude app: a print-mode run waits for the list before it answers.
+      ...(ctx.skills ? { CLAUDE_CODE_SYNC_SKILLS: '1' } : {}),
     }
 
     this.cancelled = false
     const child = spawn(bin, args, { cwd: ctx.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     // The prompt goes on stdin: the variadic flags above would swallow a trailing argument.
-    child.stdin!.end(this.sessionId && !ctx.ephemeral ? text : ghostBrief(ctx.ghostName) + text)
+    child.stdin!.end(lead(ctx, this.sessionId && !ctx.ephemeral ? text : ghostBrief(ctx.ghostName) + text))
     let buffer = ''
     let ended = false
     let stderrTail = ''

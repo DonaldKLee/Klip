@@ -15,6 +15,7 @@ import type { ProactiveMood, Proposal, Recipe } from './recipes'
 import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
 import type { Personality } from './traits'
+import type { SkillInfo } from './skills'
 
 export const BACKEND_IDS = ['kiro', 'claude', 'codex'] as const
 export type BackendId = (typeof BACKEND_IDS)[number]
@@ -215,6 +216,8 @@ export interface AppSnapshot {
   labs: Labs
   /** Klip opens when the user logs in. `approval`: macOS wants the user to allow it in Login Items. */
   login: { on: boolean; approval: boolean }
+  /** The user's own agent skills: whether ghosts use them, and what each CLI has (shared/skills.ts). */
+  skills: { on: boolean; byAgent: Partial<Record<BackendId, SkillInfo[]>> }
   /** Models each agent CLI offers, as it reported them. Missing: not asked yet. */
   models: Partial<Record<BackendId, ModelCatalog>>
   /** How much of its usage limit each agent CLI says is used. Missing: not asked yet. */
@@ -406,6 +409,10 @@ export interface KiroGoApi {
   /** Turn an experimental feature on or off (Settings, Labs). */
   setLab(id: LabId, on: boolean): Promise<void>
   setOpenAtLogin(on: boolean): Promise<void>
+  /** Ghosts use the skills the user installed in their agent CLIs. */
+  setUseSkills(on: boolean): Promise<void>
+  /** Look at the skill folders again. */
+  checkSkills(): Promise<void>
   /** Start a fresh chat with this ghost. Its other chats keep their history and context. */
   newChat(sessionId: string): Promise<void>
   openChat(sessionId: string, chatId: string): Promise<void>

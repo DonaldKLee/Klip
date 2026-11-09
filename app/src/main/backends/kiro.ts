@@ -15,7 +15,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ghostBrief } from './types'
+import { ghostBrief, lead } from './types'
 import { kiroPermissionReply, parseJsonLine, parseKiroUpdate } from './events'
 
 type Json = Record<string, any>
@@ -133,7 +133,7 @@ export class KiroBackend implements Backend {
     }
     const brief = first ? ghostBrief(ctx.ghostName) : ''
     turn.chars += brief.length + text.length
-    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: brief + text }] })
+    const result = await this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: lead(ctx, brief + text) }] })
     turn.usage = reportedTokens(result.usage)
     return typeof result.stopReason === 'string' ? result.stopReason : undefined
   }

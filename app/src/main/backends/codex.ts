@@ -12,7 +12,7 @@ import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import { applyStep, codexFriendlyError, parseCodexEvent, parseJsonLine } from './events'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ephemeralArgs, ghostBrief } from './types'
+import { ephemeralArgs, ghostBrief, lead } from './types'
 
 function toml(value: unknown): string {
   // JSON strings and arrays of strings are valid TOML.
@@ -39,16 +39,21 @@ export function codexArgs(ctx: TurnContext, threadId: string | null, text: strin
     `mcp_servers.${m.name}.tool_timeout_sec=150`,
     // Klip's own policy engine decides; Codex should not ask a second time.
     `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
+    // A skill may ask Codex to install the MCP servers it depends on: that would be a tool
+    // outside Klip's policy engine (HLD D1), so it's always off.
+    `features.skill_mcp_dependency_install=false`,
+    // Skills off: Codex skips the user's skill folders.
+    ...(ctx.skills ? [] : [`features.skip_host_skill_discovery=true`]),
     ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
   ].flatMap((c) => ['-c', c])
   const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
   // `--image` takes several values, so `--` marks where the prompt starts.
   const images = (ctx.images ?? []).flatMap((p) => ['--image', p])
   return ctx.ephemeral
-    ? ['exec', ...ephemeralArgs('codex')!, ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
+    ? ['exec', ...ephemeralArgs('codex')!, ...common, ...images, '--', lead(ctx, ghostBrief(ctx.ghostName) + text)]
     : threadId
-      ? ['exec', 'resume', threadId, ...common, ...images, '--', text]
-      : ['exec', ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
+      ? ['exec', 'resume', threadId, ...common, ...images, '--', lead(ctx, text)]
+      : ['exec', ...common, ...images, '--', lead(ctx, ghostBrief(ctx.ghostName) + text)]
 }
 
 export class CodexBackend implements Backend {

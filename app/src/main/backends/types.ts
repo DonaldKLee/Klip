@@ -37,6 +37,16 @@ export interface TurnContext {
    * `--image`; the other CLIs read them from the paths listed in the prompt.
    */
   images?: string[]
+  /**
+   * The user's skills are on for this turn (shared/skills.ts). They add instructions only:
+   * the tool list each CLI gets stays read-only either way.
+   */
+  skills?: boolean
+  /**
+   * A skill call that must be the very first thing the CLI reads ("/impeccable" or
+   * "$impeccable"), so the CLI treats it as a command; the brief and message follow it.
+   */
+  command?: string
 }
 
 export interface Backend {
@@ -69,6 +79,11 @@ You can do tasks on the user's Mac with the ghost-hands tools, which move the re
 
 The user's message:
 `
+}
+
+/** The prompt with the skill call, if any, in front of everything else. */
+export function lead(ctx: Pick<TurnContext, 'command'>, body: string): string {
+  return ctx.command ? `${ctx.command} ${body}` : body
 }
 
 const GHOST_TOOLS = ['observe_screen', 'click_element', 'click_point', 'drag', 'type_text', 'press_keys', 'scroll', 'open_app', 'wait', 'crew_delegate', 'crew_wait', 'propose_recipe']

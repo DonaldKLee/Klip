@@ -189,6 +189,9 @@ export class Windows {
         win.hide()
       }
     })
+    win.on('focus', () => {
+      this.panelFocusedAt = Date.now()
+    })
     load(win, 'panel')
     this.panel = win
     return win
@@ -330,6 +333,18 @@ export class Windows {
    */
   panelJustShown(): boolean {
     return Date.now() - this.panelShownAt < PANEL_SETTLE_MS
+  }
+
+  /** When the panel last became the focused window. */
+  private panelFocusedAt = 0
+
+  /**
+   * The panel took focus a moment ago. Pressing on a ghost while another app is in front activates
+   * Klip, and macOS hands focus back to the open panel before the click ends: the panel was not
+   * open to the user when they clicked, so the click must show it, not close it.
+   */
+  panelJustFocused(): boolean {
+    return Date.now() - this.panelFocusedAt < PANEL_SETTLE_MS
   }
 
   togglePanel(): void {

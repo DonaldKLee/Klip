@@ -124,6 +124,7 @@ function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: A
                 {snap.setup.practice === 'done' ? 'Run it again' : 'Run it'}
               </button>
             </li>
+            <SkillsRow snap={snap} />
           </ul>
         </>
       )
@@ -158,6 +159,50 @@ function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: A
         </ul>
       )
   }
+}
+
+/**
+ * The skills the user installed in their agent CLIs (shared/skills.ts). Each CLI finds its
+ * own; this shows what Klip found, so "/name" in the chat is something the user can see.
+ */
+function SkillsRow({ snap }: { snap: AppSnapshot }) {
+  useEffect(() => void window.kirogo.checkSkills(), [])
+  const installed = snap.setup.backends.filter((b) => b.installed)
+  return (
+    <li>
+      <label className="irow irow--switch">
+        <span className="irow__text">
+          <span className="irow__label">Use my skills</span>
+          <span className="irow__help">Agents can use the skills you installed in Claude Code, Codex and Kiro CLI, including ones synced from the Claude app. Start a message with /name to call one. Skills add instructions only: agents still can’t run commands or change files.</span>
+        </span>
+        <input type="checkbox" role="switch" checked={snap.skills.on} onChange={(e) => void window.kirogo.setUseSkills(e.target.checked)} />
+      </label>
+      {snap.skills.on && installed.length > 0 && (
+        <div className="skills">
+          {installed.map((b) => {
+            const list = snap.skills.byAgent[b.id] ?? []
+            return (
+              <div key={b.id} className="skills__agent">
+                <span className="skills__who">{b.name}</span>
+                {list.length === 0 ? (
+                  <span className="skills__none">No skills found</span>
+                ) : (
+                  <span className="skills__list">
+                    {list.map((k) => (
+                      <span key={k.name} className="chip" title={k.description}>
+                        /{k.name}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {!snap.skills.on && installed.some((b) => b.id === 'kiro') && <p className="irow__help skills__note">Kiro CLI has no switch for this, so it still uses its own skills.</p>}
+    </li>
+  )
 }
 
 function AppPage({ snap }: { snap: AppSnapshot }) {
