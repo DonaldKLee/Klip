@@ -95,34 +95,41 @@ export interface PolicyContext {
   observeOnly?: boolean
 }
 
+/**
+ * Apps a ghost may never look at or act in. The name is what Settings, the README and the
+ * website say; several ids can share one (System Settings has two). Terminals inside code
+ * editors are a separate rule. Other terminals, password managers and script runners were
+ * added after the review in docs/13.
+ */
+export const BLOCKED_APPS: readonly { id: string; name: string }[] = [
+  { id: 'com.apple.Terminal', name: 'Terminal' },
+  { id: 'com.googlecode.iterm2', name: 'iTerm' },
+  { id: 'dev.warp.Warp-Stable', name: 'Warp' },
+  { id: 'com.mitchellh.ghostty', name: 'Ghostty' },
+  { id: 'org.alacritty', name: 'Alacritty' },
+  { id: 'net.kovidgoyal.kitty', name: 'kitty' },
+  { id: 'com.github.wez.wezterm', name: 'WezTerm' },
+  { id: 'co.zeit.hyper', name: 'Hyper' },
+  { id: 'org.tabby', name: 'Tabby' },
+  { id: 'com.apple.keychainaccess', name: 'Keychain Access' },
+  { id: 'com.apple.systempreferences', name: 'System Settings' },
+  { id: 'com.apple.SystemSettings', name: 'System Settings' },
+  { id: 'com.apple.Passwords', name: 'Passwords' },
+  { id: 'com.1password.1password', name: '1Password' },
+  { id: 'com.bitwarden.desktop', name: 'Bitwarden' },
+  { id: 'com.lastpass.LastPass', name: 'LastPass' },
+  { id: 'com.dashlane.dashlanephonefinal', name: 'Dashlane' },
+  { id: 'in.sinew.Enpass-Desktop', name: 'Enpass' },
+  { id: 'org.keepassxc.keepassxc', name: 'KeePassXC' },
+  { id: 'com.apple.ScriptEditor2', name: 'Script Editor' },
+  { id: 'com.apple.Automator', name: 'Automator' },
+  { id: 'com.apple.Console', name: 'Console' },
+  { id: 'com.apple.ActivityMonitor', name: 'Activity Monitor' },
+  { id: 'com.apple.shortcuts', name: 'Shortcuts' },
+]
+
 export const DEFAULT_POLICY: PolicyConfig = {
-  blockedApps: [
-    'com.apple.Terminal',
-    'com.googlecode.iterm2',
-    'dev.warp.Warp-Stable',
-    'com.mitchellh.ghostty',
-    'com.apple.keychainaccess',
-    'com.apple.systempreferences',
-    'com.apple.SystemSettings',
-    'com.apple.Passwords',
-    'com.1password.1password',
-    'com.bitwarden.desktop',
-    // Other terminals, password managers and things that run scripts (docs/13, section 6).
-    'org.alacritty',
-    'net.kovidgoyal.kitty',
-    'com.github.wez.wezterm',
-    'co.zeit.hyper',
-    'org.tabby',
-    'com.lastpass.LastPass',
-    'com.dashlane.dashlanephonefinal',
-    'in.sinew.Enpass-Desktop',
-    'org.keepassxc.keepassxc',
-    'com.apple.ScriptEditor2',
-    'com.apple.Automator',
-    'com.apple.Console',
-    'com.apple.ActivityMonitor',
-    'com.apple.shortcuts',
-  ],
+  blockedApps: BLOCKED_APPS.map((a) => a.id),
   editorApps: [
     'com.microsoft.VSCode',
     'com.microsoft.VSCodeInsiders',

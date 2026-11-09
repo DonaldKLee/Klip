@@ -49,9 +49,9 @@ export type Mood = Energy | 'bored' | 'sleeping'
 export const ENERGETIC_BELOW = 50
 /** At or above this share used, the limit is about to be reached: exhausted. */
 export const EXHAUSTED_FROM = 85
-/** Idle this long, a helper gets bored; this long, it falls asleep. */
+/** Idle this long, a helper gets bored; this long, it falls asleep. Any click, hover or work wakes it. */
 export const BORED_AFTER_MS = 90_000
-export const SLEEP_AFTER_MS = 10 * 60_000
+export const SLEEP_AFTER_MS = 30 * 60_000
 
 const clampPercent = (n: number) => Math.min(100, Math.max(0, Math.round(n * 10) / 10))
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -96,13 +96,13 @@ export function energyFor(used: number | null): Energy | null {
 
 /**
  * How a helper looks. Working, asking or just finished: its energy (how much of the
- * limit is left). Idle: its energy for a moment, then bored, then asleep. An exhausted
- * helper falls asleep as soon as it would get bored.
+ * limit is left). Idle: its energy for a moment, then bored, then asleep after 30
+ * minutes. Any hover, click or work starts the clock over.
  */
 export function moodFor(status: string, idleSince: number | null, now: number, energy: Energy | null): Mood {
   if (status === 'idle' && idleSince !== null) {
     const idle = Math.max(0, now - idleSince)
-    if (idle >= SLEEP_AFTER_MS || (energy === 'exhausted' && idle >= BORED_AFTER_MS)) return 'sleeping'
+    if (idle >= SLEEP_AFTER_MS) return 'sleeping'
     if (idle >= BORED_AFTER_MS) return 'bored'
   }
   return energy ?? 'ok'

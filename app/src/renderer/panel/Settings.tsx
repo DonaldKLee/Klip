@@ -8,6 +8,7 @@ import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/i
 import { APPROVAL_MODES } from '@shared/policy'
 import { describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
 import { relativeTime } from '@shared/chats'
+import { FACTS, spell } from '@shared/facts'
 import { Ghost } from '../ghost/Ghost'
 import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
@@ -16,7 +17,7 @@ import { Routines } from './Routines'
 import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
-const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Alacritty', 'kitty', 'WezTerm', 'Hyper', 'Tabby', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden', 'LastPass', 'Dashlane', 'Enpass', 'KeePassXC', 'Script Editor', 'Automator', 'Console', 'Activity Monitor', 'Shortcuts']
+const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
 export type SettingsPage = 'agent' | 'app' | 'permissions' | 'approvals' | 'proactive' | 'routines' | 'usage' | 'safety' | 'data' | 'labs'
@@ -113,6 +114,17 @@ function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: A
             </div>
           )}
           <Profile snap={snap} session={session} />
+          <ul className="ilist">
+            <li className="irow">
+              <span className="irow__text">
+                <span className="irow__label">Practice task</span>
+                <span className="irow__help">Watch a ghost fill in a practice expense form from a practice receipt. Made-up files, and it asks before the last step.</span>
+              </span>
+              <button type="button" className="btn btn--secondary btn--small" disabled={snap.setup.practice === null} onClick={() => void window.kirogo.startPractice()}>
+                {snap.setup.practice === 'done' ? 'Run it again' : 'Run it'}
+              </button>
+            </li>
+          </ul>
         </>
       )
     case 'app':
@@ -371,8 +383,8 @@ function SafetyPage({ abortMs }: { abortMs: number[] }) {
     ['Always off-limits', `${BLOCKED.join(', ')}, terminals inside code editors, password fields, and Klip itself.`],
     ['In code editors', 'Return and paste need your OK whenever Klip can’t tell what has focus, even with Full access.'],
     ['Important steps', `Send, Submit, Pay, Delete, pressing Return, ⌘Q and ⌘W, and anything in ${ASK_APPS.join(', ')}.`],
-    ['Limits per task', '120 steps, 10 minutes, 5 failures in a row, or 10 sends.'],
-    ['One at a time', 'Up to five agents can chat. Only one uses your mouse and keyboard at a time.'],
+    ['Limits per task', `${FACTS.limits.actions} steps, ${FACTS.limits.minutes} minutes, ${FACTS.limits.failuresInARow} failures in a row, or ${FACTS.limits.sends} sends.`],
+    ['One at a time', `Up to ${spell(FACTS.maxGhosts)} agents can chat. Only one uses your mouse and keyboard at a time.`],
     ['Take back control', 'Press Esc or move the mouse. ⌥⌘. stops every agent.'],
   ]
   return (

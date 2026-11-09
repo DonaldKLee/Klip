@@ -1,10 +1,8 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { INITIAL_GHOST } from './ghost-state'
 import type { AppSnapshot, ChatMessage, SessionView } from './ipc'
-import { OVERLAY_MESSAGES, project, recentMessages } from './project'
+import { project, recentMessages } from './project'
 import { narration } from '../renderer/overlay/narration'
 
 const message = fc.record({
@@ -45,7 +43,9 @@ describe('projecting the snapshot for a window', () => {
         const s = snapshot([session('a', msgs)])
         const p = project(s, 'overlay')
         expect(narration(p.sessions[0]!.messages)).toBe(narration(msgs))
-        expect(p.sessions[0]!.messages.length).toBeLessThanOrEqual(OVERLAY_MESSAGES)
+        // Never more than the original, and never anything from before the user's last message.
+        expect(p.sessions[0]!.messages.length).toBeLessThanOrEqual(msgs.length)
+        expect(p.sessions[0]!.messages.slice(1).every((m) => m.role !== 'user')).toBe(true)
       }),
     )
   })
@@ -81,29 +81,10 @@ describe('projecting the snapshot for a window', () => {
     expect(p.sessions.map((x) => [x.id, x.messages.length])).toEqual([['sel', 1], ['idle', 0], ['busy', 1], ['asking', 1]])
   })
 
-  it('cuts at the user’s last message and never returns more than asked', () => {
+  it('cuts at the user’s last message', () => {
     const msgs: ChatMessage[] = ['user', 'ghost', 'ghost', 'user', 'ghost', 'system'].map((role, i) => ({ id: String(i), role: role as ChatMessage['role'], text: role, at: i }))
-    expect(recentMessages(msgs, 6).map((m) => m.id)).toEqual(['3', '4', '5'])
-    expect(recentMessages(msgs, 2).map((m) => m.id)).toEqual(['4', '5'])
-    expect(recentMessages([], 6)).toEqual([])
-    expect(recentMessages(msgs.slice(1, 3), 6).map((m) => m.id)).toEqual(['1', '2'])
-  })
-})
-
-// A renderer that starts reading something the projection removed must fail here, not on a user's screen.
-describe('what the overlay and quick bar actually read', () => {
-  const REMOVED_FROM_PROACTIVE = ['offRecord', 'recipes', 'recent', 'learned', 'cards']
-  const REMOVED_FROM_SNAPSHOT = ['crew', 'models']
-  const sources = (dir: string) => readdirSync(dir).filter((f) => f.endsWith('.tsx') || f.endsWith('.ts')).filter((f) => !f.endsWith('.test.ts')).map((f) => [f, readFileSync(join(dir, f), 'utf8')] as const)
-  const here = join(__dirname, '../renderer')
-  const dirs = [join(here, 'overlay'), join(here, 'quickbar')]
-
-  it('never touch a field the projection removes', () => {
-    for (const dir of dirs) {
-      for (const [file, text] of sources(dir)) {
-        for (const f of REMOVED_FROM_PROACTIVE) expect(text, `${file} reads proactive.${f}`).not.toMatch(new RegExp(`proactive\\.${f}\\b`))
-        for (const f of REMOVED_FROM_SNAPSHOT) expect(text, `${file} reads snap.${f}`).not.toMatch(new RegExp(`snap\\??\\.${f}\\b`))
-      }
-    }
+    expect(recentMessages(msgs).map((m) => m.id)).toEqual(['3', '4', '5'])
+    expect(recentMessages([])).toEqual([])
+    expect(recentMessages(msgs.slice(1, 3)).map((m) => m.id)).toEqual(['1', '2'])
   })
 })

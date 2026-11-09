@@ -15,11 +15,14 @@ import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { dockHome, dockSideAt, type Dock } from '@shared/ghosts'
 import type { AppSnapshot } from '@shared/ipc'
+import type { WindowKind } from '@shared/project'
 
 /** Wide enough for the sidebar layout (ghosts and chats beside the conversation). */
 const PANEL_WIDTH = 860
 const PANEL_HEIGHT = 720
 const PANEL_MARGIN = 48
+/** A second open/toggle this soon after the panel showed is ignored. */
+const PANEL_SETTLE_MS = 600
 const QUICK_WIDTH = 640
 const QUICK_MIN_HEIGHT = 64
 const QUICK_MAX_HEIGHT = 520
@@ -306,6 +309,7 @@ export class Windows {
    */
   showPanel(focus = true, view: 'chat' | 'settings' = 'chat'): void {
     const win = this.panel ?? this.createPanel()
+    this.panelShownAt = Date.now()
     if (!win.isVisible()) this.placePanel()
     if (focus) {
       win.show()
@@ -316,8 +320,21 @@ export class Windows {
     } else win.showInactive()
   }
 
+  /** When the panel was last asked to show. */
+  private panelShownAt = 0
+
+  /**
+   * The panel was shown a moment ago. A second "open" signal in that window (a doubled click, the
+   * app activating because the panel took focus, a key repeat) is the same gesture, and treating
+   * it as "toggle" would close the panel it just opened.
+   */
+  panelJustShown(): boolean {
+    return Date.now() - this.panelShownAt < PANEL_SETTLE_MS
+  }
+
   togglePanel(): void {
     const win = this.panel
+    if (this.panelJustShown()) return
     if (win && win.isVisible() && win.isFocused()) win.hide()
     else this.showPanel(true)
   }
@@ -353,6 +370,15 @@ export class Windows {
       if (this.interactive.has(win.webContents.id) && !this.forceClickThrough) win.setIgnoreMouseEvents(false)
       else win.setIgnoreMouseEvents(true, { forward: true })
     }
+  }
+
+  /** Send each window the payload for its kind, built once per kind. */
+  broadcastWith(channel: string, make: (kind: WindowKind) => unknown): void {
+    const made = new Map<WindowKind, unknown>()
+    const get = (k: WindowKind) => (made.has(k) ? made.get(k) : (made.set(k, make(k)), made.get(k)))
+    for (const win of this.overlays.values()) if (!win.isDestroyed()) win.webContents.send(channel, get('overlay'))
+    if (this.panel && !this.panel.isDestroyed()) this.panel.webContents.send(channel, get('panel'))
+    if (this.quickBar && !this.quickBar.isDestroyed()) this.quickBar.webContents.send(channel, get('quickbar'))
   }
 
   broadcast(channel: string, payload: AppSnapshot | unknown): void {

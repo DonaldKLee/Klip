@@ -108,6 +108,11 @@ export class Session {
   /** The chat whose context the backend instance holds; null means it holds none yet. */
   backendChat: string | null = null
   settleTimer: NodeJS.Timeout | null = null
+  /** The user clicked it: wake it, so the sleep timer starts over. */
+  touch(): void {
+    if (this.ghost.status === 'idle') this.idleSince = Date.now()
+  }
+
   /** When the ghost last became idle; a fresh launch counts as becoming idle. */
   idleSince: number | null = Date.now()
   readonly approvals: Approvals

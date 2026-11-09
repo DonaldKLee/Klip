@@ -5,6 +5,7 @@ node_modules/
 # Build output
 app/out/
 app/dist/
+app/build/bin/
 *.tsbuildinfo
 __pycache__/
 *.pyc

@@ -264,7 +264,7 @@ SQLite through Node's built-in `node:sqlite`, WAL mode, folder mode 0700, at `~/
   - Fix: measure the serialized size first; then send per-session patches or add a 50 to 100 ms trailing throttle for streaming. Effort M. This is the most likely cause of jank on a long chat.
 - **Arrays are copied on each append** (`messages`, `activity`) and the activity update does a linear search. Fine at 300; use a ring buffer if it grows.
 - **Timers.** Setup poll every 3 seconds (only when the panel is open or permissions are being watched), usage poll every 10 minutes, sensor tick every 2 seconds, signal poll every 2 seconds. Reasonable. Stop the setup poll entirely once everything is ready.
-- **Memory caps exist** for messages, activity, off-the-record messages, classifier history, copy-loop trail and sensor buffers. `this.jobs` in the controller and the proactive ledger are not obviously capped; confirm and cap.
+- **Memory caps exist** for messages, activity, off-the-record messages, classifier history, copy-loop trail and sensor buffers. Checked on November 9: `this.jobs` is pruned to the newest 30 when a crew job ends, the proactive ledger is capped at 500 (a test now proves it), and the setup poll does no work once setup and permissions are complete.
 - **Reconnect.** The bridge reconnects lazily on the next call; each ghost-hands process lives with its CLI session. Fine.
 
 ## 17. Security and privacy review

@@ -1,46 +1,106 @@
 # 👻 Klip: The Desktop Assistant, Back From the Dead (and It Finally Does the Work)
 
 > **Category:** Resurrection
-> **One line:** Up to five friendly ghosts live on your Mac. Give one a task and it does the work in your real apps while you watch. Anything risky waits for your OK, and Esc takes control back instantly.
+> **One line:** Klip brings back the paperclip from 1997, and this time it actually helps. Little agents notice what you're working on, offer once, then click and type in your real Mac apps while you watch. Anything risky waits for your OK, and Esc takes control back instantly.
+> **Site:** https://donaldlee.xyz/Klip/
 
 ---
 
 ## 💡 Inspiration
 
-In 1997 Microsoft shipped Clippy. He could see you writing a letter, but all he could do about it was point at a menu. Desktop assistants were retired because they interrupted people without ever doing the work.
+In 1997 Microsoft shipped Clippy, the Office Assistant. It could see you writing a letter, but all it could do about it was point at a menu. It was retired because it interrupted people without ever doing the work (more on that [below](#-clippy-in-review-what-it-was-meant-to-do-and-where-it-fell-short)).
 
 Almost thirty years later we have the opposite problem. AI agents like Kiro CLI can plan, reason and write code, but they live in a terminal. They can't copy totals from a PDF receipt into a web expense form, rename a pile of downloads, or click through an app that has no API, unless someone writes an integration for that one app.
 
-We wanted the assistant we were promised in the 90s: a character on the desktop that does the boring part while you stay in charge. Kiroween's **Resurrection** category was the perfect excuse to dig it up. We kept the 90s charm and gave it something Clippy never had: hands, plus a set of rules in code that the AI can't talk its way around.
+We wanted the assistant we were promised in the 90s: a character on the desktop that notices the boring part, does it, and leaves you in charge. Kiroween's **Resurrection** category was the right excuse to dig it up. We kept the idea (a character that notices what you're doing) and fixed what the paperclip got wrong. It never steals your typing, it learns when you say no, and it can finish the job. It also has something Clippy never had: hands, plus a set of rules in code that the AI can't talk its way around.
+
+---
+
+## 📎 Clippy, in review: what it was meant to do, and where it fell short
+
+Clippy's real name was Clippit. It was the default **Office Assistant**, introduced with Office 97 and designed by Kevan Atteberry. The Office Assistant was meant to be a friendly face on Office's help system. It watched for moments when a wizard, a help search or a better feature might help, and it offered tips and keyboard shortcuts. The best known example is typing "Dear" at the top of a page, which brought up "It looks like you're writing a letter. Would you like help?" Its advice came from Bayesian algorithms, on technology that began in Microsoft Bob.
+
+The idea behind it was reasonable. Alan Cooper, the "father of Visual Basic", traced it to a "tragic misunderstanding" of Stanford research by Clifford Nass and Byron Reeves, which showed that people treat computers as social actors. Microsoft reasoned that a face would make software friendlier. Instead it became an interloper that got in the way of what people were doing.
+
+What went wrong, and what Microsoft did about it:
+
+- It interrupted. It popped up while people were working, and its advice wasn't adapted to the situation.
+- It guessed from surface cues like a keyword, and it never remembered that you had waved it away.
+- It could only point you at help text. The user still did the work.
+- It was on by default. Microsoft turned it off by default in Office XP in 2001, and marketed that change with a mock "laid-off Clippit" campaign. Office 2003 was the last version to include it, and Office 2007 removed it completely.
+
+It lives on as a joke (Time put it on a list of the 50 worst inventions), but the question it asked is still the right one: what if your computer noticed you were stuck and helped? Thirty years later, AI agents can finally answer it. That's the **resurrection**.
+
+### Where Klip is better
+
+| | Clippy (Office 97 to 2003) | Klip |
+|---|---|---|
+| **What it did** | Pointed you at help articles and wizards. You did the work. | Does the task: it moves the mouse, clicks and types in your real Mac apps while you watch. |
+| **Where it worked** | Inside Microsoft Office only. | Any Mac app, because it uses the screen and the accessibility tree instead of an app's own API. |
+| **What it noticed** | A keyword, like "Dear". | Real signals: copying between apps again and again, an agent finishing a turn, a meeting starting. It counts events and never reads their content. |
+| **Interrupting** | Popped up mid-sentence. | The bubble never takes focus. It waits for a pause in typing, speaks a few times a day at most, never in a meeting, and leaves on its own after 20 seconds. |
+| **Learning** | Never learned that you said no. | A tip you dismiss rests for 1, 3, 7, then 30 days, and is retired after that. "Never" retires it at once. |
+| **Default** | On, and hard to find the off switch. | Off until you read a short pact and switch it on. One click turns it off. |
+| **Trust** | You trusted a cartoon. | Every action passes a policy engine in code that the model can't change. Risky steps wait for your OK, and no answer in 60 seconds means no. |
+| **Control** | Right-click and turn it off. | Esc, a touch of the mouse, or ⌥⌘. and it lets go within a second. |
+| **Privacy** | Its roving eyes felt like watching. | What it notices lives in memory and is wiped when you lock the screen, close the lid or quit. No account, no telemetry. |
+| **Brains** | A fixed set of tips. | Whichever agent you already use: Kiro CLI, Claude Code or Codex. |
+| **Personality** | One paperclip, unchangeable. | Up to five Klips, each with its own name, color, costume and conversation. Moods follow real usage limits and idle time. |
+
+The short version: Clippy had the right idea and no hands, and bad manners. Klip keeps the paperclip, and adds hands and a rule book that lives outside the model. It asks once and takes no for an answer.
 
 ---
 
 ## 🎃 What it does
 
-Klip is a macOS desktop companion. Small kawaii ghosts float at the edge of your screen, each with a Halloween name, its own color and its own conversation. Click a ghost, type (or say) a task, and it gets to work:
+Klip is a macOS desktop companion. Up to five little agents, called Klips, live at the edge of your screen. Each has its own Halloween name, color and conversation. Click one, type (or say) a task, and it gets to work.
+
+### Proactive, not pushy
+
+1. **Notices.** With tips switched on, it notices when you copy from one app into another again and again. It counts the copies and never reads them.
+2. **Offers once.** A bubble that never steals your typing. Ignore it and it leaves in 20 seconds.
+3. **Does it, visibly.** It moves to each spot before it clicks or types, so you see every step coming.
+4. **Asks first.** It stops before Send, Submit, Pay or Delete and waits for you. No answer in 60 seconds counts as no.
+
+### What changed since the paperclip
+
+| 1997 | Klip |
+|---|---|
+| Took your focus, every time | The bubble never takes focus. A few times a day at most, never during a meeting, and it leaves on its own |
+| Guessed from keywords | Tap *Look* and your agent reads your actual screen, then answers about what's there |
+| Never learned that you said no | Dismiss a tip and it rests for 1, 3, 7, then 30 days, and is retired after that. Say *never* and it's gone |
+| On by default, hard to turn off | Tips stay off until you read a short pact and switch them on. Off again in one click |
+| Offered help, then left the work to you | Say yes and a Klip does the task while you watch |
+
+What a Klip notices about your day lives in memory and is wiped when you close the lid, lock the screen or quit. Quiet hours run 10 PM to 8 AM by default. Tips come in groups you can switch on separately: helping hand, productivity, focus, health and shortcuts.
+
+### Doing the work
+
+Click a Klip, type a task, and:
 
 1. **It looks.** It takes a screenshot and reads the macOS accessibility (AX) tree, so it knows the real names and frames of buttons and fields.
-2. **It shows you.** Before every click or keystroke, the ghost glides to the target on your real desktop. Its motion comes from real runtime events, so it never looks busy when it isn't.
+2. **It shows you.** Before every click or keystroke, the Klip glides to the target on your real desktop. Its motion comes from real runtime events, so it never looks busy when it isn't.
 3. **It asks.** A local **policy engine** decides every action: allow, ask, or deny. Pressing *Submit*, *Send*, *Pay* or *Delete* pops an approval card. If you don't answer within 60 seconds, the answer is no.
-4. **It lets go.** Press Esc, move your mouse, or hit Stop, and the ghost releases the desktop in under a second.
+4. **It lets go.** Press Esc, move your mouse, or hit Stop, and it releases the desktop within a second. ⌥⌘. stops every agent at once.
 
-**Hero task:** *"Copy the totals from receipt.pdf into the expense form, then file the PDF in Receipts."* The task crosses three apps (Preview, the browser and Finder), none of which offers an API to the others.
+**Hero task:** *"Copy the totals from receipt.pdf into the expense form, then file the PDF in Receipts."* The task crosses three apps (Preview, the browser and Finder), none of which offers an API to the others. The site has a live demo of it: Wisp files your receipts.
 
 ### ✨ Features
 
 | | Feature | What it means |
 |---|---|---|
-| 👻 | **Up to five ghosts** | Each one is its own agent CLI conversation. Any number can chat, but only one can hold the desktop at a time. The others are told the desktop is busy and keep talking. |
-| 🧠 | **Bring your own agent** | Klip has no AI of its own. It drives **Kiro CLI** (over ACP), **Claude Code** or **Codex**, and each ghost can use a different one. Every helper is Klip, a blob spirit with a paperclip tail. |
-| 🛡️ | **Policy engine** | A pure TypeScript function with 17 rules. Terminals, Keychain, System Settings, password managers and password fields are always blocked. Risky labels and key combos ask first. Each task is capped at 120 actions, 10 minutes, or 5 failures in a row. |
+| 👻 | **A crew of up to five** | Each Klip is its own agent CLI conversation with its own name, color and costume. Any number can chat, but only one uses the mouse at a time. The others are told the desktop is busy and keep talking. |
+| 🧠 | **Bring your own agent** | Klip has no AI of its own. It drives **Kiro CLI** (over ACP), **Claude Code** or **Codex**, and each Klip can use a different one. Every Klip looks the same shape; its name tag says which agent it runs on. |
+| 🛡️ | **Policy engine** | A pure TypeScript function outside the model. Terminals, Keychain, System Settings, password managers and password fields are always blocked. Risky labels and key combos ask first. Each task is capped at 120 actions, 10 minutes, 5 failures in a row, and 10 sends. |
 | 🎚️ | **Three approval modes** | *Ask every time*, *Ask when risky* (default), and *Run free*. Run free turns asks into allows, but it never relaxes a deny, and a property test checks that. |
-| ⚡ | **Quick bar + voice** | Press ⌥Space from any app to get a floating prompt bar that doesn't steal focus. ⌥⇧Space dictates using Apple's on-device speech recognition. |
-| 👀 | **Glance** | Ask a question about whatever is on screen. The answer is look-only, and that rule lives in code: the policy engine denies every non-observation action. |
-| 🤝 | **Crew** | One ghost leads and hands self-contained jobs to other ghosts (4 running at once, 8 per task). Every helper action still goes through the policy engine. |
-| 🧙 | **Wardrobe** | The tokens your ghosts use become currency for 12 costumes and 6 hairstyles. It's cosmetic and stays on your Mac. |
-| 🎭 | **Personalities** | Pick a pace (Quick, Balanced or Deep), which selects a real model where the CLI allows it. Add up to three traits based on the seven deadly sins (Thrifty = Greed, Shortcut = Sloth, Thorough = Pride…). Traits change how a ghost talks, never what it's allowed to do. |
-| 🙈 | **Out of your screenshots** | Ghost windows are content-protected, and ghost-hands leaves Klip's own windows out of the screenshots it sends the model. |
-| 💤 | **Idle play** | Idle ghosts drift around and visit each other ("Boo!"). They stop playing as soon as they get work. |
+| ⚡ | **Quick bar + voice** | Press ⌥Space from any app for a floating prompt bar that doesn't steal focus. Dictation uses Apple's on-device speech recognition. |
+| 👀 | **About my screen** | Ask a question about whatever is on screen. The answer is look-only, and that rule lives in code: the policy engine denies every non-observation action. The chat opens as soon as the screen has been read. |
+| 🤝 | **Crew** | One Klip leads and hands self-contained jobs to the others. Every helper action still goes through the policy engine. |
+| 🧙 | **Wardrobe** | Costumes and hairstyles unlock as your Klips work. They're cosmetic, free and stay on your Mac. |
+| 🎭 | **Personalities** | Pick a pace (Quick, Balanced or Deep), which selects a real model where the CLI allows it. Add up to three traits based on the seven deadly sins. Traits change how a Klip talks, never what it's allowed to do. |
+| � | **Moods from real limits** | Klip reads each agent's own usage limit. A Klip with energy to spare bounces and sparkles; a bored one sits with its feet dangling; after 30 idle minutes it naps. Hovering, clicking or any work wakes it. |
+| 🚶 | **Calm wandering** | When nothing else is happening, an idle Klip may take a slow walk at the screen's edge. It stops the moment it gets work. |
+| � | **Out of your screenshots** | Klip's overlay is content-protected, and ghost-hands leaves Klip's own windows out of the screenshots it sends the model. |
 
 ---
 
@@ -53,7 +113,7 @@ flowchart LR
     user(["🧑 You"])
     subgraph mac["Your Mac"]
         subgraph kg["Klip.app (Electron)"]
-            overlay["Overlay renderer<br/>👻 the ghosts"]
+            overlay["Overlay renderer<br/>👻 the Klips"]
             panel["Panel renderer<br/>chat · approvals · activity"]
             main["Main process<br/>policy engine · approvals<br/>bridge server · audit log"]
         end
@@ -75,7 +135,7 @@ flowchart LR
 The **bridge** is the core of the design. The agent CLI owns the MCP stdio channel to ghost-hands, so the app can't see tool calls on it. ghost-hands therefore opens a second, authenticated channel back to the app and asks for a decision before **every** action. That one channel gives us three things:
 
 - **Enforcement outside the model.** No `allow` for that exact request ID means no input. If the bridge is down, every tool returns `BRIDGE_UNAVAILABLE`.
-- **Honest animation.** The ghost moves because ghost-hands reported it is about to move.
+- **Honest animation.** The Klip moves because ghost-hands reported it is about to move.
 - **A complete audit log.** Every action, decision and result is recorded, with typed text redacted to its length.
 
 ### One click, end to end
@@ -101,7 +161,7 @@ sequenceDiagram
     M-->>U: 🟣 approval card (60 s)
     U->>M: Approve
     M-->>G: allow
-    G->>OS: ghost glides → hover 180 ms → click
+    G->>OS: Klip glides → hover 180 ms → click
     G->>M: action.result ok
     Note over U,G: Esc or mouse movement at any point → ABORTED in < 1 s
 ```
@@ -114,11 +174,11 @@ flowchart TD
     B -- no --> D1["❌ deny<br/>no_task · desktop_busy"]
     B -- yes --> C{"Blocked app or<br/>password field?"}
     C -- yes --> D2["❌ deny<br/>blocked_app · secure_field"]
-    C -- no --> E{"Over limits?<br/>120 actions · 10 min · 5 errors"}
+    C -- no --> E{"Over limits?<br/>120 actions · 10 min · 5 errors · 10 sends"}
     E -- yes --> D3["❌ deny<br/>limit_*"]
-    E -- no --> F{"Glance task and<br/>not observation?"}
+    E -- no --> F{"Look-only task and<br/>not observation?"}
     F -- yes --> D4["❌ deny<br/>observe_only"]
-    F -- no --> G{"Risky label, key combo<br/>or messaging app?"}
+    F -- no --> G{"Risky label, key combo,<br/>messaging app or unknown target?"}
     G -- yes --> H{"Approval mode"}
     G -- no --> I{"Ask every time?"}
     H -- "Run free" --> OK["✅ allow"]
@@ -129,94 +189,81 @@ flowchart TD
 
 The engine is a pure function in `app/src/shared/policy.ts`. It reads only structured action fields, never model prose, and nothing on the agent CLI side can configure it. Approval modes are set only by the user in the panel.
 
-### Ghost state machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Playing: idle timer
-    Playing --> Idle: got work
-    Idle --> Thinking: task starts
-    Thinking --> Observing: observe_screen
-    Observing --> Thinking
-    Thinking --> Moving: action allowed
-    Moving --> Acting: reached target
-    Acting --> Thinking: result
-    Thinking --> AwaitingApproval: policy = ask
-    AwaitingApproval --> Moving: approved
-    AwaitingApproval --> Thinking: denied / 60 s
-    Thinking --> Done: turn ends
-    Done --> Idle
-    Thinking --> Aborted: Esc / mouse / Stop
-    Moving --> Aborted
-    Acting --> Aborted
-    Aborted --> Idle
-```
-
-A property test (fast-check) checks that no sequence of events reaches a working state without an active turn, and that an abort always lands in `aborted`.
-
 ### Tech stack
 
 - **Electron + React + TypeScript** (electron-vite) for the transparent always-on-top overlay, the panel and the quick bar. Renderers run with `contextIsolation`, `sandbox`, a strict CSP and bundled assets only.
-- **Python 3.12 + FastMCP** for **ghost-hands**, managed with `uv`. It exposes 11 tools: `observe_screen`, `click_element`, `click_point`, `drag`, `type_text`, `press_keys`, `scroll`, `open_app`, `wait`, `crew_delegate`, `crew_wait`.
-- **Quartz events, pyobjc, AX API and Apple Speech.** All macOS code sits in one module (`ghost_hands/macos/`) behind a `Desktop` interface, with a fake implementation for tests.
+- **Python 3.12 + FastMCP** for **ghost-hands**, managed with `uv` (bundled in the packaged app). It exposes tools such as `observe_screen`, `click_element`, `click_point`, `drag`, `type_text`, `press_keys`, `scroll`, `open_app`, `wait`, `crew_delegate` and `crew_wait`.
+- **Quartz events, pyobjc, the AX API and Apple Speech.** All macOS code sits in one module behind a `Desktop` interface, with a fake implementation for tests.
 - **`node:sqlite`** for chats, the audit log, wardrobe and settings, with no native module to rebuild.
 - **Agent CLIs** run headless: `kiro-cli acp`, `claude -p --output-format stream-json`, `codex exec`.
-- **No animation library.** The ghosts are PNG sprites cut from a hand-drawn kawaii sticker sheet, animated with CSS.
+- **Klip is drawn in layers** (body, eyes, paperclip tail) as SVG from one set of shapes, so it blinks, its eyes follow the pointer, its tail waves and its feet swing, all with CSS and no animation library.
 
 ---
 
 ## 🛠️ How we used Kiro
 
-We treated Kiro as a senior engineering partner, not just autocomplete. We worked the way a product team at a big tech company would: brainstorm, write a press release, design the system, plan each feature, then build with guardrails. Kiro was involved at every step.
+We used Kiro the way a product team uses a design process: **idea → PR/FAQ → high-level design → low-level design → spec → implementation**, with every step written down and each one feeding the next. Kiro helped write every document, and then built from them. The documents are in the repo, so you can follow the chain.
 
 ```mermaid
 flowchart LR
-    A["💬 Vibe sessions<br/>brainstorm the idea"] --> B["📰 PR/FAQ<br/>working backwards"]
-    B --> C["🏛️ High-level design<br/>architecture · threat model<br/>alternatives"]
-    C --> D["🔩 Low-level design<br/>schemas · APIs · spikes"]
-    D --> E["📋 Feature specs<br/>one per feature"]
-    E --> F["⌨️ Build<br/>specs + vibe"]
+    A["💬 Vibe session<br/>brainstorm · risks"] --> B["📰 PR/FAQ<br/>docs/01"]
+    B --> C["🏛️ HLD<br/>docs/02 · tenets<br/>threat model · D1–D38"]
+    C --> D["🔩 LLD<br/>file map · schemas<br/>spikes · tests"]
+    D --> E["📋 Kiro spec<br/>requirements → design → tasks"]
+    E --> F["⌨️ Implementation<br/>task by task, tests first"]
     F --> G["🪝 Hooks run tests<br/>🧭 Steering keeps rules"]
-    G -- "decision log D1–D22" --> C
+    G -- "decisions and drift flow back" --> C
 ```
 
-### 1. 💬 Brainstorming in Vibe sessions
+### 1. 💬 Vibe sessions: pick the idea and list the risks
 
-We started with a chat, not code. We asked Kiro to help pick a category and pressure-test ideas against the judging criteria. Kiro argued that our idea was a stronger **Resurrection** story than a Frankenstein one, because Electron + Python + MCP is a normal stack, while "the 90s desktop assistant that finally does the work" is a real comeback. We also used Kiro to list the risks before writing anything: Would Kiro CLI's headless mode load our MCP server? Would macOS credit the permissions to the right process when Electron starts a CLI that starts Python? Would clicks land on Retina displays? Those questions became our first-week spikes.
+We started with a chat, not code. We asked Kiro to help pick a category and pressure-test ideas against the judging criteria. Kiro argued that "the 90s desktop assistant that finally does the work" was a stronger **Resurrection** story than a stitched-together Frankenstein one. Then we asked it to list what could kill the project before writing anything: Would Kiro CLI's headless mode load our MCP server? Would macOS credit permissions to the right process when Electron starts a CLI that starts Python? Would clicks land on Retina displays? Those questions became our first spikes.
 
-### 2. 📰 PR/FAQ, working backwards
+### 2. 📰 PR/FAQ: write the press release first
 
-With Kiro we wrote [`docs/01-project-overview.md`](docs/01-project-overview.md) in Amazon's PR/FAQ format: a launch-day press release, customer and internal FAQs, a risk table, and measurable success metrics (hero task in 4 of 5 runs, 90% click accuracy, kill switch under 1 s, **0** risky actions without approval). Our rule was that a feature we couldn't explain in the press release was out of scope.
+With Kiro we wrote [`docs/01-project-overview.md`](docs/01-project-overview.md) in Amazon's PR/FAQ format: a launch-day press release, customer and internal FAQs, a risk table and measurable success metrics (hero task in 4 of 5 runs, kill switch under 1 s, **zero** risky actions without approval). A feature we couldn't explain in the press release was out of scope.
 
-The PR/FAQ also gave us six **tenets** in priority order. The first is *Visible over magical*, and the third is *The model proposes, the policy decides*. We used them to settle every later disagreement.
+It also produced six **tenets** in priority order. The first is *Visible over magical*, and the third is *The model proposes, the policy decides*. We used them to settle every later disagreement.
 
-### 3. 🏛️ High-level design
+### 3. 🏛️ High-level design: architecture, threats and a decision log
 
-Next, Kiro helped us write [`docs/02-high-level-design.md`](docs/02-high-level-design.md): functional and non-functional requirements, the container diagram, sequence diagrams for click, approval and abort flows, a **STRIDE threat model**, Electron hardening, failure modes, and an *Alternatives Considered* table. Kiro researched the trade-offs for that table. For example, it found that nut.js's prebuilt packages had moved to a paid license and robotjs is unmaintained, which is why desktop control is written in Python.
+Next, Kiro helped write [`docs/02-high-level-design.md`](docs/02-high-level-design.md): requirements, the container diagram, sequence diagrams for click, approval and abort flows, a **STRIDE threat model**, Electron hardening, failure modes, and an *Alternatives Considered* table. Kiro researched the trade-offs for that table. For example, it found that nut.js's prebuilt packages had moved to a paid license and robotjs is unmaintained, which is why desktop control is written in Python.
 
-The HLD stayed alive for the whole build. Every time the design changed, Kiro recorded it in the same change as a numbered decision: **22 decisions (D1–D22)**, each with the reason behind it and whether it's easy to reverse. A few examples:
+The HLD stayed alive for the whole build. Every design change was recorded in the same change as a numbered decision, now **D1 to D38**, each with the reason behind it and whether it's easy to reverse. A few examples:
 
 - **D1:** ghost tasks connect *only* ghost-hands, because any other MCP tool would act outside the policy engine.
-- **D6:** the overlay never takes focus. We found this bug in the audit log, after an approved Return keypress landed in Klip instead of the target app.
-- **D16:** Claude Code's MCP config, which contains the bridge token, goes in a 0600 temp file instead of argv, because other local users can read argv.
+- **D6:** the overlay never takes focus. We found this in the audit log, after an approved Return keypress landed in Klip instead of the target app.
+- **D16:** Claude Code's MCP config, which holds the bridge token, goes in a 0600 file instead of argv, because other local users can read argv. A later decision gave every session its own token.
+- **D20:** Kiro built the look-only half of a "Cluely-style" screen feature and declined the undetectable-cheating half.
 
-### 4. 🔩 Low-level design
+Big features got their own HLD. [`docs/09-proactive-mode-hld.md`](docs/09-proactive-mode-hld.md) sets out what proactive mode is allowed to do: the tenets, the sensors, the pact, the daily budget, and what leaves the Mac.
 
-For each component in the HLD, Kiro wrote the low-level design: bridge NDJSON message schemas, the SQLite schema and its migrations, the coordinate mapping from screenshot pixels to screen points, the snapshot rules (only the latest snapshot can be acted on, it expires after 2 minutes, and any input action invalidates it), and the property-test list linked back to requirements.
+### 4. 🔩 Low-level design: file by file
 
-### 5. 📋 Specs for every feature
+For each HLD, Kiro wrote the low-level design. [`docs/10-proactive-mode-lld.md`](docs/10-proactive-mode-lld.md) is a file map, the data types, the bridge and IPC message schemas, the sensor helper, the SQLite migrations, the property-test list, and a list of **spikes** for things we couldn't know without trying (for example, which hook events a real Codex install fires). The LLD says what lives in pure `shared/` code and what lives at the edges, so tests don't need a real Mac.
 
-We planned every feature with Kiro before building it. Each spec states the problem, the API, the behavior step by step, error codes, policy impact, and an ordered implementation plan:
+### 5. 📋 Kiro specs: requirements → design → tasks
 
-| Spec | What Kiro planned |
+Then the LLD became a Kiro spec. Each one has three files in `.kiro/specs/<name>/`:
+
+- `requirements.md`: a glossary and numbered requirements with acceptance criteria.
+- `design.md`: how each requirement is met, with files and types.
+- `tasks.md`: an ordered checklist. Each task links back to the requirement numbers it satisfies, and every phase ends in a checkpoint that runs typecheck and tests.
+
+We have seven specs. The first one, **proactive-mode**, carried out the HLD and LLD above in phases (quiet by default, then agent watching, then structured reads instead of screenshots). The other six came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
+
+| Spec | What it closes |
 |---|---|
-| [`drag`: press, hold and drag](docs/03-drag-gesture.md) | Quartz mouse-down / dragged / mouse-up events, recipes for iPhone Mirroring and Finder, a release that is guaranteed in a `finally` so an abort never leaves the button stuck, and policy checks on **both** ends of the drag |
-| [Quick bar, voice, Glance, Crew](docs/04-crew-voice-glance.md) | Non-activating `NSPanel`, an on-device Speech helper process, `observeOnly` enforced in code, crew limits as pure rules, desktop-lease sharing |
-| [Ghost identity, wardrobe, roster](docs/05-ghost-identity-and-roster.md) | One agent per ghost, the pace → model mapping per CLI, the seven deadly-sin traits, the token economy |
-| Core components | ghost-hands, overlay and ghost, backend adapter, policy and approvals |
+| `safety-hardening` | Esc registration failures, unknown click targets skipping the risky-word check, a short blocked-app list, no cap on sends per task, takeover time that wasn't measured |
+| `security-hygiene` | Bridge tokens off argv, a stricter IPC schema, and no screenshots on disk by default |
+| `backend-reliability-and-ci` | Parsers for all three agent CLIs tested against fixtures, an idle watch, "Try again", and CI |
+| `snapshot-performance` | A throttled, per-window snapshot so the overlay stays smooth |
+| `docs-single-source` | One source for numbers like limits and shortcuts, and a test that fails when a doc drifts from the code |
+| `first-run-and-release` | A practice task on made-up files, a bundled `uv`, and the install path |
 
-Because each spec ended with a file-by-file plan ("1. `core/coords.py`: pure `drag_path`, Hypothesis properties… 5. App: protocol parser, policy engine with fast-check arbitraries…"), Kiro could implement a spec from top to bottom in one pass, tests included.
+Kiro then worked each `tasks.md` from top to bottom: write the code, write the tests, tick the box, and run the checkpoint. Because each task named its requirement, we could check at the end that every requirement was covered by a test. Tasks we couldn't finish without a real Mac or an Apple account stayed unchecked, with a Status section saying so, instead of being quietly dropped.
+
+**Docs checked against code.** The `docs-single-source` spec exists because spec-driven work only helps if the specs stay true. A test now reads the numbers in the README and the docs and fails if the code disagrees. We proved it works by changing `maxActionsPerTask` and watching it fail.
 
 ### 6. 🧭 Steering docs
 
@@ -224,32 +271,32 @@ Four steering files sit in `.kiro/steering/` and are always in context:
 
 | File | What it enforces |
 |---|---|
-| `product.md` | Tenets in priority order, hackathon scope, and fixed **terminology** (agent CLI, backend, bridge, possession, snapshot…) so docs and code use the same words |
+| `product.md` | Tenets in priority order, hackathon scope, and fixed **terminology** (agent CLI, backend, bridge, possession, snapshot…) so docs and code use the same words. It also says: if a change conflicts with the PR/FAQ or HLD, update the doc in the same change or don't make it |
 | `tech.md` | Layout, commands, strict TS, no `any` in `src/shared`, validate every message that crosses a process boundary, and ask before adding a dependency |
 | `security.md` | 8 non-negotiable rules. **Any change that weakens one must be recorded as a decision in the HLD.** |
 | `testing.md` | The exact property-based tests each pure module must keep, and the rule that tests never move the real mouse |
 
-`security.md` mattered most. Kiro writes a lot of code that crosses process boundaries, and the steering doc meant it never added a "development bypass" for the bridge, even when that would have made debugging easier. When we asked for a "Cluely-style" Glance feature, Kiro built the look-only part and declined the undetectable-cheating part, and recorded that as D20.
+`security.md` mattered most. Kiro writes a lot of code that crosses process boundaries, and the steering doc meant it never added a "development bypass" for the bridge, even when that would have made debugging easier.
 
 ### 7. 🪝 Agent hooks
 
 | Hook | Trigger | What it does |
 |---|---|---|
 | **Security review for safety-critical edits** | `PreToolUse` on writes | When Kiro is about to edit `policy.ts`, `protocol.ts`, `bridge-server.ts`, `bridge.py` or `actions.py`, the hook reminds it of the security rules and requires the matching property test to be updated in the same change. It stays silent for every other file. |
-| **Test shared app logic on save** | `PostFileSave` `app/src/**/*.ts(x)` | Runs Vitest (fast-check properties) and the TypeScript typecheck |
-| **Test ghost-hands on save** | `PostFileSave` `ghost-hands/**/*.py` | Runs pytest with Hypothesis properties |
+| **Test shared app logic on save** | `PostFileSave` on `app/src/**/*.ts(x)` | Runs Vitest (fast-check properties) and the TypeScript typecheck |
+| **Test ghost-hands on save** | `PostFileSave` on `ghost-hands/**/*.py` | Runs pytest with Hypothesis properties |
 
-The pre-write security hook is our favorite. It puts a security review in front of every edit to the five files where a mistake could let the AI click something it shouldn't.
+The pre-write security hook is our favorite. It puts a security review in front of every edit to the files where a mistake could let the AI click something it shouldn't.
 
 ### 8. 🧪 Property-based testing
 
-Kiro wrote **146 tests (70 Vitest + 76 pytest)**, including **38 fast-check** and **11 Hypothesis** property suites, covering the parts that must not fail:
+Kiro wrote **535 passing tests (416 Vitest and 119 pytest)**. The pure logic is covered by property tests: 34 test files use **fast-check** and 8 use **Hypothesis**. They cover the parts that must not fail:
 
-- **Policy:** secure targets and blocked apps are never `allow`. Exceeding a limit is always `deny`. No approval mode allows anything *Ask when risky* denies. A ghost without the desktop lease is denied in every mode.
+- **Policy:** secure targets and blocked apps are never `allow`. Exceeding a limit is always `deny`. No approval mode allows anything *Ask when risky* denies. A Klip without the desktop lease is denied in every mode.
 - **Bridge protocol:** any message that fails the schema is rejected, never partially applied.
 - **Coordinates:** image-to-point mapping always lands on the display and round-trips within one point.
 - **Key combos:** `parse(format(combo)) == combo`.
-- **Markdown renderer:** never throws, never links anywhere but http, https or mailto, and survives deep nesting.
+- **Ghost state machine:** no event sequence reaches a working state without an active turn, and an abort always lands in `aborted`.
 - **Achievements:** evaluating the same session twice unlocks nothing new.
 
 No test moves the real mouse or captures the real screen. All macOS calls go through a fake `Desktop`.
@@ -262,47 +309,54 @@ Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** 
 
 ## 🩸 Challenges we ran into
 
-- **The approval that approved itself away.** Clicking *Approve* in the panel made Klip the frontmost app, so the approved Return keypress landed in Klip instead of the target app. We found it in the audit log. ghost-hands now remembers the app it's working in and brings that app forward before every input (D6).
-- **Trackpad drift killed approved clicks.** Right after clicking Approve, a tiny drift on the trackpad looked like "the user grabbed the mouse" and aborted the click. ghost-hands now waits up to 1.2 s for your hand to be still before taking the cursor, and judges movement by distance from the route it drew (10 pt). Clicks also hover 180 ms and hold 60 ms, because some web apps ignore zero-length presses (D8).
-- **MCP side doors.** If a ghost task loaded your other MCP servers, their tools would act outside the policy engine. Each CLI needed a different lockdown: Codex `--ignore-user-config` with a read-only sandbox, Claude Code `--strict-mcp-config` with only Read/Glob/Grep, and Kiro with ghost-hands in `session/new` (D1, D2).
-- **Ghosts photobombing the model.** Screenshots sent to the model kept showing the ghosts and the panel, which confused the agent. We content-protect the overlay and build ghost-hands' screenshots from every window except Klip's (D13).
-- **Five ghosts, one mouse.** Two agents moving the same cursor would fight. We added a desktop lease that the policy engine enforces (`desktop_busy`). Crew helpers wait for the lease instead of being denied (D10, D21).
-- **One ghost, many chats, three CLIs.** Each CLI resumes conversations differently (Codex thread IDs, Claude session IDs, Kiro ACP sessions). Kiro designed the chat model and a tested SQLite migration from schema v2 to v3 (D22).
+- **The approval that approved itself away.** Clicking *Approve* in the panel made Klip the frontmost app, so the approved Return keypress landed in Klip instead of the target app. We found it in the audit log. ghost-hands now brings the target app forward before every input (D6).
+- **Trackpad drift killed approved clicks.** Right after clicking Approve, a tiny drift on the trackpad looked like "the user grabbed the mouse" and aborted the click. ghost-hands now waits for your hand to be still before taking the cursor, and judges movement by distance from the route it drew. Clicks also hover 180 ms and hold 60 ms, because some web apps ignore zero-length presses (D8).
+- **MCP side doors.** If a task loaded your other MCP servers, their tools would act outside the policy engine. Each CLI needed a different lockdown: Codex `--ignore-user-config` with a read-only sandbox, Claude Code `--strict-mcp-config` with only read tools, and Kiro with ghost-hands in `session/new` (D1, D2).
+- **Klips photobombing the model.** Screenshots sent to the model kept showing the overlay and the panel, which confused the agent. We content-protect the overlay and build ghost-hands' screenshots from every window except Klip's (D13).
+- **Five Klips, one mouse.** Two agents moving the same cursor would fight. We added a desktop lease that the policy engine enforces (`desktop_busy`). Crew helpers wait for the lease instead of being denied.
+- **A helper that's helpful and not annoying.** The first proactive version fired too often. We set a rule that a tip earns its slot only if a tap saves work, then added a pause gate (it waits until you stop typing), a daily budget, a back-off ladder, and quiet hours.
+- **Spec drift.** Docs and code slowly disagreed, which is how we found nine wrong statements in our own README and HLD. That is why numbers now come from one source and a test checks the docs.
+- **Making rest look cute, not sad.** Our first tired sprite had drooping eyes and a sweat drop, and it made the whole app feel worse. Low energy is now said in text and the battery only. The bored face got softer eyes, and its drips swing like dangling feet.
 
 ---
 
 ## 🏆 Accomplishments we're proud of
 
 - **Safety lives in code, not in prompts.** Every input action needs an `allow` for its exact request ID over an authenticated socket. The AI can ask, but it can't decide.
-- **The ghost never pretends.** Its motion comes from real bridge events, so you always know where it's about to click.
-- **Control back in under a second**, every time, through Esc, mouse movement, Stop or Quit.
+- **The Klip never pretends.** Its motion comes from real bridge events, so you always know where it's about to click.
+- **Control back in under a second** through Esc, mouse movement, Stop or Quit.
 - **Three agent CLIs behind one adapter**, with Kiro CLI first.
-- **About 15,700 lines of TypeScript, Python and CSS** with 146 passing tests, plus a written decision behind each of the 22 design changes.
-- **A character people want to keep around.** Klip, its costumes, hairstyles and idle visits make the 90s assistant fun again, without it ever getting in your way.
+- **A document chain you can read:** a PR/FAQ, two HLDs (one with 38 numbered decisions), an LLD, seven Kiro specs, and 535 passing tests over about 38,000 lines of TypeScript, Python and CSS.
+- **A character people want to keep around.** Klip, its costumes, hairstyles, moods and idle walks make the 90s assistant fun again, without it ever getting in your way.
 
 ---
 
 ## 📚 What we learned
 
-- **Write it down before you build it.** Starting with a PR/FAQ, then an HLD, LLD and feature specs felt slow on day one. It paid off by day three, because Kiro always knew *why* a rule existed and not just *what* it was.
-- **A decision log is context for the AI.** Recording D1–D22 in the HLD meant a new Kiro session could pick up exactly where the last one stopped, including the bugs we'd already fixed and the reasons behind each fix.
-- **Prompts are not enforcement.** Anything the model *shouldn't* do had to be impossible in code, not merely discouraged in the system prompt. Glance is look-only because the policy engine says so, not because the prompt asks nicely.
+- **Write it down before you build it.** Starting with a PR/FAQ, then an HLD, an LLD and a spec felt slow on day one. It paid off by day three, because Kiro always knew *why* a rule existed and not just *what* it was.
+- **Each layer answers a different question.** The PR/FAQ says why, the HLD says what must be true, the LLD says where it lives, and the spec says in what order to build it. When we skipped a layer, we ended up redoing work.
+- **A decision log is context for the AI.** Recording D1 to D38 in the HLD meant a new Kiro session could pick up exactly where the last one stopped, including bugs we'd already fixed and the reasons behind each fix.
+- **Specs need an audit.** A spec is only as good as its match to the code. Asking Kiro to read the code and list where it disagreed with the docs produced our best specs.
+- **Prompts are not enforcement.** Anything the model *shouldn't* do had to be impossible in code, not merely discouraged in the system prompt. Look-only is look-only because the policy engine says so, not because the prompt asks nicely.
 - **Property tests fit safety rules.** A rule like "no mode ever allows what Ask-when-risky denies" is a statement about every possible input, so we test it on generated inputs instead of a few examples we picked ourselves.
-- **Hooks are cheap and useful.** A three-line pre-write hook in front of five files acted like a security reviewer on every change.
+- **Hooks are cheap and useful.** A short pre-write hook in front of five files acted like a security reviewer on every change.
 
 ---
 
 ## 🔮 What's next for Klip
 
-- **Allowlist for vetted MCP servers**, so ghosts can use your other tools without bypassing the policy engine.
+- **Developer ID signing and notarization**, so the first launch doesn't need *Open Anyway*.
 - **Ghost Gym in CI:** an automated click-accuracy run against a fixed test page.
-- **Teach-by-showing:** demonstrate a task once and let the ghost repeat it.
-- **A larger roster:** keep more than five ghosts saved and swap which five are on screen.
+- **Recorded agent fixtures** from the real CLIs, to replace our hand-written ones.
+- **Allowlist for vetted MCP servers**, so Klips can use your other tools without bypassing the policy engine.
+- **Intel Mac builds.** The download is Apple silicon only for now.
 - **Windows and Linux:** all platform code already sits behind one Python interface.
 
 ---
 
 ## 🚀 Try it
+
+Download the `.dmg` from the site, or build from source:
 
 ```sh
 git clone <repo-url>
@@ -311,6 +365,6 @@ npm install
 npm run dev
 ```
 
-You'll need macOS 14+, Node 22.13+, `uv` (`brew install uv`), and one agent CLI that's signed in (`kiro-cli login`). The setup checklist walks you through the Accessibility and Screen Recording permissions. Then click a ghost (or press ⌥⌘G) and give it something boring to do.
+You'll need a Mac on macOS 14 or later, Node 22.13+, `uv` (`brew install uv`) for a source build, and one agent CLI that's signed in (`kiro-cli login`). The setup checklist walks you through the Accessibility and Screen Recording permissions, then offers a practice task on made-up files. Click a Klip (or press ⌥⌘G) and give it something boring to do.
 
-*Klip is open source under the MIT license.*
+*Klip is free and open source under the MIT license.*

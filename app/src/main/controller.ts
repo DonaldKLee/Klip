@@ -49,6 +49,11 @@ import { UsageMonitor } from './usage'
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { IdleWatch } from './idle'
+import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
+import { createPracticeKit, type PracticeKit } from './practice'
+import { SnapshotMeter } from './debug-snapshot'
+import { makeThrottle } from '@shared/throttle'
+import { project, type WindowKind } from '@shared/project'
 
 const SETTLE_MS = 2600
 /** How long a CLI may say nothing before the chat says so (never ends the turn). */
@@ -74,7 +79,9 @@ function clip(text: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
 
-const PERMISSION_WATCH_MS = 3 * 60_000
+const PERMISSION_WATCH_MS = 5 * 60_000
+/** How long the practice task waits for the user to turn on both macOS permissions. */
+const PRACTICE_PERMISSION_MS = 5 * 60_000
 
 const PERMISSION_URLS: Record<keyof Permissions, string> = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -103,6 +110,8 @@ export class Controller {
   private freshItem: ItemId | null = null
   private uv: string | null = null
   private emitQueued = false
+  /** Development only: sizes and times of what is sent to windows. */
+  private readonly meter = !app.isPackaged && process.env.KIROGO_DEBUG_SNAPSHOT ? new SnapshotMeter() : null
   private menuBar: MenuBar | null = null
   private workDir: string
   private setupPoll: NodeJS.Timeout | null = null
@@ -115,6 +124,10 @@ export class Controller {
   private dock: Dock = { side: 'right', displayId: null }
   /** After sending the user to System Settings: keep checking until this time, or until allowed. */
   private watchPermissionsUntil = 0
+  /** The first-run practice task: its files, which ghost runs it, and whether it waits for macOS permissions. */
+  private practiceKit: PracticeKit | null = null
+  private practiceSessionId: string | null = null
+  private practiceWaitsUntil = 0
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
   private login: AppSnapshot['login'] = { on: false, approval: false }
@@ -148,6 +161,7 @@ export class Controller {
       permissions: null,
       ghostHandsProblem: null,
       disclosureAccepted: this.store.get('disclosureAccepted', false),
+      practice: ((v) => (v === 'offered' || v === 'skipped' || v === 'done' ? v : null))(this.store.get<unknown>('practice', null)),
     }
     // 'unlocked' predates tokens: costumes earned from milestones stay owned.
     this.owned = this.store.get<unknown[]>('unlocked', []).filter((id): id is ItemId => item(id) !== undefined)
@@ -219,7 +233,7 @@ export class Controller {
         warn,
       ),
       now: () => Date.now(),
-      emit: () => this.emit(),
+      emit: () => this.emit(true),
       helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null })),
       desktopHeld: () => this.desktopHolderId !== null,
       helperTasksRunning: () => [...this.sessions.values()].filter((s) => s.task).length,
@@ -274,7 +288,7 @@ export class Controller {
   }
 
   private addSession(record: SessionRecord): Session {
-    const s = new Session(record, () => this.emit())
+    const s = new Session(record, () => this.emit(true))
     s.chats = this.store.chats(record.id)
     if (s.chats.length === 0) {
       // A ghost from before chats existed: its messages are keyed by its own id, so that
@@ -451,6 +465,9 @@ export class Controller {
   /** Clicking a ghost on the desktop: show its chat, or hide the panel if it is already showing. */
   openGhost(id: unknown): void {
     if (typeof id !== 'string' || !this.sessions.has(id)) return
+    this.sessions.get(id)?.touch()
+    // The same click arriving twice must not open the chat and then close it.
+    if (this.windows.panelJustShown() && this.selectedId === id) return
     if (this.selectedId === id && this.windows.panelOpen()) {
       this.windows.togglePanel()
       return
@@ -488,21 +505,21 @@ export class Controller {
     // First free combination wins; the panel shows which ones work.
     const register = (keys: string[], fn: () => void) => keys.find((k) => globalShortcut.register(k, fn)) ?? null
     this.shortcuts = {
-      panel: register(['Alt+CommandOrControl+G'], () => {
+      panel: register([...DEFAULT_SHORTCUTS.panel.keys], () => {
         this.proactive.onKlipUse('panel', 'short')
         this.windows.togglePanel()
       }),
-      quickBar: register(['Alt+Space', 'Control+Alt+Space'], () => this.toggleQuickBar()),
-      dictate: register(['Alt+Shift+Space', 'Control+Alt+Shift+Space'], () => this.dictateShortcut()),
-      hideAll: register(['Control+Alt+H', 'Control+Alt+CommandOrControl+H'], () => {
+      quickBar: register([...DEFAULT_SHORTCUTS.quickBar.keys], () => this.toggleQuickBar()),
+      dictate: register([...DEFAULT_SHORTCUTS.dictate.keys], () => this.dictateShortcut()),
+      hideAll: register([...DEFAULT_SHORTCUTS.hideAll.keys], () => {
         this.proactive.onKlipUse('hide', 'short')
         this.setAllHidden(!this.allHidden)
       }),
-      stopAll: register(['Alt+CommandOrControl+.', 'Control+Alt+CommandOrControl+.'], () => {
+      stopAll: register([...DEFAULT_SHORTCUTS.stopAll.keys], () => {
         this.proactive.onKlipUse('stop', 'short')
         this.stopAll()
       }),
-      pause: register(['Control+Alt+P', 'Control+Alt+CommandOrControl+P'], () => this.proactive.togglePause()),
+      pause: register([...DEFAULT_SHORTCUTS.pause.keys], () => this.proactive.togglePause()),
     }
     this.initLoginItem()
     await this.recheckSetup()
@@ -529,6 +546,7 @@ export class Controller {
     if (this.setupPoll) clearInterval(this.setupPoll)
     if (this.usagePoll) clearInterval(this.usagePoll)
     this.sender.cancel()
+    this.practiceKit?.dispose()
     this.usage.dispose()
     this.menuBar?.dispose()
     this.dictation.dispose()
@@ -602,16 +620,45 @@ export class Controller {
     }
   }
 
-  private emit(): void {
+  /**
+   * Tell the windows something changed. The first change in a quiet moment goes out at once;
+   * a burst (a reply streaming in) is folded into one send per 60 ms, with the latest state.
+   * Urgent changes (an approval card, an abort, the end of a task, a nudge) never wait.
+   */
+  private emit(urgent = false): void {
+    this.sender.call(urgent)
+  }
+
+  private readonly sender = makeThrottle(
+    60,
+    () => this.send(),
+    () => Date.now(),
+    (fn, ms) => setTimeout(fn, ms),
+    (h) => clearTimeout(h as NodeJS.Timeout),
+  )
+
+  /** Build the snapshot once, project it for each kind of window, and send. Several calls in one tick make one send. */
+  private send(): void {
     if (this.emitQueued) return
     this.emitQueued = true
     queueMicrotask(() => {
       this.emitQueued = false
       this.windows.setForceClickThrough([...this.sessions.values()].some((s) => isPossessing(s.ghost)))
+      const t0 = performance.now()
       const snap = this.snapshot()
-      this.windows.broadcast(CH.snapshot, snap)
+      this.meter?.build(performance.now() - t0)
+      this.windows.broadcastWith(CH.snapshot, (kind) => {
+        const payload = project(snap, kind)
+        this.meter?.send(kind, payload)
+        return payload
+      })
       this.menuBar?.update(snap)
     })
+  }
+
+  /** What a window of this kind gets when it asks for the snapshot (on load). */
+  snapshotFor(kind: WindowKind): AppSnapshot {
+    return project(this.snapshot(), kind)
   }
 
   private dispatch(s: Session, event: GhostEvent): void {
@@ -672,6 +719,8 @@ export class Controller {
   /** Ghosts are awake only when every setup step is done. */
   private syncReadiness(): void {
     const ready = this.isReady()
+    // The first time everything is set up, the practice task is offered once.
+    if (ready && this.setup.practice === null) this.setPractice('offered')
     for (const s of this.sessions.values()) {
       if (s.task) continue
       if (ready) s.reduce({ type: 'backend.ready' })
@@ -699,8 +748,80 @@ export class Controller {
     if (p?.accessibility === permissions.accessibility && p.screenRecording === permissions.screenRecording) return
     this.setup = { ...this.setup, permissions }
     this.syncReadiness()
+    if (Date.now() < this.practiceWaitsUntil && this.screenAllowed()) void this.startPractice()
     // One done: go straight to the other, so it's one trip through Settings.
     if (watching && permissions.accessibility !== permissions.screenRecording) void this.openPermissionSettings(permissions.accessibility ? 'screenRecording' : 'accessibility')
+  }
+
+  private setPractice(v: 'offered' | 'skipped' | 'done' | null): void {
+    this.setup = { ...this.setup, practice: v }
+    this.store.set('practice', v)
+    this.emit()
+  }
+
+  skipPractice(): void {
+    this.practiceWaitsUntil = 0
+    if (this.setup.practice !== 'done') this.setPractice('skipped')
+  }
+
+  /** The ghost that runs the practice task: an Errands ghost, a new one if there is room, else the selected one. */
+  private practiceGhost(): Session | null {
+    const errands = [...this.sessions.values()].find((x) => x.record.template === 'errands' && !x.task)
+    if (errands) return errands
+    const created = this.createGhost(false, 'errands')
+    if (created) return created
+    const selected = this.selectedId ? this.sessions.get(this.selectedId) : undefined
+    return selected && !selected.task ? selected : null
+  }
+
+  /**
+   * The first-run practice task (.kiro/specs/first-run-and-release): the hero task on made-up
+   * files, ending at a real approval card. If macOS permissions are missing it walks the user
+   * through both in one visit and starts by itself when they are on.
+   */
+  async startPractice(): Promise<void> {
+    if (!this.isReady() || this.practiceKit) return
+    const s = this.practiceGhost()
+    if (!s) {
+      const busy = this.selectedId ? this.sessions.get(this.selectedId) : undefined
+      if (busy) this.addMessage(busy, 'system', 'Wait for the current task to finish, then try the practice task again.')
+      return
+    }
+    this.selectGhost(s.id)
+    this.windows.showPanel(true)
+    this.setGhostLookOnly(s.id, false)
+    if (!this.screenAllowed()) {
+      this.practiceWaitsUntil = Date.now() + PRACTICE_PERMISSION_MS
+      this.addMessage(s, 'system', 'To watch a ghost work, turn on Klip under Accessibility, then Screen Recording. I will take you to each, and start the practice task when both are on.')
+      await this.enableRemoteControl(s.id)
+      return
+    }
+    this.practiceWaitsUntil = 0
+    let kit: PracticeKit
+    try {
+      kit = createPracticeKit(app.getPath('userData'))
+    } catch {
+      this.addMessage(s, 'system', 'Klip couldn’t make the practice files. Try again, or give it a task of your own.')
+      return
+    }
+    this.practiceKit = kit
+    this.practiceSessionId = s.id
+    this.addMessage(s, 'system', 'Opening a practice receipt and a practice expense form. They hold made-up numbers, and nothing is sent anywhere.')
+    void shell.openPath(kit.receipt)
+    void shell.openPath(kit.form)
+    // Give the two windows a moment to open before the ghost looks.
+    setTimeout(() => {
+      if (this.practiceKit === kit) this.sendPrompt(s.id, kit.prompt, {})
+    }, 2500)
+  }
+
+  /** The practice task ended or was stopped: its files go, and an ok finish means it won't be offered again. */
+  private finishPractice(sessionId: string, outcome: 'ok' | 'error' | 'cancelled'): void {
+    if (!this.practiceKit || this.practiceSessionId !== sessionId) return
+    this.practiceKit.dispose()
+    this.practiceKit = null
+    this.practiceSessionId = null
+    if (outcome === 'ok') this.setPractice('done')
   }
 
   /** The one switch for remote control: clears look-only, then opens whatever macOS still needs. */
@@ -793,12 +914,16 @@ export class Controller {
     if (options.glance) {
       // Code enforces look-only (policy observeOnly); the prompt just explains it. A glance
       // looks at the screen, so attachments don't apply.
-      this.startTask(
+      // Asked from the quick bar: the chat opens as soon as the screen has been read (the panel is not
+      // hidden from screenshots, so opening it earlier would cover what the question is about).
+      if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
+      const started = this.startTask(
         s,
         `About my screen: ${text}`,
         `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
         { glance: true },
       )
+      if (!started) this.chatAfterLook.delete(s.id)
       return
     }
     if (options.crew) {
@@ -912,6 +1037,7 @@ export class Controller {
     // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
     if (!off && s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
+    this.finishPractice(s.id, outcome)
     if (outcome === 'error') {
       // A picked model the CLI refuses: say how to fix it, instead of only the raw error.
       const badModel = s.record.model && /model_not_found|model[^.]{0,60}(not supported|not found|unavailable|does not exist)/i.test(result.message ?? '')
@@ -921,6 +1047,8 @@ export class Controller {
       if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
       else this.addMessage(s, 'system', text, randomUUID(), [], crash ? { retry: true } : {})
     }
+    // A look that never got to read the screen still shows its answer in the chat.
+    if (this.chatAfterLook.delete(s.id)) this.openPanel(s.id)
     this.finishCrewWork(s, task, outcome)
 
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
@@ -1435,6 +1563,11 @@ export class Controller {
     this.emit()
   }
 
+  /** The Dock icon or a second launch: bring the panel up. Never hides it (the window that was just shown asks again). */
+  showPanelFromApp(): void {
+    if (!this.windows.panelOpen()) this.windows.showPanel(true)
+  }
+
   togglePanel(): void {
     this.windows.togglePanel()
   }
@@ -1466,6 +1599,9 @@ export class Controller {
   resizeQuickBar(height: number): void {
     this.windows.resizeQuickBar(height)
   }
+
+  /** Quick-bar screen questions waiting to open the chat once the screen has been read. */
+  private chatAfterLook = new Set<string>()
 
   openPanel(id: unknown): void {
     this.hideQuickBar()
@@ -1605,6 +1741,7 @@ export class Controller {
       this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
     }
     if (!s || !item) return
+    if (item.action.kind === 'observe' && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
     if (task?.requests.has(msg.id)) task.idle?.resume()
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {

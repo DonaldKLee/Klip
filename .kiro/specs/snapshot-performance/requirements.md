@@ -64,9 +64,9 @@ This spec measures first, then applies the smallest changes that bring the cost 
 
 #### Acceptance Criteria
 
-1. THE System SHALL keep at most 50 crew jobs in memory, removing the oldest finished ones first.
+1. THE System SHALL keep at most 30 crew jobs in memory, removing the oldest first (already so: `endTask`'s crew clean-up).
 2. THE System SHALL keep the proactive ledger at 500 entries or fewer (the existing cap), and a test SHALL prove it.
-3. WHEN setup is complete and permissions are granted, THE System SHALL stop the setup poll, and SHALL start it again only when the panel opens with something missing or the user presses Check again.
+3. WHEN setup is complete and permissions are granted, THE setup poll SHALL do no work (already so: its callback only acts when permissions are being watched, or the panel is open with something missing).
 4. THE System SHALL NOT keep a timer running when nothing is waiting on it.
 
 ### Requirement 5: The change is safe

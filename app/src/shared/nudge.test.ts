@@ -276,3 +276,19 @@ describe('tip count', () => {
     )
   })
 })
+
+describe('memory stays flat (.kiro/specs/snapshot-performance, requirement 4)', () => {
+  it('keeps at most 500 ledger entries however many outcomes are recorded', () => {
+    let ledger: LedgerEntry[] = []
+    let counters: DurableCounters = EMPTY_COUNTERS
+    for (let i = 0; i < 10_000; i++) {
+      const r = recordOutcome(ledger, counters, { at: i, recipeId: 'builtin-stuck', trigger: 'state', outcome: i % 3 === 0 ? 'shown' : 'ignored' }, '2026-11-09')
+      ledger = r.ledger
+      counters = r.counters
+    }
+    expect(ledger.length).toBe(500)
+    expect(ledger.at(-1)!.at).toBe(9_999)
+    // The newest are the ones kept.
+    expect(ledger[0]!.at).toBe(9_500)
+  })
+})

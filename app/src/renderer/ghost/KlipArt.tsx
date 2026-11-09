@@ -38,7 +38,7 @@ const COLORS: Record<LookId, { body: string; clip: string }> = {
 /** The paperclip in its own units: outer loop on top, inner loop at the bottom. */
 const CLIP = 'M0 340V70A70 70 0 0 1 140 70V400A46 46 0 0 1 48 400V150'
 
-export function KlipArt({ look, eyes, className }: { look: LookId; eyes: ArtEyes; className?: string }) {
+export function KlipArt({ look, eyes, className, feet = false }: { look: LookId; eyes: ArtEyes; className?: string; feet?: boolean }) {
   const { body, clip } = COLORS[look]
   return (
     <svg className={className} viewBox="0 0 256 256" aria-hidden="true">
@@ -48,12 +48,20 @@ export function KlipArt({ look, eyes, className }: { look: LookId; eyes: ArtEyes
         </g>
       </g>
       <g fill={body}>
-        {BODY.map(([x0, y0, x1, y1, r]) => (
-          <rect key={`${x0}-${y0}`} x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={r} />
-        ))}
+        {BODY.map(([x0, y0, x1, y1, r], i) => {
+          const rect = <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={r} />
+          // The three drips are its feet: sitting, they dangle and swing from where they join the body.
+          return i >= 2 ? (
+            <g key={`${x0}-${y0}`} className="klip__drip" data-swing={feet || undefined} data-drip={i - 2}>
+              {rect}
+            </g>
+          ) : (
+            <g key={`${x0}-${y0}`}>{rect}</g>
+          )
+        })}
       </g>
       {/* Rosy cheeks when it's happy. */}
-      {eyes === 'happy' && (
+      {(eyes === 'happy' || eyes === 'half') && (
         <g className="klip__blush" fill={look === 'rose' ? '#d83c78' : '#ff8fb8'} opacity={look === 'rose' ? 0.4 : 0.55}>
           <ellipse cx={EYE_X[0]! - 12} cy={EYE_Y + 30} rx="13" ry="7.5" />
           <ellipse cx={EYE_X[1]! + 12} cy={EYE_Y + 30} rx="13" ry="7.5" />
@@ -80,10 +88,18 @@ function Eye({ kind, cx, cy }: { kind: ArtEyes; cx: number; cy: number }) {
         </g>
       )
     }
-    case 'half':
+    case 'half': {
+      // Relaxed, not cross: a rounded eye with the top lowered a little, no lash line, and a big glint.
+      const lid = cy - 9
+      return (
+        <g>
+          <path d={`M${cx - 14} ${lid + 3}Q${cx - 14} ${lid} ${cx - 11} ${lid}H${cx + 11}Q${cx + 14} ${lid} ${cx + 14} ${lid + 3}V${cy + 12}A14 14 0 0 1 ${cx - 14} ${cy + 12}Z`} fill={INK} />
+          <rect x={cx + 1} y={lid + 5} width="8" height="8" rx="2" fill="#fff" />
+        </g>
+      )
+    }
     case 'droopy': {
-      // The bottom of an open eye under a flat lid; droopy tilts the lids down at the outer corners.
-      const tilt = kind === 'droopy' ? (cx < 100 ? -9 : 9) : 0
+      const tilt = cx < 100 ? -9 : 9
       const lid = cy - 4
       return (
         <g transform={`rotate(${tilt} ${cx} ${cy})`}>

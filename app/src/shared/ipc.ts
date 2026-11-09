@@ -16,7 +16,8 @@ import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
 import type { Personality } from './traits'
 
-export type BackendId = 'kiro' | 'claude' | 'codex'
+export const BACKEND_IDS = ['kiro', 'claude', 'codex'] as const
+export type BackendId = (typeof BACKEND_IDS)[number]
 
 export interface BackendInfo {
   id: BackendId
@@ -39,6 +40,8 @@ export interface Setup {
   /** Problem starting ghost-hands (for example uv missing), if any. */
   ghostHandsProblem: string | null
   disclosureAccepted: boolean
+  /** The first-run practice task: offered once setup is done, then skipped or done. null: not offered yet. */
+  practice: 'offered' | 'skipped' | 'done' | null
 }
 
 export type ChatRole = 'user' | 'ghost' | 'system'
@@ -365,6 +368,9 @@ export interface KiroGoApi {
   stop(sessionId: string): Promise<void>
   /** Send the last message again after an agent stopped mid-task (only while that notice is the newest message). */
   retryLast(sessionId: string): Promise<void>
+  /** Run the first-run practice task on made-up files, or put the offer away. */
+  startPractice(): Promise<void>
+  skipPractice(): Promise<void>
   clearQueued(sessionId: string): Promise<void>
   resolveApproval(approvalId: string, approved: boolean): Promise<void>
   selectBackend(id: BackendId): Promise<void>

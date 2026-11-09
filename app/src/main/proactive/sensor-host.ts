@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { parseSensorLine, type SensorSample } from '@shared/activity'
 import { childEnv } from '../env'
-import { ghostHandsDir } from '../ghost-hands'
+import { ghostHandsDir, pythonEnv } from '../ghost-hands'
 
 export interface SensorConfig {
   watch: readonly string[]
@@ -96,7 +96,7 @@ export class SensorHost implements SensorSource {
       return
     }
     const dir = ghostHandsDir()
-    const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--sense'], { env: childEnv({ PYTHONPATH: join(dir, 'src') }), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--sense'], { env: childEnv(pythonEnv()), stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     this.badLines = 0
     this.send({ cmd: 'config', watch: this.config.watch, exclude_pids: this.config.excludePids, calendar: this.config.calendar })

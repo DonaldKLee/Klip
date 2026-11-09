@@ -16,7 +16,7 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest --run",
-    "dist": "electron-vite build && electron-builder --mac --arm64"
+    "dist": "node scripts/fetch-uv.mjs && electron-vite build && electron-builder --mac --arm64"
   },
   "dependencies": {
     "katex": "^0.16.47",
@@ -61,7 +61,16 @@
           "!.pytest_cache",
           "!.pytest_cache/**/*",
           "!.ruff_cache",
-          "!.ruff_cache/**/*"
+          "!.ruff_cache/**/*",
+          "!tests",
+          "!tests/**/*"
+        ]
+      },
+      {
+        "from": "build/bin",
+        "to": "bin",
+        "filter": [
+          "uv"
         ]
       }
     ],
@@ -81,7 +90,8 @@
         "NSMicrophoneUsageDescription": "Klip turns your voice into a message for your helper, on this Mac.",
         "NSSpeechRecognitionUsageDescription": "Klip transcribes your dictation on this Mac.",
         "NSCalendarsUsageDescription": "Klip reads your event times, so a helper can remind you before a meeting. It never reads titles or notes.",
-        "LSUIElement": false
+        "LSUIElement": false,
+        "NSScreenCaptureUsageDescription": "Klip looks at your screen so an agent can see what to click, and shows it nothing else. Screenshots stay in memory."
       }
     },
     "dmg": {
