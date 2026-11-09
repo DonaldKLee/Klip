@@ -528,6 +528,7 @@ export class Controller {
     this.proactive.dispose()
     if (this.setupPoll) clearInterval(this.setupPoll)
     if (this.usagePoll) clearInterval(this.usagePoll)
+    this.sender.cancel()
     this.usage.dispose()
     this.menuBar?.dispose()
     this.dictation.dispose()
@@ -928,7 +929,7 @@ export class Controller {
     this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined }))
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
-    this.emit()
+    this.emit(true)
     // The next step the user sent while it worked.
     const next = s.queued.shift()
     if (next) setTimeout(() => this.sendPrompt(s.id, next.text, next.options), 0)
@@ -1059,6 +1060,7 @@ export class Controller {
     this.releaseDesktop(s.id)
     this.notifyJobs()
     this.dispatch(s, { type: 'aborted', reason })
+    this.emit(true)
     // Stopping means the user took over: the next steps they queued don't run either.
     const dropped = s.queued.length
     s.queued = []
