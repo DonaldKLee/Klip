@@ -37,3 +37,18 @@ export function narration(messages: readonly ChatMessage[]): string | null {
   }
   return null
 }
+
+/**
+ * How long a finished bubble stays up: long enough to read it at a glance. About 200
+ * words a minute (slower than reading a page, since the eye has to find the bubble first),
+ * plus a second and a half to notice it, between 4 and 15 seconds. Text without spaces
+ * counts one word per 6 characters, so a long unbroken string isn't read in a flash.
+ */
+export const READ_MS = { notice: 1500, perWord: 300, min: 4000, max: 15_000 } as const
+
+export function readingMs(text: string): number {
+  const t = text.trim()
+  if (!t) return 0
+  const words = Math.max(t.split(/\s+/).length, Math.ceil(t.length / 6))
+  return Math.min(READ_MS.max, Math.max(READ_MS.min, READ_MS.notice + words * READ_MS.perWord))
+}

@@ -6,9 +6,13 @@
  *
  * Klip is drawn in layers (KlipArt.tsx) from the shapes app/scripts/klip-sprites.py uses
  * for the sprites: it blinks, its eyes follow the pointer, and its tail waves when it's done.
+ * On the desktop (`pet`), an idle, awake Klip also acts like a pet: it breathes, swishes its
+ * tail, fidgets now and then (shared/pet.ts), and perks up with happy eyes and a fast wag
+ * when the pointer is over it. All of it stops the moment it gets work (tenet 1).
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { FIDGET_MS, nextFidget, type Fidget } from '@shared/pet'
 import type { CostumeId, HairId } from '@shared/achievements'
 import { eyesFor, type GhostStatus } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
@@ -77,6 +81,10 @@ interface GhostProps {
   mood?: Mood | null
   /** Wave the paperclip tail (it also waves on its own when the task is done). */
   wave?: boolean
+  /** On the desktop: idle play (breathing, tail swish, fidgets). */
+  pet?: boolean
+  /** The pointer is over it (desktop only): it perks up. */
+  hovered?: boolean
 }
 
 /**
@@ -94,7 +102,38 @@ function moodEyes(base: ArtEyes, status: GhostStatus, mood: Mood | null): ArtEye
 /** How long waking takes: half-open eyes, one stretch, and the effects fading out. */
 const WAKE_MS = 700
 
-export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false }: GhostProps) {
+function reducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+}
+
+/** An idle pet's occasional fidget, or null. Runs only while `on`; turning it off ends one at once. */
+function useFidget(on: boolean): Fidget | null {
+  const [fidget, setFidget] = useState<Fidget | null>(null)
+  useEffect(() => {
+    if (!on || reducedMotion()) {
+      setFidget(null)
+      return
+    }
+    let last: Fidget | null = null
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      const next = nextFidget(last, Math.random(), Math.random())
+      timer = setTimeout(() => {
+        last = next.kind
+        setFidget(next.kind)
+        timer = setTimeout(() => {
+          setFidget(null)
+          schedule()
+        }, FIDGET_MS[next.kind])
+      }, next.inMs)
+    }
+    schedule()
+    return () => clearTimeout(timer)
+  }, [on])
+  return fidget
+}
+
+export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false, pet = false, hovered = false }: GhostProps) {
   // Exhausted looks like OK: no droopy lids, sweat drop or slump, and no sparkles.
   const mood = moodProp === 'exhausted' ? 'ok' : moodProp
   // Effects need room to read: tiny avatars get the motion and eyelids only.
@@ -119,16 +158,21 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
     const t = setTimeout(() => setWokeFrom(null), WAKE_MS)
     return () => clearTimeout(t)
   }, [mood])
-  const eyes = wokeFrom ? 'half' : moodEyes(eyesFor(status), status, mood)
+  // Awake and idle on the desktop: free to play. Bored and asleep have their own motion.
+  const playing = pet && status === 'idle' && !wokeFrom && mood !== 'bored' && mood !== 'sleeping'
+  const perked = playing && hovered
+  const fidget = useFidget(playing && !hovered)
+  const eyes = wokeFrom ? 'half' : perked ? 'happy' : moodEyes(eyesFor(status), status, mood)
   const gaze = !locked && (eyes === 'open' || eyes === 'wide')
   // Every look at the same visual size, standing on the same baseline. The whole body
   // (sprite, hair, costume) scales together, so anchors stay put.
   const fit = { transform: `translate(${(g.fit.dx / 256) * 100}%, ${(g.fit.dy / 256) * 100}%) scale(${g.fit.scale})`, transformOrigin: '0 0' }
   return (
-    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} data-wake={wokeFrom ?? undefined} data-gaze={gaze || undefined} data-wave={wave || status === 'done' || undefined} style={{ width: size, height: size }} aria-hidden="true">
+    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} data-wake={wokeFrom ?? undefined} data-gaze={gaze || undefined} data-wave={wave || status === 'done' || undefined} data-pet={pet || undefined} data-play={playing || undefined} data-perk={perked || undefined} data-fidget={fidget ?? undefined} style={{ width: size, height: size }} aria-hidden="true">
       <span className="ghost__body">
         <span className="ghost__fit" style={fit}>
         <span className="ghost__pose">
+        <span className="ghost__breath">
         <span className="ghost__layer">
           <CostumeLayer id={costume} layer="back" g={g} />
         </span>
@@ -147,6 +191,7 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
             <MoodEffects mood={wokeFrom ?? mood} g={g} leaving={Boolean(wokeFrom)} />
           </span>
         )}
+        </span>
         </span>
         </span>
       </span>

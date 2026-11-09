@@ -195,6 +195,8 @@ export interface AppSnapshot {
   sessions: SessionView[]
   /** The ghost the panel is showing. */
   selectedId: string | null
+  /** The ghost whose chat is on screen right now (the panel is showing), or null. */
+  chatOpenFor: string | null
   /** The ghost holding the desktop, if any. */
   desktopHolderId: string | null
   setup: Setup

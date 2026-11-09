@@ -30,7 +30,7 @@ import { describeAction, formatAccelerator } from '../shared/describe'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
-import { narration } from './narration'
+import { narration, readingMs } from './narration'
 import { useStroll } from './wander'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 
@@ -189,6 +189,7 @@ export function Overlay() {
             mood={moodOf(snap, s, now, touched[s.id] ?? 0)}
             moodLine={moodText(snap, s, now)}
             onTouch={() => touch(s.id)}
+            chatOpen={snap.chatOpenFor ?? null}
             nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
             nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
             focusEndsAt={snap.proactive.settings.helperId === s.id ? (snap.proactive.focus?.endsAt ?? null) : null}
@@ -234,9 +235,43 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
   )
 }
 
-function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, onTouch, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; onTouch: () => void; onDragging: (d: boolean) => void }) {
+/**
+ * The bubble's text after the work ends, until it has had time to be read: from when the
+ * text last changed, at least 3 seconds after the end, and not while the pointer is on the
+ * ghost (plus 2 seconds after it leaves). A new task (or no text) ends it.
+ */
+function useLinger(working: boolean, text: string | null, hovered: boolean): string | null {
+  const [shown, setShown] = useState<{ text: string; until: number } | null>(null)
+  const changedAt = useRef(Date.now())
+  const lastText = useRef(text)
+  if (text !== lastText.current) {
+    lastText.current = text
+    changedAt.current = Date.now()
+  }
+  const wasWorking = useRef(working)
+  useEffect(() => {
+    const ended = wasWorking.current && !working
+    wasWorking.current = working
+    if (working || !text) setShown(null)
+    else if (ended) setShown({ text, until: Math.max(changedAt.current + readingMs(text), Date.now() + 3000) })
+  }, [working, text])
+  // Moving the pointer off the ghost leaves two more seconds to finish the line.
+  const hoverEnded = useRef(0)
+  useEffect(() => {
+    if (hovered) return () => void (hoverEnded.current = Date.now())
+  }, [hovered])
+  useEffect(() => {
+    if (!shown || hovered) return
+    const t = setTimeout(() => setShown(null), Math.max(0, shown.until - Date.now(), hoverEnded.current + 2000 - Date.now()))
+    return () => clearTimeout(t)
+  }, [shown, hovered])
+  return shown?.text ?? null
+}
+
+function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, chatOpen, onTouch, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; chatOpen: string | null; onTouch: () => void; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [drag, setDrag] = useState<Pos | null>(null)
+  const [hovered, setHovered] = useState(false)
   const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
 
   const placeRef = useRef<() => Pos | null>(() => null)
@@ -287,7 +322,11 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
   // Proactive moods are idle visuals only: a working helper shows only real work (tenet 1).
   const idleMood = working ? null : nudgeMood
   const showCaption = !approval && (working || ghost.status === 'done' || ghost.status === 'aborted' || ghost.status === 'error')
-  const say = showCaption ? narration(session.messages) : null
+  const said = narration(session.messages)
+  const linger = useLinger(showCaption, said, hovered)
+  // Working: what it's saying now. Finished: its last words stay up long enough to read
+  // (readingMs), and go as soon as its chat is on screen.
+  const say = showCaption ? said : linger && chatOpen !== session.id ? linger : null
   const area = areaFor(dest.to, SIZE, areas())
   const bubbleOnLeft = dest.to.x > area.x + area.width / 2
   const nearEdge = dest.to.x - area.x < EDGE_ROOM ? 'left' : area.x + area.width - dest.to.x - SIZE < EDGE_ROOM ? 'right' : undefined
@@ -322,7 +361,11 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
               tabIndex={-1}
               aria-label={`${session.name}: ${ghost.message}. ${moodLine}. Click to open.`}
               title={moodLine}
-              onPointerEnter={onTouch}
+              onPointerEnter={() => {
+                onTouch()
+                setHovered(true)
+              }}
+              onPointerLeave={() => setHovered(false)}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -332,7 +375,7 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
           </div>
         </div>

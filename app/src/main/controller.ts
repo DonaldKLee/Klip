@@ -491,6 +491,12 @@ export class Controller {
   async start(): Promise<void> {
     await this.bridge.listen()
     this.windows.onDisplaysChanged = () => this.emit()
+    this.windows.onPanelShownOrHidden = () => {
+      // Opening the chat reads its reply.
+      const s = this.selectedId ? this.sessions.get(this.selectedId) : undefined
+      if (s && this.windows.panelVisible()) s.unread = false
+      this.emit()
+    }
     this.windows.createOverlays()
     this.windows.createPanel()
     this.windows.createQuickBar()
@@ -590,6 +596,7 @@ export class Controller {
     return {
       sessions,
       selectedId: this.selectedId,
+      chatOpenFor: this.windows.panelVisible() ? this.selectedId : null,
       desktopHolderId: this.desktopHolderId,
       setup: this.setup,
       wardrobe: this.wardrobeState(),

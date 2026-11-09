@@ -79,6 +79,7 @@ export class Windows {
   private watchingDisplays = false
   /** Called after displays are added, removed or rearranged. */
   onDisplaysChanged: () => void = () => {}
+  onPanelShownOrHidden: () => void = () => {}
 
   displayBounds(): Rectangle {
     return screen.getPrimaryDisplay().bounds
@@ -192,6 +193,8 @@ export class Windows {
     win.on('focus', () => {
       this.panelFocusedAt = Date.now()
     })
+    // The overlay hides a finished ghost's bubble while its chat is on screen.
+    for (const ev of ['show', 'hide'] as const) win.on(ev as 'show', () => this.onPanelShownOrHidden())
     load(win, 'panel')
     this.panel = win
     return win
@@ -356,6 +359,10 @@ export class Windows {
 
   hidePanel(): void {
     if (this.panel?.isVisible()) this.panel.hide()
+  }
+
+  panelVisible(): boolean {
+    return Boolean(this.panel && !this.panel.isDestroyed() && this.panel.isVisible())
   }
 
   panelOpen(): boolean {

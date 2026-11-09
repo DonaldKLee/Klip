@@ -157,7 +157,8 @@
   }
 }
 
-.ghost[data-wave] .klip__tail {
+.ghost[data-wave] .klip__tail,
+.ghost[data-play][data-wave] .klip__tail {
   animation: klip-wag 0.9s var(--ease-wave) 3;
 }
 
@@ -206,8 +207,11 @@
   .ghost .ghost__badge,
   .ghost .klip__eye,
   .ghost .klip__drip,
-  .ghost .klip__tail {
+  .ghost .klip__tail,
+  .ghost .ghost__breath,
+  .ghost .klip__eyes {
     animation: none !important;
+    transition: none !important;
   }
 
   .ghost .klip__eyes {
@@ -230,6 +234,194 @@
   position: absolute;
   inset: 0;
   transform-origin: 50% 95%;
+}
+
+/* ---- Pet (desktop only, idle and awake; see Ghost.tsx and shared/pet.ts) ----
+ * One more wrapper inside the pose, so breathing and fidgets add to a mood's motion and
+ * the overlay's own float instead of replacing them.
+ */
+.ghost__breath {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 92%;
+}
+
+.ghost[data-play]:not([data-mood='energetic']) .ghost__breath {
+  animation: pet-breathe 3.6s ease-in-out infinite;
+}
+
+/* A lazy tail swish while it waits, like on the website, only slower. */
+.ghost[data-play] .klip__tail {
+  animation: pet-swish 3.2s ease-in-out infinite;
+}
+
+.ghost[data-pet][data-mood='bored'][data-status='idle'] .klip__tail {
+  animation: pet-swish 6.5s ease-in-out infinite;
+}
+
+/* Pointer over it: it perks up with a little hop, happy eyes and a fast wag. */
+.ghost[data-play][data-perk] .ghost__breath {
+  animation: pet-perk 520ms var(--ease-out) 1;
+}
+
+.ghost[data-play][data-perk] .klip__tail {
+  animation: klip-wag 0.7s var(--ease-wave) infinite;
+}
+
+/* Fidgets, one at a time, every 9 to 22 seconds. */
+.ghost[data-play][data-fidget='hop'] .ghost__breath {
+  animation: pet-hop 700ms var(--ease-out) 1;
+}
+
+.ghost[data-play][data-fidget='wiggle'] .ghost__breath {
+  animation: pet-wiggle 900ms ease-in-out 1;
+}
+
+.ghost[data-play][data-fidget='stretch'] .ghost__breath {
+  animation: pet-stretch 1300ms ease-in-out 1;
+}
+
+.ghost[data-play][data-fidget='look'] .klip__eyes {
+  animation: pet-look 2200ms ease-in-out 1;
+}
+
+.ghost[data-play][data-fidget='blink'] .klip__eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: pet-blink 600ms ease-in-out 1;
+}
+
+.ghost[data-play][data-fidget='flick'] .klip__tail {
+  animation: klip-wag 0.4s var(--ease-wave) 2;
+}
+
+/* A hop also swings the drips once, like legs landing. */
+.ghost[data-play][data-fidget='hop'] .klip__drip {
+  animation: klip-dangle 700ms ease-in-out 1;
+}
+
+/* Pressed: a quick squish under the pointer. */
+.overlay__button:active .ghost[data-pet] .ghost__breath {
+  animation: none;
+  transform: scale(1.06, 0.92);
+  transition: transform 90ms var(--ease-out);
+}
+
+@keyframes pet-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.018, 0.982);
+  }
+}
+
+@keyframes pet-swish {
+  0%,
+  100% {
+    transform: rotate(6deg);
+  }
+  50% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes pet-perk {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-7%) scale(0.96, 1.05);
+  }
+  70% {
+    transform: translateY(0) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pet-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateY(0) scale(1.06, 0.92);
+  }
+  50% {
+    transform: translateY(-12%) scale(0.95, 1.06);
+  }
+  80% {
+    transform: translateY(0) scale(1.05, 0.94);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pet-wiggle {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-6deg);
+  }
+  40% {
+    transform: rotate(5deg);
+  }
+  60% {
+    transform: rotate(-4deg);
+  }
+  80% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes pet-stretch {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  40% {
+    transform: scale(0.94, 1.08);
+  }
+  60% {
+    transform: scale(0.95, 1.07);
+  }
+  80% {
+    transform: scale(1.03, 0.97);
+  }
+}
+
+@keyframes pet-look {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  40% {
+    transform: translateX(-7px);
+  }
+  60%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+
+@keyframes pet-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  20%,
+  60% {
+    transform: scaleY(0.1);
+  }
+  40% {
+    transform: scaleY(1);
+  }
 }
 
 .ghost[data-mood='energetic'] .ghost__pose {

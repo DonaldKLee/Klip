@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '@shared/ipc'
-import { MAX_NARRATION, narration, plainText } from './narration'
+import { MAX_NARRATION, READ_MS, narration, plainText, readingMs } from './narration'
 
 const msg = (role: ChatMessage['role'], text: string, i = 0): ChatMessage => ({ id: `m${i}`, role, text, at: i })
 
@@ -24,6 +24,28 @@ describe('narration', () => {
         if (n === null) return
         expect(n.length).toBeLessThanOrEqual(MAX_NARRATION)
         if (plainText(t).length > MAX_NARRATION) expect(n.endsWith('…')).toBe(true)
+      }),
+    )
+  })
+})
+
+describe('readingMs', () => {
+  it('gives a short line the minimum and a full bubble about ten seconds', () => {
+    expect(readingMs('Done.')).toBe(READ_MS.min)
+    const full = 'Filed the receipt in Receipts and filled in the expense form with the three totals from the PDF. Nothing was submitted; the Submit button is waiting for you to check the numbers first.'
+    expect(readingMs(full)).toBeGreaterThan(9000)
+    expect(readingMs(full)).toBeLessThanOrEqual(READ_MS.max)
+    expect(readingMs('   ')).toBe(0)
+  })
+
+  it('never goes down as the text gets longer, and stays in bounds', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 400 }), fc.string({ maxLength: 200 }), (a, more) => {
+        if (!a.trim()) return
+        const n = readingMs(a)
+        expect(n).toBeGreaterThanOrEqual(READ_MS.min)
+        expect(n).toBeLessThanOrEqual(READ_MS.max)
+        expect(readingMs(`${a} ${more}`)).toBeGreaterThanOrEqual(n)
       }),
     )
   })
