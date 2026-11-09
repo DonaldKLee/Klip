@@ -466,6 +466,8 @@ export class Controller {
   openGhost(id: unknown): void {
     if (typeof id !== 'string' || !this.sessions.has(id)) return
     this.sessions.get(id)?.touch()
+    // The same click arriving twice must not open the chat and then close it.
+    if (this.windows.panelJustShown() && this.selectedId === id) return
     if (this.selectedId === id && this.windows.panelOpen()) {
       this.windows.togglePanel()
       return

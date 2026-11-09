@@ -21,6 +21,8 @@ import type { WindowKind } from '@shared/project'
 const PANEL_WIDTH = 860
 const PANEL_HEIGHT = 720
 const PANEL_MARGIN = 48
+/** A second open/toggle this soon after the panel showed is ignored. */
+const PANEL_SETTLE_MS = 600
 const QUICK_WIDTH = 640
 const QUICK_MIN_HEIGHT = 64
 const QUICK_MAX_HEIGHT = 520
@@ -307,6 +309,7 @@ export class Windows {
    */
   showPanel(focus = true, view: 'chat' | 'settings' = 'chat'): void {
     const win = this.panel ?? this.createPanel()
+    this.panelShownAt = Date.now()
     if (!win.isVisible()) this.placePanel()
     if (focus) {
       win.show()
@@ -317,8 +320,21 @@ export class Windows {
     } else win.showInactive()
   }
 
+  /** When the panel was last asked to show. */
+  private panelShownAt = 0
+
+  /**
+   * The panel was shown a moment ago. A second "open" signal in that window (a doubled click, the
+   * app activating because the panel took focus, a key repeat) is the same gesture, and treating
+   * it as "toggle" would close the panel it just opened.
+   */
+  panelJustShown(): boolean {
+    return Date.now() - this.panelShownAt < PANEL_SETTLE_MS
+  }
+
   togglePanel(): void {
     const win = this.panel
+    if (this.panelJustShown()) return
     if (win && win.isVisible() && win.isFocused()) win.hide()
     else this.showPanel(true)
   }
