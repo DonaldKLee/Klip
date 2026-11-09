@@ -22,3 +22,6 @@ __pycache__/
 # Website
 site/.next/
 site/out/
+
+# Local Claude Code settings
+.claude/
