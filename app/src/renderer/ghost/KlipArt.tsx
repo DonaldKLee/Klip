@@ -38,7 +38,13 @@ const COLORS: Record<LookId, { body: string; clip: string }> = {
 /** The paperclip in its own units: outer loop on top, inner loop at the bottom. */
 const CLIP = 'M0 340V70A70 70 0 0 1 140 70V400A46 46 0 0 1 48 400V150'
 
-export function KlipArt({ look, eyes, className }: { look: LookId; eyes: ArtEyes; className?: string }) {
+/** Two little feet that hang under the body and swing, for a helper sitting on a ledge. */
+const FEET: readonly [number, number, number][] = [
+  [39, 226, 0],
+  [97, 236, 1],
+]
+
+export function KlipArt({ look, eyes, className, feet = false }: { look: LookId; eyes: ArtEyes; className?: string; feet?: boolean }) {
   const { body, clip } = COLORS[look]
   return (
     <svg className={className} viewBox="0 0 256 256" aria-hidden="true">
@@ -47,6 +53,17 @@ export function KlipArt({ look, eyes, className }: { look: LookId; eyes: ArtEyes
           <path d={CLIP} fill="none" stroke={clip} strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
         </g>
       </g>
+      {feet && (
+        <g className="klip__feet" fill={body}>
+          {FEET.map(([cx, y, n]) => (
+            <g key={cx} className="klip__foot" data-foot={n}>
+              <rect x={cx - 12} y={y} width={24} height={20} rx={10} />
+              {/* A darker toe cap, so it reads as a foot and not a drip. */}
+              <rect x={cx - 12} y={y + 13} width={24} height={7} rx={3.5} fill={INK} opacity={0.22} />
+            </g>
+          ))}
+        </g>
+      )}
       <g fill={body}>
         {BODY.map(([x0, y0, x1, y1, r]) => (
           <rect key={`${x0}-${y0}`} x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={r} />

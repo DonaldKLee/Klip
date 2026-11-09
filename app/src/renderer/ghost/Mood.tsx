@@ -4,7 +4,7 @@
  *
  * - energetic: sparkles by the head
  * - ok: nothing
- * - exhausted: droopy eyelids and a sweat drop
+ * - exhausted: drawn as ok (Ghost.tsx); a tired face is a downer, so low energy is text only
  * - bored: half-closed eyelids and a "…" thought
  * - sleeping: closed eyes and sharp z's drifting up
  *

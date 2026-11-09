@@ -465,6 +465,7 @@ export class Controller {
   /** Clicking a ghost on the desktop: show its chat, or hide the panel if it is already showing. */
   openGhost(id: unknown): void {
     if (typeof id !== 'string' || !this.sessions.has(id)) return
+    this.sessions.get(id)?.touch()
     if (this.selectedId === id && this.windows.panelOpen()) {
       this.windows.togglePanel()
       return

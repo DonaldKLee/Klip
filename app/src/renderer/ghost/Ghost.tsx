@@ -80,21 +80,25 @@ interface GhostProps {
 
 /**
  * Eyes for a mood. Sleeping and bored are idle moods, so they show only while nothing is
- * happening (tenet 1); tiredness (usage limits) shows whenever the eyes are plain open.
+ * happening (tenet 1). Low energy (usage limits) is said in text and the energy chip only:
+ * a tired-looking helper is a downer, so it keeps its normal happy face.
  */
 function moodEyes(base: ArtEyes, status: GhostStatus, mood: Mood | null): ArtEyes {
   if (base !== 'open') return base
   if (mood === 'sleeping' && (status === 'idle' || status === 'offline')) return 'asleep'
   if (mood === 'bored' && status === 'idle') return 'half'
-  if (mood === 'exhausted') return 'droopy'
   return base
 }
 
-export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood = null, wave = false }: GhostProps) {
+export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false }: GhostProps) {
+  // Exhausted looks like OK: no droopy lids, sweat drop or slump, and no sparkles.
+  const mood = moodProp === 'exhausted' ? 'ok' : moodProp
   // Effects need room to read: tiny avatars get the motion and eyelids only.
   const effects = size >= 40
   const icon = badge ? BADGES[status] : undefined
   const g = KLIP_GEOMETRY[look]
+  // Bored or asleep, it sits on the ledge of the screen and lets its feet dangle.
+  const sitting = status === 'idle' && (mood === 'bored' || mood === 'sleeping')
   const eyes = moodEyes(eyesFor(status), status, mood)
   const gaze = !locked && (eyes === 'open' || eyes === 'wide')
   // Every look at the same visual size, standing on the same baseline. The whole body
@@ -111,7 +115,7 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
         <span className="ghost__layer">
           <HairLayer id={hair} layer="back" g={g} />
         </span>
-        <KlipArt className="ghost__sprite" look={look} eyes={eyes} />
+        <KlipArt className="ghost__sprite" look={look} eyes={eyes} feet={sitting} />
         <span className="ghost__layer">
           <HairLayer id={hair} layer="front" g={g} />
         </span>

@@ -151,6 +151,9 @@ export function Overlay() {
   const interactive = useRef(false)
   const dragging = useRef(false)
   const now = useNow()
+  // When each ghost was last hovered or clicked: that wakes it, and the sleep timer starts over.
+  const [touched, setTouched] = useState<Record<string, number>>({})
+  const touch = (id: string) => setTouched((t) => (Date.now() - (t[id] ?? 0) < 1000 ? t : { ...t, [id]: Date.now() }))
 
   useEffect(() => startGaze(), [])
 
@@ -183,8 +186,9 @@ export function Overlay() {
             tip={snap.proactive.nudge?.helperId === s.id ? { shown: snap.proactive.shownToday, perDay: snap.proactive.dailyCap } : null}
             cue={snap.proactive.cue?.helperId === s.id ? snap.proactive.cue.text : null}
             mode={s.mode}
-            mood={moodOf(snap, s, now)}
+            mood={moodOf(snap, s, now, touched[s.id] ?? 0)}
             moodLine={moodText(snap, s, now)}
+            onTouch={() => touch(s.id)}
             nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
             nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
             focusEndsAt={snap.proactive.settings.helperId === s.id ? (snap.proactive.focus?.endsAt ?? null) : null}
@@ -230,7 +234,7 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
   )
 }
 
-function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; onDragging: (d: boolean) => void }) {
+function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, onTouch, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; onTouch: () => void; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [drag, setDrag] = useState<Pos | null>(null)
   const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
@@ -240,12 +244,14 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
   const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
   const leg = useStroll(strolling && resting && !reducedMotion(), strollLevel, session.home, SIZE, (p) => areaFor(p, SIZE, areas()), () => placeRef.current())
   const dest = leg && resting ? { to: clamp(leg.to), ms: leg.ms } : destination(ghost, session.home)
+  const walking = Boolean(leg && resting)
   const motion = useGhostMotion(dest, drag)
   placeRef.current = motion.current
   const { effects, remove } = useEffects(ghost)
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const pos = motion.current()
+    onTouch()
     if (!pos || session.taskRunning || e.button !== 0) return
     dragStart.current = { pointer: { x: e.clientX, y: e.clientY }, origin: pos, moved: false }
     onDragging(true)
@@ -316,6 +322,7 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
               tabIndex={-1}
               aria-label={`${session.name}: ${ghost.message}. ${moodLine}. Click to open.`}
               title={moodLine}
+              onPointerEnter={onTouch}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -325,7 +332,7 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
           </div>
         </div>

@@ -14,10 +14,11 @@ export function useNow(ms = 15_000): number {
   return now
 }
 
-export function moodOf(snap: AppSnapshot, s: SessionView, now: number): Mood {
+/** `touchedAt`: when the user last hovered or clicked it; that wakes it like work does. */
+export function moodOf(snap: AppSnapshot, s: SessionView, now: number, touchedAt = 0): Mood {
   const agent = s.backend ?? snap.setup.selected
   const energy = agent ? energyFor(usedNow(snap.usage?.[agent], now)) : null
-  return moodFor(s.ghost.status, s.idleSince, now, energy)
+  return moodFor(s.ghost.status, s.idleSince === null ? null : Math.max(s.idleSince, touchedAt), now, energy)
 }
 
 /** The limit this helper's battery shows: its agent CLI's shortest window (see shownWindow). */

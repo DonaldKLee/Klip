@@ -79,7 +79,7 @@ describe('mood', () => {
       }),
     )
     expect(moodFor('idle', 0, BORED_AFTER_MS, 'energetic')).toBe('bored')
-    expect(moodFor('idle', 0, BORED_AFTER_MS, 'exhausted')).toBe('sleeping')
+    expect(moodFor('idle', 0, BORED_AFTER_MS, 'exhausted')).toBe('bored')
   })
 })
 

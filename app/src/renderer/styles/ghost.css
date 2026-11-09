@@ -94,6 +94,31 @@
   transform-origin: 180px 184px;
 }
 
+/* Dangling feet: swing from the top, one a half-beat behind the other. */
+.klip__foot {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: klip-dangle 2.8s ease-in-out infinite;
+}
+
+.klip__foot[data-foot='1'] {
+  animation-delay: -1.4s;
+}
+
+.ghost[data-mood='sleeping'] .klip__foot {
+  animation-duration: 5.6s;
+}
+
+@keyframes klip-dangle {
+  0%,
+  100% {
+    transform: rotate(9deg);
+  }
+  50% {
+    transform: rotate(-9deg);
+  }
+}
+
 .ghost[data-wave] .klip__tail {
   animation: klip-wag 0.9s var(--ease-wave) 3;
 }
@@ -142,6 +167,7 @@
   .ghost .ghost__sprite,
   .ghost .ghost__badge,
   .ghost .klip__eye,
+  .ghost .klip__foot,
   .ghost .klip__tail {
     animation: none !important;
   }
