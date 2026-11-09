@@ -16,7 +16,7 @@ import { Routines } from './Routines'
 import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
-const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden']
+const BLOCKED = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'Alacritty', 'kitty', 'WezTerm', 'Hyper', 'Tabby', 'Keychain Access', 'System Settings', 'Passwords', '1Password', 'Bitwarden', 'LastPass', 'Dashlane', 'Enpass', 'KeePassXC', 'Script Editor', 'Automator', 'Console', 'Activity Monitor', 'Shortcuts']
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
 export type SettingsPage = 'agent' | 'app' | 'permissions' | 'approvals' | 'proactive' | 'routines' | 'usage' | 'safety' | 'data' | 'labs'
@@ -26,8 +26,8 @@ const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => Re
   app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   usage: { title: 'Usage', about: 'How much of your AI app’s limit is left. An agent’s battery shows the same.', Icon: TokenIcon },
-  proactive: { title: 'Proactive', about: 'An agent that notices what you’re doing and nudges you now and then.', Icon: SparkleIcon },
-  routines: { title: 'Routines', about: 'Things proactive mode does by itself when something happens.', Icon: ListIcon },
+  proactive: { title: 'Tips', about: 'Klip offers a hand when it can help: once, at a good moment, and less often each time you say no.', Icon: SparkleIcon },
+  routines: { title: 'Routines', about: 'Every tip, and the ones you make yourself. Each runs when something happens.', Icon: ListIcon },
   permissions: { title: 'Permissions', about: 'What macOS lets agents do. Chat works without these; Remote control and About my screen need both.', Icon: LockIcon },
   data: { title: 'Privacy', about: 'What Klip keeps on this Mac, and how to clear it.', Icon: EyeOffIcon },
   safety: { title: 'Safety', about: 'Rules every agent follows, whatever its settings.', Icon: ShieldIcon },
@@ -36,7 +36,7 @@ const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => Re
 
 const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: 'Agents', pages: ['agent', 'app', 'approvals', 'usage'] },
-  { label: 'Proactive', pages: ['proactive', 'routines'] },
+  { label: 'Tips', pages: ['proactive', 'routines'] },
   { label: 'This Mac', pages: ['permissions', 'data', 'safety'] },
   { label: 'More', pages: ['labs'] },
 ]
@@ -128,7 +128,7 @@ function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: A
     case 'usage':
       return <UsagePage snap={snap} />
     case 'safety':
-      return <SafetyPage />
+      return <SafetyPage abortMs={snap.abortMs ?? []} />
     case 'data':
       return <DataPage session={session} />
     case 'labs':
@@ -272,7 +272,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
       </ul>
       {confirmFree && (
         <div className="confirm" role="alertdialog" aria-label="Confirm Full access">
-          <span>Agents will send, submit, pay and delete without asking first.</span>
+          <span>Agents will send, submit, pay and delete without asking first. Cards already showing still need your answer.</span>
           <button type="button" className="btn btn--secondary btn--small" onClick={() => setConfirmFree(false)}>
             Cancel
           </button>
@@ -288,7 +288,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
           </button>
         </div>
       )}
-      <p className="pagefoot__note">Blocked apps, password fields and task limits stay on. Esc or Stop always stops an agent.</p>
+      <p className="pagefoot__note">Blocked apps, terminals, password fields and task limits stay on. Esc or Stop always stops an agent.</p>
     </>
   )
 }
@@ -363,11 +363,15 @@ function UsagePage({ snap }: { snap: AppSnapshot }) {
   )
 }
 
-function SafetyPage() {
+function SafetyPage({ abortMs }: { abortMs: number[] }) {
+  const [timing, setTiming] = useState(false)
+  const sorted = [...abortMs].sort((a, b) => a - b)
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)]! : null
   const facts: [string, string][] = [
-    ['Always off-limits', `${BLOCKED.join(', ')}, password fields, and Klip itself.`],
+    ['Always off-limits', `${BLOCKED.join(', ')}, terminals inside code editors, password fields, and Klip itself.`],
+    ['In code editors', 'Return and paste need your OK whenever Klip can’t tell what has focus, even with Full access.'],
     ['Important steps', `Send, Submit, Pay, Delete, pressing Return, ⌘Q and ⌘W, and anything in ${ASK_APPS.join(', ')}.`],
-    ['Limits per task', '120 steps, 10 minutes, or 5 failures in a row.'],
+    ['Limits per task', '120 steps, 10 minutes, 5 failures in a row, or 10 sends.'],
     ['One at a time', 'Up to five agents can chat. Only one uses your mouse and keyboard at a time.'],
     ['Take back control', 'Press Esc or move the mouse. ⌥⌘. stops every agent.'],
   ]
@@ -379,6 +383,17 @@ function SafetyPage() {
           <span className="irow__help">{v}</span>
         </li>
       ))}
+      <li className="irow irow--stack">
+        <label className="irow__check">
+          <input type="checkbox" checked={timing} onChange={(e) => setTiming(e.target.checked)} />
+          <span className="irow__label">Show takeover speed</span>
+        </label>
+        {timing && (
+          <span className="irow__help">
+            {median === null ? 'No takeovers yet this session.' : `Last ${sorted.length}: median ${median} ms, slowest ${sorted.at(-1)} ms. It is measured from when Klip is told to stop until the interrupted action reports back.`}
+          </span>
+        )}
+      </li>
     </ul>
   )
 }

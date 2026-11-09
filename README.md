@@ -2,7 +2,7 @@
 
 Up to five ghosts live at the edge of your Mac's screen, each with its own Halloween name, color and conversation. Give one a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc or move the mouse and it lets go.
 
-Klip has no AI of its own. It drives the agent CLI you already use (Kiro CLI, or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
+Klip has no AI of its own. It drives the agent CLI you already use (Kiro CLI, Claude Code or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
 
 Built for Kiroween 2026, Resurrection category: the 1990s desktop assistant, finally doing the work.
 
@@ -13,6 +13,7 @@ Built for Kiroween 2026, Resurrection category: the 1990s desktop assistant, fin
 - [uv](https://docs.astral.sh/uv/) (`brew install uv`). It installs Python 3.12 for ghost-hands on first run.
 - One agent CLI, installed and signed in:
   - [Kiro CLI](https://kiro.dev/cli): `kiro-cli login`, or set `KIRO_API_KEY`
+  - or Claude Code: `claude` (sign in on first run)
   - or Codex CLI: `codex login`
 
 ## Run it
@@ -54,7 +55,7 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 
 **Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it.
 
-**Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time. The others are told the desktop is busy and keep chatting. Only your first helper rests on the desktop, in a bottom corner; drag helpers in the panel to reorder them, and hover one for the eye that shows or hides it.
+**Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time. The others are told the desktop is busy and keep chatting. Visible helpers rest side by side along a bottom corner, one slot each. Drag one to the other side of the screen and they all move there. Drag helpers in the panel to reorder them, and hover one for the eye that shows or hides it.
 
 **Not in your screenshots.** The ghosts are hidden from screenshots you take, and ghost-hands leaves Klip's windows out of the screenshots it sends the model. Some screen-recording and screen-sharing apps on macOS 15 and later can still show them.
 
@@ -66,9 +67,9 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 | Every step | every click, keystroke and scroll |
 | Run free (Settings → Advanced, after a confirmation) | nothing. Only helpers set to "Same as Settings" |
 
-Templates never run free. Blocked apps, password fields and the per-task limits apply in every setting.
+Templates never run free. Blocked apps, terminals, password fields and the per-task limits apply in every setting.
 
-**Blocked:** Terminal and other terminals, Keychain Access, System Settings, password managers, password fields, and Klip itself.
+**Blocked:** Terminal and other terminals, including ones inside code editors, Keychain Access, System Settings, password managers, password fields, and Klip itself. In a code editor, Return and paste need your OK whenever Klip can't tell what has focus, even with Full access. This stops agents typing into a terminal; it isn't a sandbox, and an editor can still run things other ways, such as tasks.
 **Important steps:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
 **Limits per task:** 120 actions, 10 minutes, or 5 failures in a row.
 
@@ -84,13 +85,21 @@ Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-
 
 **Shortcuts.** ⌘1–⌘5 pick a helper, ⌘/ lists every shortcut, and ⌥⌘. stops every helper. The menu bar icon shows each helper's status.
 
+**Quick bar.** ⌥Space from any app opens a small box to type a task or ask about your screen ("About my screen" only looks, never acts). Replies and approvals show right there. ⌘R turns remote control on for that helper.
+
+**Dictation.** ⌥⇧Space to talk and again to send. Speech is turned into text on this Mac and goes only into your message box.
+
+**Attachments and math.** Paste or drop up to 6 files (10 MB each) into a message; the helper is told where they are. Replies render Markdown and math (KaTeX).
+
+**Tips (proactive mode).** Off until you read a short pact and switch it on in Settings → Tips. Then a helper can notice a few local facts (which app is in front, how long since you typed, how often you copy between apps) and offer one specific thing, at a pause, a few times a day. It backs off each time you say no: a day, 3 days, a week, a month, then it stops. Tips are grouped (Helping hand, Productivity, Focus, Health, Shortcut tips); each group is one switch. What it noticed is forgotten when you close the lid, lock, sleep or quit. Details: [docs/09](docs/09-proactive-mode-hld.md), [docs/10](docs/10-proactive-mode-lld.md), [docs/11](docs/11-clippy-reborn.md), [docs/12](docs/12-proactive-settings-and-motion.md).
+
 **Labs.** Team up (one helper leads and hands parts of a task to the others) is off by default. Turn it on in Settings → Advanced → Labs.
 
 ## Tests
 
 ```sh
-cd ghost-hands && uv run python -m pytest   # coordinate mapping, key combos, actuator safety, bridge
-cd app && npm test                          # policy, protocol, ghost state machine, achievements
+cd ghost-hands && uv run python -m pytest   # 110 tests: coordinate mapping, key combos, actuator safety, bridge, sensing
+cd app && npm test                          # 302 tests (29 files): policy, protocol, ghost state machine, tips, recipes
 cd app && npm run typecheck
 ```
 

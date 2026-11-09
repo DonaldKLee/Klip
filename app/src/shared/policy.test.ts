@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_POLICY, evaluate, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
+import { DEFAULT_POLICY, effectiveModeForTask, evaluate, isSendLike, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
 import type { Action, AppRef, TargetRef } from './protocol'
 
 const SAFE_APPS: AppRef[] = [
@@ -9,6 +9,8 @@ const SAFE_APPS: AppRef[] = [
   { name: 'Preview', bundleId: 'com.apple.Preview', pid: 503 },
 ]
 const SELF_PID = 900
+const EDITOR = { name: 'VS Code', bundleId: 'com.microsoft.VSCode', pid: 800 }
+const EDITOR_FIELD: TargetRef = { role: 'AXTextArea', label: 'hello • Untitled-1', secure: false }
 
 const appArb = fc.oneof(
   fc.constantFrom(...SAFE_APPS),
@@ -49,6 +51,7 @@ const okCtx = (over: Partial<PolicyContext> = {}): PolicyContext => ({
   taskStartedAt: 0,
   now: 1000,
   consecutiveErrors: 0,
+  sendsThisTask: 0,
   selfPids: [SELF_PID],
   mode: 'ask_risky',
   desktopBusy: false,
@@ -56,6 +59,53 @@ const okCtx = (over: Partial<PolicyContext> = {}): PolicyContext => ({
 })
 
 describe('policy engine properties', () => {
+  const typing = (o: Partial<Extract<Action, { kind: 'type' }>> = {}): Action => ({ kind: 'type', app: EDITOR, target: EDITOR_FIELD, textLength: 5, hasNewline: false, ...o })
+  const pressing = (keys: string, o: Partial<Extract<Action, { kind: 'keys' }>> = {}): Action => ({ kind: 'keys', app: EDITOR, target: EDITOR_FIELD, keys, ...o })
+  const editorApp = fc.constantFrom(...DEFAULT_POLICY.editorApps, 'com.jetbrains.intellij', 'com.jetbrains.pycharm').map((bundleId) => ({ name: 'Editor', bundleId, pid: 800 }))
+  const textArb = fc.boolean().chain((hasNewline) => fc.constant({ textLength: 5, hasNewline }))
+  const keysArb = fc.constantFrom('return', 'cmd+return', 'cmd+v', 'cmd+a', 'ctrl+c', 'ctrl+m', 'up')
+
+  it('never lets input reach a terminal, in any app or mode', () => {
+    fc.assert(
+      fc.property(fc.oneof(editorApp, fc.constantFrom(...SAFE_APPS)), modeArb, textArb, keysArb, (app, mode, text, keys) => {
+        const target = { role: 'AXTextField', label: '', secure: false, terminal: true }
+        expect(evaluate(typing({ app, target, ...text }), DEFAULT_POLICY, okCtx({ mode }))).toMatchObject({ decision: 'deny', rule: 'editor_terminal' })
+        expect(evaluate(pressing(keys, { app, target }), DEFAULT_POLICY, okCtx({ mode }))).toMatchObject({ decision: 'deny', rule: 'editor_terminal' })
+      }),
+    )
+  })
+
+  it('reads a terminal label in an editor, without catching a file with a similar name', () => {
+    const mode = 'run_free'
+    for (const label of ['Terminal', 'Terminal 1, zsh', 'terminal 12, bash']) {
+      expect(evaluate(typing({ target: { role: 'AXTextField', label, secure: false } }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('editor_terminal')
+    }
+    for (const label of ['terminal.ts • klip', 'Terminal notes', 'hello • Untitled-1']) {
+      expect(evaluate(typing({ target: { role: 'AXTextArea', label, secure: false } }), DEFAULT_POLICY, okCtx({ mode })).decision).toBe('allow')
+    }
+    expect(evaluate(typing({ app: SAFE_APPS[0]!, target: { role: 'AXTextField', label: 'Terminal', secure: false } }), DEFAULT_POLICY, okCtx({ mode })).decision).toBe('allow')
+  })
+
+  it('never lets Full access wave through what could run a command when focus is unknown', () => {
+    const unknown = fc.constantFrom<TargetRef | null>(null, { role: 'AXWebArea', label: '', secure: false }, { role: 'AXStaticText', label: '', secure: false })
+    fc.assert(
+      fc.property(editorApp, unknown, modeArb, fc.constantFrom('return', 'cmd+return', 'shift+return', 'cmd+v', 'cmd+shift+v', 'ctrl+m', 'ctrl+j'), (app, target, mode, keys) => {
+        expect(evaluate(pressing(keys, { app, target }), DEFAULT_POLICY, okCtx({ mode }))).toMatchObject({ decision: 'ask', rule: 'editor_unknown_focus' })
+        expect(evaluate(typing({ app, target, hasNewline: true }), DEFAULT_POLICY, okCtx({ mode }))).toMatchObject({ decision: 'ask', rule: 'editor_unknown_focus' })
+      }),
+    )
+  })
+
+  it('leaves ordinary editing alone', () => {
+    expect(evaluate(typing({ hasNewline: true }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    expect(evaluate(pressing('cmd+v'), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    expect(evaluate(pressing('return'), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    expect(evaluate(typing({ target: null }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    expect(evaluate(pressing('cmd+a', { target: null }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    // Outside an editor, unknown focus changes nothing.
+    expect(evaluate(pressing('return', { app: SAFE_APPS[0]!, target: null }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+  })
+
   it('never allows anything in a blocked app', () => {
     fc.assert(
       fc.property(actionArb, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (action, bundleId) => {
@@ -225,5 +275,78 @@ describe('policy engine examples', () => {
     expect(evaluate(drag({ dropApp: { name: 'Klip', bundleId: 'x', pid: SELF_PID } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
     expect(evaluate(drag({ dropTarget: { role: 'AXTextField', label: 'Password', secure: true } }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('deny')
     expect(evaluate(drag({ dropApp: { name: 'Mail', bundleId: 'com.apple.mail', pid: 530 } }), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
+  })
+})
+
+describe('safety hardening (.kiro/specs/safety-hardening)', () => {
+  const safari = SAFE_APPS[0]!
+  const click = (over: Partial<Extract<Action, { kind: 'click' }>> = {}): Action => ({ kind: 'click', app: safari, target: { role: 'AXButton', label: 'Next', secure: false }, point: { x: 10, y: 10 }, button: 'left', count: 1, ...over })
+  const sendButton = (label = 'Send'): Action => click({ target: { role: 'AXButton', label, secure: false } })
+  const nonInput = (a: Action) => a.kind === 'observe' || a.kind === 'wait'
+
+  it('a task without Esc never gets an outright allow for input, in any mode', () => {
+    fc.assert(
+      fc.property(actionArb, modeArb, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode: effectiveModeForTask(mode, false) }))
+        if (!nonInput(action) && v.decision !== 'deny') expect(v.decision).toBe('ask')
+      }),
+    )
+    fc.assert(
+      fc.property(modeArb, (mode) => {
+        expect(effectiveModeForTask(mode, true)).toBe(mode)
+      }),
+    )
+    expect(effectiveModeForTask('run_free', false)).toBe('ask_every')
+    expect(effectiveModeForTask('ask_every', false)).toBe('ask_every')
+  })
+
+  it('a click or drag on something Klip cannot read asks before important steps', () => {
+    const unknown = click({ target: null })
+    expect(evaluate(unknown, DEFAULT_POLICY, okCtx())).toMatchObject({ decision: 'ask', rule: 'unknown_target' })
+    expect(evaluate(unknown, DEFAULT_POLICY, okCtx({ mode: 'ask_every' })).decision).toBe('ask')
+    expect(evaluate(unknown, DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    const drag: Action = { kind: 'drag', app: safari, target: null, dropApp: safari, dropTarget: { role: 'AXButton', label: 'Folder', secure: false }, from: { x: 1, y: 1 }, to: { x: 2, y: 2 }, holdMs: 100, durationMs: 300, endHoldMs: 100 }
+    expect(evaluate(drag, DEFAULT_POLICY, okCtx())).toMatchObject({ decision: 'ask', rule: 'unknown_target' })
+    // The reason never carries on-screen text.
+    expect(evaluate(unknown, DEFAULT_POLICY, okCtx()).reason).not.toMatch(/Next/)
+  })
+
+  it('an unknown target never lifts a deny: blocked apps and terminals still win', () => {
+    fc.assert(
+      fc.property(modeArb, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
+        const a = click({ app: { name: 'X', bundleId, pid: 610 }, target: null })
+        expect(evaluate(a, DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+      }),
+    )
+  })
+
+  it('a target Klip can read is judged exactly as before', () => {
+    expect(evaluate(click(), DEFAULT_POLICY, okCtx()).decision).toBe('allow')
+    expect(evaluate(sendButton(), DEFAULT_POLICY, okCtx()).decision).toBe('ask')
+  })
+
+  it('the block list has no repeats and only well-formed bundle ids', () => {
+    const ids = DEFAULT_POLICY.blockedApps
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/)
+    for (const id of ['org.alacritty', 'net.kovidgoyal.kitty', 'com.github.wez.wezterm', 'com.lastpass.LastPass', 'org.keepassxc.keepassxc', 'com.apple.ScriptEditor2', 'com.apple.Automator', 'com.apple.Console', 'com.apple.ActivityMonitor', 'com.apple.shortcuts']) {
+      expect(evaluate({ kind: 'observe', app: { name: id, bundleId: id, pid: 620 }, screenshot: false }, DEFAULT_POLICY, okCtx()).decision).toBe('deny')
+    }
+  })
+
+  it('past the send limit a send-like step is denied in every mode, and below it nothing changes', () => {
+    const limit = DEFAULT_POLICY.limits.maxSendsPerTask
+    const mail = { name: 'Mail', bundleId: 'com.apple.mail', pid: 630 }
+    const sends: Action[] = [sendButton('Send'), sendButton('Submit'), sendButton('Reply all'), { kind: 'keys', app: mail, target: null, keys: 'cmd+return' }]
+    fc.assert(
+      fc.property(fc.constantFrom(...sends), modeArb, fc.integer({ min: limit, max: limit + 50 }), (a, mode, n) => {
+        expect(isSendLike(a, DEFAULT_POLICY)).toBe(true)
+        expect(evaluate(a, DEFAULT_POLICY, okCtx({ mode, sendsThisTask: n }))).toMatchObject({ decision: 'deny', rule: 'limit_sends' })
+        expect(evaluate(a, DEFAULT_POLICY, okCtx({ mode, sendsThisTask: limit - 1 })).decision).not.toBe('deny')
+      }),
+    )
+    // Things that are not sends are untouched by the limit.
+    expect(evaluate(click(), DEFAULT_POLICY, okCtx({ sendsThisTask: limit + 5 })).decision).toBe('allow')
+    expect(isSendLike(click(), DEFAULT_POLICY)).toBe(false)
   })
 })

@@ -26,6 +26,12 @@ export interface GhostState {
   actionId: string | null
   /** Where the ghost should fly to (screen points), while moving or acting. */
   target: Point | null
+  /**
+   * Where the ghost last worked, kept through the pauses between actions and until the
+   * result line has been read (`settle`). A working ghost stays with its work instead of
+   * flying home between steps; null means it rests at its dock.
+   */
+  perch: Point | null
   /** How long the glide takes, so the ghost arrives with the cursor. */
   glideMs: number | null
   /** Kind of the action in flight (click, type, keys...), for its animation. */
@@ -54,6 +60,7 @@ export const INITIAL_GHOST: GhostState = {
   taskActive: false,
   actionId: null,
   target: null,
+  perch: null,
   glideMs: null,
   actionKind: null,
   actionDetail: null,
@@ -89,7 +96,12 @@ const ABORT_MESSAGES: Record<string, string> = {
 }
 
 function idleState(message = 'Ready. Click the ghost to give it a task.'): GhostState {
-  return { status: 'idle', taskActive: false, actionId: null, target: null, glideMs: null, actionKind: null, actionDetail: null, message }
+  return { status: 'idle', taskActive: false, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, message }
+}
+
+/** A finished task: the ghost stays where it worked while its result line shows. */
+function finished(state: GhostState, status: 'done' | 'error' | 'aborted', message: string): GhostState {
+  return { ...idleState(message), status, perch: state.perch }
 }
 
 function working(state: GhostState, patch: Partial<GhostState>): GhostState {
@@ -104,12 +116,12 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
       return { ...INITIAL_GHOST, message: event.message }
     case 'task.started':
       if (state.status === 'offline') return state
-      return { status: 'thinking', taskActive: true, actionId: null, target: null, glideMs: null, actionKind: null, actionDetail: null, message: 'Thinking' }
+      return { status: 'thinking', taskActive: true, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, message: 'Thinking' }
     case 'task.ended':
       if (!state.taskActive) return state
-      if (event.outcome === 'ok') return { ...idleState(event.message ?? 'Done.'), status: 'done' }
-      if (event.outcome === 'cancelled') return { ...idleState(event.message ?? 'Stopped.'), status: 'aborted' }
-      return { ...idleState(event.message ?? 'Something went wrong.'), status: 'error' }
+      if (event.outcome === 'ok') return finished(state, 'done', event.message ?? 'Done.')
+      if (event.outcome === 'cancelled') return finished(state, 'aborted', event.message ?? 'Stopped.')
+      return finished(state, 'error', event.message ?? 'Something went wrong.')
     case 'aborted':
       return { ...idleState(ABORT_MESSAGES[event.reason] ?? 'Stopped.'), status: 'aborted' }
     case 'settle':
@@ -145,8 +157,8 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
     case 'action.progress':
       if (event.id !== state.actionId) return state
       return event.phase === 'moving'
-        ? working(state, { status: 'moving', target: event.to, glideMs: event.durationMs, message: 'Moving to the target' })
-        : working(state, { status: 'acting', target: event.to ?? state.target, glideMs: event.durationMs, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
+        ? working(state, { status: 'moving', target: event.to, perch: event.to ?? state.perch, glideMs: event.durationMs, message: 'Moving to the target' })
+        : working(state, { status: 'acting', target: event.to ?? state.target, perch: event.to ?? state.target ?? state.perch, glideMs: event.durationMs, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
     case 'action.finished':
       if (event.id !== state.actionId) return state
       return working(state, { status: 'thinking', ...cleared, message: event.ok ? 'Thinking' : 'That didn’t work. Rethinking.' })

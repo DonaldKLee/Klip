@@ -754,7 +754,9 @@ interface ProactiveView {
 - A thin bar shows the 20 s countdown. With Reduce Motion, there's no slide-in and the bar is static text ("Hides in 20 s").
 - Mood: `glow` brightens the tint, `droop` lowers the ghost 6 points and slows its bob, `sleepy` half-closes the eyes, `cheer` plays the existing `done` bounce. These are idle visuals only. The ghost state machine is untouched, so a working helper still shows only real work (tenet 1).
 
-### 13.2 Settings → Proactive (`panel/Proactive.tsx`)
+### 13.2 Settings → Tips (`panel/Proactive.tsx`)
+
+> Superseded in layout by [docs/12](12-proactive-settings-and-motion.md): one master switch, five groups (Helping hand, Productivity, Focus, Health, Shortcut tips), a three-way "How often", and everything rarely touched under Advanced. The pact, quiet hours, distracting sites, calendar and agent hooks below still exist, now inside those groups. The text below describes the first version.
 
 The rows are: the toggle, a helper picker, nudges per day (a stepper), quiet hours, distracting apps and sites (an editable list showing defaults), and "Connect Claude Code" / "Connect Codex" with the diff dialog. A memory row reads "Proactive memory: forgotten when you close the lid. Last wiped 9:14 (lid closed)", with a **Wipe now** button. Under Advanced: the current state and the last sample time.
 

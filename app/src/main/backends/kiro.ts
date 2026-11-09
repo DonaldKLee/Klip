@@ -15,11 +15,11 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
-import { ghostBrief, isGhostHandsTool } from './types'
+import { ghostBrief } from './types'
+import { kiroPermissionReply, parseJsonLine, parseKiroUpdate } from './events'
 
 type Json = Record<string, any>
 
-const READ_ONLY_KINDS = new Set(['read', 'search', 'think', 'fetch'])
 /** Kiro CLI may not report token counts; then Klip estimates them from the text. */
 const CHARS_PER_TOKEN = 4
 
@@ -39,6 +39,9 @@ function reportedTokens(usage: unknown): number | null {
   const total = n(u.totalTokens) || n(u.inputTokens) - n(u.cachedReadTokens) + n(u.outputTokens)
   return total > 0 ? total : null
 }
+
+/** The CLI process ended while a request was waiting for its answer. */
+class CliExit extends Error {}
 
 export class KiroBackend implements Backend {
   readonly id = 'kiro' as const
@@ -83,7 +86,7 @@ export class KiroBackend implements Backend {
     }
     this.run(text, ctx, turn)
       .then((stop) => end({ outcome: stop === 'cancelled' ? 'cancelled' : stop === 'end_turn' || !stop ? 'ok' : 'error', message: stop === 'refusal' ? 'The agent declined this task.' : undefined }))
-      .catch((err: Error) => end({ outcome: 'error', message: err.message }))
+      .catch((err: Error) => end({ outcome: 'error', message: err.message, ...(err instanceof CliExit ? { cause: 'crash' as const } : {}) }))
   }
 
   private async run(text: string, ctx: TurnContext, turn: KiroTurn): Promise<string | undefined> {
@@ -155,7 +158,7 @@ export class KiroBackend implements Backend {
       this.loadRef = this.sessionId ?? this.loadRef
       this.sessionId = null
       const reason = stderrTail.trim().split('\n').at(-1)?.replace(/^error:\s*/i, '') || 'Kiro CLI stopped.'
-      for (const w of this.waiting.values()) w.reject(new Error(reason))
+      for (const w of this.waiting.values()) w.reject(new CliExit(reason))
       this.waiting.clear()
     })
     child.on('error', () => {})
@@ -183,15 +186,9 @@ export class KiroBackend implements Backend {
     this.buffer += chunk
     let nl: number
     while ((nl = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, nl).trim()
+      const msg = parseJsonLine(this.buffer.slice(0, nl))
       this.buffer = this.buffer.slice(nl + 1)
-      if (!line) continue
-      let msg: Json
-      try {
-        msg = JSON.parse(line)
-      } catch {
-        continue
-      }
+      if (!msg) continue
       if ('id' in msg && !('method' in msg)) {
         const w = this.waiting.get(msg.id)
         if (!w) continue
@@ -212,30 +209,18 @@ export class KiroBackend implements Backend {
   private onUpdate(update: Json): void {
     const turn = this.turn
     if (!turn || this.loading) return
-    switch (update.sessionUpdate) {
-      case 'agent_message_chunk': {
-        const text = update.content?.type === 'text' ? String(update.content.text ?? '') : ''
-        if (text) turn.handlers.onAgentText(turn.segment, text, true)
-        turn.chars += text.length
-        break
-      }
-      case 'tool_call':
-        // Start a new chat bubble after each tool call, so replies read in order.
-        turn.segment = `kiro-${Date.now()}-${update.toolCallId ?? ''}`
-        break
+    for (const step of parseKiroUpdate(update, turn.segment, (id) => `kiro-${Date.now()}-${id}`)) {
+      if (step.type === 'text') {
+        turn.handlers.onAgentText(step.id, step.text, step.append)
+        turn.chars += step.text.length
+      } else if (step.type === 'segment') turn.segment = step.id
     }
   }
-
   private onPermission(id: number, params: Json): void {
-    const tool = params.toolCall ?? {}
-    const options: Json[] = Array.isArray(params.options) ? params.options : []
-    const allowed = isGhostHandsTool(JSON.stringify(tool)) || READ_ONLY_KINDS.has(String(tool.kind ?? ''))
-    const pick = (kinds: string[]) => options.find((o) => kinds.includes(o.kind))
-    const option = allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
-    if (!allowed) this.turn?.handlers.onNotice(`The agent asked to use “${String(tool.title ?? 'a tool')}”. Klip only allows desktop and read-only tools, so it said no.`)
-    this.write({ id, result: { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } } })
+    const { result, notice } = kiroPermissionReply(params)
+    if (notice) this.turn?.handlers.onNotice(notice)
+    this.write({ id, result })
   }
-
   cancel(): void {
     if (this.sessionId) this.write({ method: 'session/cancel', params: { sessionId: this.sessionId } })
   }

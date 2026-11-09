@@ -13,6 +13,8 @@ export interface TrayActions {
   open: (sessionId?: string) => void
   stopAll: () => void
   setAllHidden: (hidden: boolean) => void
+  /** No nudges for an hour, or back on sooner. */
+  setQuiet: (quiet: boolean) => void
   /** Turning proactive mode off wipes what it noticed; turning it on needs the pact, so it opens Settings. */
   setProactive: (on: boolean) => void
   wipeProactive: () => void
@@ -46,10 +48,11 @@ export class MenuBar {
     const anyWorking = snap.sessions.some((s) => s.taskRunning)
     const asking = snap.sessions.some((s) => s.approval)
     const p = snap.proactive.settings
-    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, anyWorking, snap.shortcuts.stopAll, p.on])
+    const quiet = p.on && p.pausedUntil !== null && p.pausedUntil > Date.now()
+    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, anyWorking, snap.shortcuts.stopAll, p.on, quiet])
     if (key === this.last) return
     this.last = key
-    this.tray.setTitle(asking ? ' !' : '')
+    this.tray.setTitle(asking ? ' !' : quiet ? ' zz' : '')
     const menu = Menu.buildFromTemplate([
       { label: 'Helpers', enabled: false },
       ...snap.sessions.map((s) => ({ label: `${s.name}: ${status(s)}`, click: () => this.actions.open(s.id) })),
@@ -59,6 +62,7 @@ export class MenuBar {
       { label: snap.allHidden ? 'Show agents' : 'Hide agents', click: () => this.actions.setAllHidden(!snap.allHidden) },
       { type: 'separator' },
       { label: 'Proactive nudges', type: 'checkbox', checked: p.on, click: () => this.actions.setProactive(!p.on) },
+      { label: quiet ? 'Resume nudges' : 'Quiet for an hour', enabled: p.on, accelerator: snap.shortcuts.pause ?? undefined, click: () => this.actions.setQuiet(!quiet) },
       { label: 'Wipe proactive memory', enabled: p.on, click: () => this.actions.wipeProactive() },
       { type: 'separator' },
       { label: 'Quit Klip', accelerator: 'Command+Q', click: () => this.actions.quit() },

@@ -52,8 +52,8 @@ export function KlipArt({ look, eyes, className }: { look: LookId; eyes: ArtEyes
           <rect key={`${x0}-${y0}`} x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={r} />
         ))}
       </g>
-      {/* Rosy cheeks when it's asleep or happy. */}
-      {(eyes === 'asleep' || eyes === 'happy') && (
+      {/* Rosy cheeks when it's happy. */}
+      {eyes === 'happy' && (
         <g className="klip__blush" fill={look === 'rose' ? '#d83c78' : '#ff8fb8'} opacity={look === 'rose' ? 0.4 : 0.55}>
           <ellipse cx={EYE_X[0]! - 12} cy={EYE_Y + 30} rx="13" ry="7.5" />
           <ellipse cx={EYE_X[1]! + 12} cy={EYE_Y + 30} rx="13" ry="7.5" />
@@ -96,13 +96,8 @@ function Eye({ kind, cx, cy }: { kind: ArtEyes; cx: number; cy: number }) {
     case 'happy':
       return <path d={`M${cx - 16.4} ${cy + 4.6}A17 17 0 0 1 ${cx + 16.4} ${cy + 4.6}`} fill="none" stroke={INK} strokeWidth="7" strokeLinecap="round" />
     case 'asleep':
-      // Closed and content: a soft curve with a lash at the outer corner.
-      return (
-        <g fill="none" stroke={INK} strokeWidth="6.5" strokeLinecap="round">
-          <path d={`M${cx - 15} ${cy + 4}Q${cx} ${cy + 18} ${cx + 15} ${cy + 4}`} />
-          <path d={cx < 100 ? `M${cx - 13} ${cy + 7}L${cx - 20} ${cy + 12}` : `M${cx + 13} ${cy + 7}L${cx + 20} ${cy + 12}`} strokeWidth="4.5" />
-        </g>
-      )
+      // Out cold and unbothered: a flat, heavy bar where the eye was.
+      return <path d={`M${cx - 16} ${cy + 8}H${cx + 16}`} stroke={INK} strokeWidth="8" strokeLinecap="round" />
     case 'dizzy':
       return <path d={`M${cx - 12} ${cy - 12}L${cx + 12} ${cy + 12}M${cx - 12} ${cy + 12}L${cx + 12} ${cy - 12}`} stroke={INK} strokeWidth="7" strokeLinecap="round" />
   }

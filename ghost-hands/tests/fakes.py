@@ -187,6 +187,10 @@ def button(label: str, x: float, y: float, w: float = 80, h: float = 28, subrole
     return RawElement("AXButton", subrole, label, "", Rect(x, y, w, h))
 
 
+def terminal(label: str = "Terminal 1, zsh") -> RawElement:
+    return RawElement("AXTextField", "", label, "", Rect(10, 10, 200, 24), terminal=True)
+
+
 def text_field(label: str, x: float, y: float, secure: bool = False) -> RawElement:
     return RawElement("AXTextField", "AXSecureTextField" if secure else "", label, "", Rect(x, y, 200, 24))
 

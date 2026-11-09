@@ -1,14 +1,17 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_RECIPES } from './builtin-recipes'
-import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, allowNudge, parseCounters, recordOutcome, shownToday, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
+import { BUILTIN_RECIPES, attentionOf, signalOf } from './builtin-recipes'
+import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, HOLD_MS, allowNudge, parseCounters, pauseGate, recordOutcome, shownToday, signalRank, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
 import { parseSignal } from './signals'
 import { isWipeEvent, wipeReasonFor, type SystemEvent } from './privacy'
-import { showsBubble, type Recipe } from './recipes'
+import { EMPTY_PREFS, recordReaction } from './prefs-memory'
+import { showsBubble, type Recipe, type SignalClass } from './recipes'
 
-const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3 }
+const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, focus: true, health: true, shortcuts: true } }
 // Only routines that show a bubble: silent ones (a mood) may run in quiet hours.
-const bubbleRecipes = BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true, cooldownMin: 5 })).filter((r) => showsBubble(r))
+const bubbleRecipes = BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true, cooldownMin: 5 })).filter((r) => showsBubble(r) && attentionOf(r) === 'bubble')
+const guesses = bubbleRecipes.filter((r) => signalOf(r) !== 'fact')
+const aboutDistraction = (r: Recipe) => r.when.on === 'state' && r.when.state === 'distracted'
 const states = ['active', 'focused', 'idle', 'distracted', 'waiting_on_agent', 'winding_down', 'meeting', 'away', 'unknown'] as const
 
 const ctxArb = fc.record<NudgeContext>({
@@ -20,6 +23,8 @@ const ctxArb = fc.record<NudgeContext>({
   desktopHeld: fc.boolean(),
   helperBusy: fc.boolean(),
   bubbleShowing: fc.boolean(),
+  inCall: fc.boolean(),
+  graceUntil: fc.constant(0),
 })
 
 type Ev = { kind: 'try'; recipe: number; ctx: NudgeContext } | { kind: 'dismiss'; recipe: number } | { kind: 'tap'; recipe: number } | { kind: 'wipe' }
@@ -46,11 +51,11 @@ function run(evs: Ev[]) {
     const r: Recipe = bubbleRecipes[e.recipe]!
     if (e.kind === 'try') {
       const ctx = { ...e.ctx, now }
-      if (allowNudge(r, ledger, counters, settings, ctx).ok) {
+      if (allowNudge(r, ledger, counters, EMPTY_PREFS, settings, ctx).ok) {
         ;({ ledger, counters } = recordOutcome(ledger, counters, { at: now, recipeId: r.id, trigger: r.when.on, outcome: 'shown' }, ctx.localDate))
         shownPerDay.set(ctx.localDate, (shownPerDay.get(ctx.localDate) ?? 0) + 1)
-        // Full screen blocks a nudge unless the user is doomscrolling (that's the one it's for).
-        if (ctx.state === 'meeting' || (ctx.fullScreen && ctx.state !== 'distracted')) violations.push('shown in meeting or protected full screen')
+        // Full screen blocks a nudge unless it's a routine about doomscrolling, which the user turned on.
+        if (ctx.state === 'meeting' || ctx.inCall || (ctx.fullScreen && !aboutDistraction(r))) violations.push('shown in a meeting, on a call or in protected full screen')
       }
     } else {
       ;({ ledger, counters } = recordOutcome(ledger, counters, { at: now, recipeId: r.id, trigger: r.when.on, outcome: e.kind === 'dismiss' ? 'dismissed' : 'tapped' }, '2026-11-01'))
@@ -70,21 +75,49 @@ describe('nudge budget properties', () => {
     )
   })
 
-  it('no bubble during quiet hours, except wind-down routines', () => {
+  it('only facts come through quiet hours', () => {
     fc.assert(
       fc.property(ctxArb, fc.nat({ max: bubbleRecipes.length - 1 }), (ctx, i) => {
         const r = bubbleRecipes[i]!
         const quiet = ctx.localMinutes >= 22 * 60 || ctx.localMinutes < 8 * 60
-        if (quiet && allowNudge(r, [], EMPTY_COUNTERS, settings, ctx).ok) expect(r.when.on === 'state' && r.when.state === 'winding_down').toBe(true)
+        if (quiet && allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx).ok) expect(signalOf(r)).toBe('fact')
       }),
     )
   })
 
-  it('two dismissals in a row snooze for 7 days; a tap in between resets the streak', () => {
-    const r = bubbleRecipes[0]!
-    const d = (c: DurableCounters, outcome: 'dismissed' | 'tapped') => recordOutcome([], c, { at: 0, recipeId: r.id, trigger: 'agent', outcome }, '2026-11-01').counters
-    expect(d(d(EMPTY_COUNTERS, 'dismissed'), 'dismissed').recipes[r.id]!.snoozedUntil).toBe('2026-11-08')
-    expect(d(d(d(EMPTY_COUNTERS, 'dismissed'), 'tapped'), 'dismissed').recipes[r.id]!.snoozedUntil).toBeNull()
+  it('a dismissal, a wake or a quiet day stops guesses and comments, and never facts', () => {
+    const open: NudgeContext = { now: 3_600_000, localDate: '2026-11-02', localMinutes: 600, state: 'focused', fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: false, inCall: false, graceUntil: 0 }
+    const later: LedgerEntry = { at: open.now - 60_000, recipeId: 'other', trigger: 'state', outcome: 'later' }
+    const quietDay = { ...EMPTY_PREFS, quietDate: open.localDate }
+    const fact = bubbleRecipes.find((r) => signalOf(r) === 'fact')!
+    for (const r of guesses) {
+      const ctx = aboutDistraction(r) ? { ...open, state: 'distracted' as const } : open
+      expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx).ok).toBe(true)
+      expect(allowNudge(r, [later], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx)).toEqual({ ok: false, why: 'grace' })
+      expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...ctx, graceUntil: ctx.now + 1 })).toEqual({ ok: false, why: 'grace' })
+      expect(allowNudge(r, [], EMPTY_COUNTERS, quietDay, settings, ctx)).toEqual({ ok: false, why: 'quiet_day' })
+    }
+    expect(allowNudge(fact, [later], EMPTY_COUNTERS, quietDay, settings, { ...open, graceUntil: open.now + 1 }).ok).toBe(true)
+  })
+
+  it('a resting or retired routine never fires, whatever else is true', () => {
+    fc.assert(
+      fc.property(ctxArb, fc.nat({ max: bubbleRecipes.length - 1 }), (ctx, i) => {
+        const r = bubbleRecipes[i]!
+        const never = recordReaction(EMPTY_PREFS, r.id, signalOf(r), 'never', { date: ctx.localDate, minutes: ctx.localMinutes })
+        expect(allowNudge(r, [], EMPTY_COUNTERS, never, settings, ctx).ok).toBe(false)
+      }),
+    )
+  })
+
+  it('ambient cues spend no budget, and an empty budget doesn’t stop them', () => {
+    const ambient = BUILTIN_RECIPES.filter((r) => attentionOf(r) === 'ambient')
+    expect(ambient.length).toBeGreaterThan(0)
+    const spent = { date: '2026-11-02', shown: 99 }
+    for (const r of ambient) {
+      const state = r.when.on === 'state' ? r.when.state : 'focused'
+      expect(allowNudge(r, [], spent, EMPTY_PREFS, settings, { now: 0, localDate: spent.date, localMinutes: 600, state, fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: true, inCall: false, graceUntil: 0 }).ok).toBe(true)
+    }
   })
 
   it('durable counters hold no timestamps: only a date, small counts and recipe ids', () => {
@@ -107,9 +140,89 @@ describe('nudge budget properties', () => {
   it('is pure', () => {
     fc.assert(
       fc.property(ctxArb, fc.nat({ max: bubbleRecipes.length - 1 }), (ctx, i) => {
-        expect(allowNudge(bubbleRecipes[i]!, [], EMPTY_COUNTERS, settings, ctx)).toEqual(allowNudge(bubbleRecipes[i]!, [], EMPTY_COUNTERS, settings, ctx))
+        expect(allowNudge(bubbleRecipes[i]!, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx)).toEqual(allowNudge(bubbleRecipes[i]!, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx))
       }),
     )
+  })
+})
+
+describe('pause gate', () => {
+  const signalArb = fc.constantFrom<SignalClass>('fact', 'inference', 'wellbeing')
+  const open = { keyIdleS: 10, idleS: 10, now: 1000, watching: false }
+
+  it('never shows a bubble while the user is typing or moving', () => {
+    fc.assert(
+      fc.property(signalArb, fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 100 }), fc.boolean(), (signal, keyIdleS, idleS, watching) => {
+        expect(pauseGate(1000, signal, { keyIdleS, idleS, now: 1000, watching })).not.toBe('show')
+      }),
+    )
+    expect(pauseGate(1000, 'fact', { ...open, idleS: 1 })).toBe('hold')
+  })
+
+  it('shows at a pause', () => {
+    expect(pauseGate(1000, 'inference', open)).toBe('show')
+    expect(pauseGate(1000, 'fact', { ...open, keyIdleS: 4, idleS: 2 })).toBe('show')
+  })
+
+  it('a guess waits out an empty room, but a fact doesn’t, and neither does someone watching a video', () => {
+    const away = { ...open, keyIdleS: 400, idleS: 400 }
+    expect(pauseGate(1000, 'inference', away)).toBe('hold')
+    expect(pauseGate(1000, 'wellbeing', away)).toBe('hold')
+    expect(pauseGate(1000, 'fact', away)).toBe('show')
+    expect(pauseGate(1000, 'wellbeing', { ...away, watching: true })).toBe('show')
+  })
+
+  it('reading for minutes still counts: a long time without typing isn’t an empty room', () => {
+    expect(pauseGate(1000, 'inference', { ...open, keyIdleS: 900, idleS: 5 })).toBe('show')
+  })
+
+  it('a nudge held too long has missed its moment', () => {
+    fc.assert(
+      fc.property(signalArb, fc.integer({ min: 0, max: 1000 }), fc.integer({ min: 0, max: 1000 }), (signal, keyIdleS, idleS) => {
+        expect(pauseGate(0, signal, { keyIdleS, idleS, now: HOLD_MS, watching: false })).toBe('drop')
+      }),
+    )
+  })
+
+  it('a fact outranks a guess, and a guess outranks a comment', () => {
+    expect(signalRank('fact')).toBeGreaterThan(signalRank('inference'))
+    expect(signalRank('inference')).toBeGreaterThan(signalRank('wellbeing'))
+  })
+})
+
+describe('built-in routines', () => {
+  const says = (r: Recipe) => r.steps.flatMap((s) => (s.do === 'say' ? [s] : []))
+
+  it('only facts and offers of real work ship on; comments on your time stay off', () => {
+    for (const r of BUILTIN_RECIPES.filter((x) => x.enabled)) expect(signalOf(r)).not.toBe('wellbeing')
+    for (const r of BUILTIN_RECIPES) if (signalOf(r) === 'wellbeing') expect(r.enabled).toBe(false)
+  })
+
+  it('a proposal can’t claim to be a fact: an unknown id is a guess with a bubble', () => {
+    expect(signalOf({ id: 'a-fresh-uuid' })).toBe('inference')
+    expect(attentionOf({ id: 'a-fresh-uuid' })).toBe('bubble')
+  })
+
+  it('every nudge is at most 12 words and can’t carry a window title or page text', () => {
+    for (const r of BUILTIN_RECIPES) {
+      for (const s of says(r)) {
+        expect(s.text.split(/\s+/).length).toBeLessThanOrEqual(12)
+        expect(s.text).not.toMatch(/\{(?!agent\}|nextEventIn\}|from\}|to\}|rounds\}|minutes\}|shortcut\})/)
+      }
+    }
+  })
+
+  it('no jokes at the user’s expense, no "Did you know", no "Not now" posing as a choice', () => {
+    for (const r of BUILTIN_RECIPES) {
+      for (const s of says(r)) {
+        expect(s.text).not.toMatch(/bored|did you know|tip:/i)
+        for (const c of s.choices ?? []) expect(c.label).not.toMatch(/^not now$/i)
+      }
+    }
+  })
+
+  it('every guess offers one thing Klip can do now', () => {
+    for (const r of BUILTIN_RECIPES.filter((x) => signalOf(x) === 'inference')) expect(says(r).some((s) => (s.choices ?? []).some((c) => c.then !== null))).toBe(true)
   })
 })
 

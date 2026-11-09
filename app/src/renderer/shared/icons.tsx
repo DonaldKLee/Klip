@@ -216,3 +216,42 @@ export const FileIcon = () => (
     <path d="M14 3.5V8h4.5" />
   </svg>
 )
+
+/** Helping hand: an open palm. */
+export const HandIcon = () => (
+  <svg {...base}>
+    <path d="M8 12.5V6.2a1.4 1.4 0 0 1 2.8 0v4.3M10.8 10.5V4.7a1.4 1.4 0 0 1 2.8 0v5.8M13.6 10.5V5.9a1.4 1.4 0 0 1 2.8 0v6.3M16.4 8.8a1.4 1.4 0 0 1 2.8 0v4.7a6.5 6.5 0 0 1-6.5 6.5h-.4a6 6 0 0 1-4.4-1.9l-3-3.3a1.5 1.5 0 0 1 2.1-2.1L8 14.5" />
+  </svg>
+)
+
+/** Focus: a target. */
+export const TargetIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+    <circle cx="12" cy="12" r="0.8" />
+  </svg>
+)
+
+/** Health: a heart. */
+export const HeartIcon = () => (
+  <svg {...base}>
+    <path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7.5 1.6C19.5 15 12 19.5 12 19.5z" />
+  </svg>
+)
+
+/** Shortcut tips: a keyboard key. */
+export const KeyIcon = () => (
+  <svg {...base}>
+    <rect x="4.5" y="4.5" width="15" height="15" rx="3.5" />
+    <path d="M9.5 9.5h5M12 9.5v6" />
+  </svg>
+)
+
+/** Productivity: a check in a circle. */
+export const CircleCheckIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.3 12.4l2.6 2.6 4.8-5.2" />
+  </svg>
+)

@@ -76,7 +76,8 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
 
   const send = async (text: string) => {
     const t = text.trim()
-    if ((!t && att.files.length === 0) || running || sending) return
+    // While it works, a message waits as its next step.
+    if ((!t && att.files.length === 0) || sending) return
     setSending(true)
     try {
       const attachments = att.files.length ? await att.payload() : undefined
@@ -160,7 +161,17 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             return (
               <div key={m.id} className="message" data-role={m.role} data-run-start={firstOfRun || undefined}>
                 {m.role === 'system' ? (
-                  <p className="message__notice">{m.text}</p>
+                  <p className="message__notice">
+                    {m.text}
+                    {m.retry && i === session.messages.length - 1 && !session.taskRunning && (
+                      <>
+                        {' '}
+                        <button type="button" className="linkbtn" onClick={() => void window.kirogo.retryLast(session.id)}>
+                          Try again
+                        </button>
+                      </>
+                    )}
+                  </p>
                 ) : m.role === 'user' ? (
                   <div className="message__mine">
                     {m.files && m.files.length > 0 && (
@@ -218,6 +229,20 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           </ul>
         </details>
       )}
+      {session.queued.length > 0 && (
+        <div className="queued" aria-label={`${session.name}’s next steps`}>
+          <ol className="queued__list">
+            {session.queued.map((text, i) => (
+              <li key={i} className="queued__item">
+                <span className="queued__label">{i === 0 ? 'Next' : 'Then'}</span> {text}
+              </li>
+            ))}
+          </ol>
+          <button type="button" className="queued__clear" onClick={() => void window.kirogo.clearQueued(session.id)}>
+            Clear
+          </button>
+        </div>
+      )}
       {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using your Mac. {session.name} can still chat, and takes a turn once {busyDesktop.name} is done.</p>}
 
       <form
@@ -246,10 +271,9 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? `${session.name} is working…` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
+          placeholder={running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
           value={shown}
           readOnly={dictation.listening}
-          disabled={running}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -307,13 +331,14 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
               <MicIcon />
             </button>
           )}
-        {running ? (
+        {running && (
           <button type="button" className="btn btn--danger" onClick={stop} disabled={stopping}>
             {stopping ? <span className="spinner" aria-hidden="true" /> : <StopIcon />}
             Stop
           </button>
-        ) : (
-          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0) || sending || dictation.listening} aria-label="Send task">
+        )}
+        {(!running || draft.trim()) && (
+          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0) || sending || dictation.listening} aria-label={running ? 'Add as next step' : 'Send task'}>
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}

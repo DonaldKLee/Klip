@@ -14,10 +14,13 @@ body,
 }
 
 .qb {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-2);
+  /* Drag the bar by any empty spot; controls opt out below. */
+  -webkit-app-region: drag;
   border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
   border-radius: var(--radius-m);
   background:
@@ -25,6 +28,28 @@ body,
     var(--surface-0);
   box-shadow: var(--rim);
   user-select: none;
+}
+
+.qb button,
+.qb textarea,
+.qb input,
+.qb a,
+.qb__list,
+.qb__queued-list {
+  -webkit-app-region: no-drag;
+}
+
+/* A hint that the bar can be moved. */
+.qb__grip {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text-3) 45%, transparent);
+  translate: -50% 0;
+  pointer-events: none;
 }
 
 /* ---- Input row ---- */
@@ -257,6 +282,20 @@ body,
   caret-color: var(--observe-text);
 }
 
+.qb__quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.qb__quiet:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
 /* ---- Reply ---- */
 
 .qb__feed {
@@ -344,6 +383,62 @@ body,
   height: 14px;
 }
 
+/* In the hint row it sits on the left, the shortcuts on the right. */
+.qb__hint .qb__open {
+  margin: 0 auto 0 calc(-1 * var(--space-2));
+  padding: 2px var(--space-2);
+}
+
+/* ---- Next steps, sent while the ghost works ---- */
+
+.qb__queued {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: var(--radius-s);
+  font-size: var(--text-small);
+}
+
+.qb__queued-list {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qb__queued-item {
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qb__queued-label {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.qb__queued-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.qb__queued-clear:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
 .qb__approval {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -393,6 +488,7 @@ body,
 
 .qb__hint {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-4);
   color: var(--text-3);
@@ -420,4 +516,24 @@ body,
   .qb__mic[aria-pressed='true'] .qb__mic-ring {
     transform: none;
   }
+}
+
+/* ---- "Take over": the box for the user's direction ---- */
+
+.qb__context {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+
+.qb--details .qb__hint {
+  justify-content: flex-start;
+}
+
+.qb__go {
+  flex: none;
+  min-width: 64px;
 }

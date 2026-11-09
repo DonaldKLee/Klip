@@ -6,7 +6,7 @@ from ghost_hands.actions import Actuator
 from ghost_hands.core.errors import ErrorCode, ToolError
 from ghost_hands.core.keys import parse_combo
 
-from .fakes import FakeBridge, FakeDesktop, button, text_field
+from .fakes import BROWSER, FakeBridge, FakeDesktop, button, terminal, text_field
 
 
 def make(decision="allow", connected=True, **desktop_kwargs):
@@ -91,6 +91,61 @@ def test_never_types_into_a_password_field():
     assert err.value.code == ErrorCode.SECURE_FIELD
     assert bridge.requests == []
     assert desktop.synthesized == []
+
+
+def test_tells_the_policy_when_focus_is_a_terminal():
+    act, desktop, bridge = make(focused=terminal())
+    bridge.decision = "deny"
+    with pytest.raises(ToolError):
+        act.type_text("rm -rf ~")
+    assert bridge.requests[0]["target"]["terminal"] is True
+    assert desktop.synthesized == []
+
+
+def test_keys_stop_if_focus_turns_out_to_be_a_terminal():
+    # The app was behind another when Klip decided, so focus only showed once it came forward.
+    act, desktop, bridge = make(focused=None)
+    act_focus = iter([None, terminal()])
+    desktop.focused_element = lambda pid=None: (next(act_focus), BROWSER)
+    with pytest.raises(ToolError) as err:
+        act.press_keys("cmd+v")
+    assert err.value.code == ErrorCode.TERMINAL
+    assert desktop.synthesized == []
+
+
+def test_waits_for_focus_to_settle_before_the_first_input():
+    # Just after activation an app reports no focus at all, for about 60 ms on a real editor.
+    act, desktop, bridge = make(focused=None)
+    reads = iter([None, None, None, terminal()])
+    desktop.focused_element = lambda pid=None: (next(reads), BROWSER)
+    with pytest.raises(ToolError) as err:
+        act.type_text("ls")
+    assert err.value.code == ErrorCode.TERMINAL
+    assert desktop.synthesized == []
+
+
+def test_gives_up_waiting_for_focus_in_an_app_that_never_reports_it():
+    act, desktop, bridge = make(focused=None)
+    assert act.press_keys("cmd+a") == "pressed cmd+a"
+    assert desktop.synthesized == [("press", "cmd+a")]
+
+
+def test_typing_stops_if_focus_moves_into_a_terminal():
+    field = text_field("Notes", 10, 10)
+    act, desktop, bridge = make(focused=field)
+    seen = iter([field, field, field, terminal()])
+    desktop.focused_element = lambda pid=None: (next(seen), BROWSER)
+    with pytest.raises(ToolError) as err:
+        act.type_text("abcdef")
+    assert err.value.code == ErrorCode.TERMINAL
+    assert 0 < len(desktop.inputs) < 6
+
+
+def test_input_with_unreadable_focus_still_names_the_front_app():
+    act, desktop, bridge = make(focused=None)
+    desktop.focused_element = lambda pid=None: (None, None)
+    act.type_text("hi")
+    assert bridge.requests[0]["app"]["bundleId"] == BROWSER.bundle_id
 
 
 def test_password_field_values_are_never_listed():

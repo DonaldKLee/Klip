@@ -16,6 +16,8 @@ export const RECIPE_LIMITS = { name: 60, say: 140, choiceLabel: 32, prompt: 600,
 /** `bundleId: 'browser'` in a title trigger matches any known browser. */
 export const ANY_BROWSER = 'browser'
 
+export const KLIP_EVENTS = ['panel_clicks', 'hide_menu', 'stop_button'] as const
+export type KlipEvent = (typeof KLIP_EVENTS)[number]
 export type AgentName = 'claude' | 'codex' | 'helper' | 'any'
 
 export type Trigger =
@@ -28,6 +30,8 @@ export type Trigger =
   | { on: 'meeting'; edge: 'start' | 'end' }
   /** Copying in one app and switching to another, again and again (shared/repetition.ts). */
   | { on: 'copyLoop' }
+  /** Klip's own windows opened or stopped the long way (shared/shortcut-tips.ts). */
+  | { on: 'klip'; event: KlipEvent }
 
 export type Condition =
   | { if: 'state'; is: ActivityState[] }
@@ -48,8 +52,9 @@ export type Step =
   | { do: 'timer'; minutes: number }
   | { do: 'open'; target: Target }
   | { do: 'shortcut'; name: string }
-  | { do: 'task'; prompt: string }
-  | { do: 'glance'; question: string }
+  /** `ask`: before it starts, a box for the user's own direction; this is its placeholder. */
+  | { do: 'task'; prompt: string; ask?: string }
+  | { do: 'glance'; question: string; ask?: string }
 
 export type ChoiceStep = Exclude<Step, { do: 'say' }>
 
@@ -72,6 +77,15 @@ export interface Recipe {
   origin: 'builtin' | 'taught' | 'form'
   createdAt: number
 }
+
+/**
+ * How sure Klip is. Fact: verified by a tool or a timestamp. Inference: a guess from
+ * patterns. Wellbeing: a comment on the user's habits.
+ */
+export type SignalClass = 'fact' | 'inference' | 'wellbeing'
+
+/** The loudest a routine may be. Ambient: a dot on the helper, never a bubble. */
+export type Attention = 'silent' | 'ambient' | 'bubble'
 
 export type Proposal = Omit<Recipe, 'id' | 'enabled' | 'auto' | 'origin' | 'createdAt'>
 
@@ -132,7 +146,7 @@ const states = (v: unknown, key: string) => [...new Set(list(v, key, ACTIVITY_ST
 
 function trigger(v: unknown): Trigger {
   const o = obj(v, 'when')
-  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop'] as const)) {
+  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'klip'] as const)) {
     case 'state': {
       const t: Trigger = { on: 'state', state: oneOf(o.state, 'state', ACTIVITY_STATES.filter((s) => s !== 'unknown') as Exclude<ActivityState, 'unknown'>[]) }
       if (o.forMin !== undefined) t.forMin = int(o, 'forMin', 1, 240)
@@ -155,6 +169,8 @@ function trigger(v: unknown): Trigger {
       return { on: 'meeting', edge: oneOf(o.edge, 'edge', ['start', 'end'] as const) }
     case 'copyLoop':
       return { on: 'copyLoop' }
+    case 'klip':
+      return { on: 'klip', event: oneOf(o.event, 'event', KLIP_EVENTS) }
   }
 }
 
@@ -237,12 +253,17 @@ function step(v: unknown, allowSay = true): Step {
       return { do: 'shortcut', name }
     }
     case 'task':
-      return { do: 'task', prompt: text(o, 'prompt', RECIPE_LIMITS.prompt) }
+      return { do: 'task', prompt: text(o, 'prompt', RECIPE_LIMITS.prompt), ...askOf(o) }
     case 'glance':
-      return { do: 'glance', question: text(o, 'question', RECIPE_LIMITS.prompt) }
+      return { do: 'glance', question: text(o, 'question', RECIPE_LIMITS.prompt), ...askOf(o) }
   }
 }
 
+/** The details box's placeholder, when a step has one. */
+export const ASK_MAX = 80
+function askOf(o: Obj): { ask?: string } {
+  return o.ask === undefined ? {} : { ask: text(o, 'ask', ASK_MAX) }
+}
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 
 function body(o: Obj, defaultCooldown?: number): Proposal {
@@ -319,6 +340,7 @@ export type TriggerEvent =
   | { type: 'meeting'; edge: 'start' | 'end' }
   /** App names cleaned for display (showName): for the bubble only, never for an agent. */
   | { type: 'copyLoop'; from: string; to: string; rounds: number }
+  | { type: 'klip'; event: KlipEvent }
 
 export interface MatchContext {
   state: ActivityState
@@ -346,6 +368,8 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
       return e.type === 'meeting' && e.edge === t.edge
     case 'copyLoop':
       return e.type === 'copyLoop'
+    case 'klip':
+      return e.type === 'klip' && e.event === t.event
   }
 }
 
@@ -439,6 +463,8 @@ export function describeTrigger(t: Trigger): string {
       return t.edge === 'start' ? 'When a call starts (mic or camera on)' : 'When a call ends'
     case 'copyLoop':
       return 'When you copy from one app into another over and over'
+    case 'klip':
+      return { panel_clicks: 'When you keep opening this by clicking an agent', hide_menu: 'When you keep hiding agents from the menu bar', stop_button: 'When you keep stopping an agent with its Stop button' }[t.event]
   }
 }
 
@@ -511,10 +537,12 @@ export interface SayVars {
   from?: string
   to?: string
   rounds?: number
+  /** A Klip shortcut, as macOS writes it. */
+  shortcut?: string
 }
 
 export function renderSay(text: string, vars: SayVars): string {
-  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
+  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
 }
 
 export const AGENT_DISPLAY: Record<'claude' | 'codex' | 'helper', NonNullable<SayVars['agent']>> = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' }

@@ -40,6 +40,8 @@ HANDS_OFF_MAX_S = 1.2
 # click, and so web pages register the hover before the press.
 CLICK_DWELL_S = 0.18
 FRONTMOST_WAIT_S = 1.0
+# An app that just came to the front reports no focus for a moment (60 ms in VS Code).
+FOCUS_SETTLE_S = 0.5
 TYPE_CHAR_DELAY_S = 0.012
 MAX_TYPE_CHARS = 2000
 MAX_SCROLL = 25
@@ -160,9 +162,28 @@ class Actuator:
         directly, so it is right even while Klip's panel is the active app."""
         app = self._work_app
         if app is None or app.pid <= 0:
-            return self.desktop.focused_element(None)
+            focused, owner = self.desktop.focused_element(None)
+            # Focus it can't read still has an app: the policy needs to know it's an editor.
+            return focused, owner or self.desktop.frontmost_app(self._exclude)
         focused, owner = self.desktop.focused_element(app.pid)
         return focused, owner or app
+
+    def _refuse_terminal(self, app: AppInfo | None, settle: bool = False):
+        """The focused element in `app`, read just before input. Klip's decision can come
+        while the app is still behind another one, when macOS can't say what has focus
+        inside it, so a terminal only shows up here, with the app in front. Right after
+        coming to the front the app reports no focus for a moment: `settle` waits that out.
+        It asks the app itself, since system-wide focus can still be the previous app's."""
+        pid = app.pid if app is not None and app.pid > 0 else None
+        now, _ = self.desktop.focused_element(pid)
+        for _ in range(round(FOCUS_SETTLE_S / HANDS_OFF_POLL_S) if settle else 0):
+            if now is not None:
+                break
+            self._sleep(HANDS_OFF_POLL_S)
+            now, _ = self.desktop.focused_element(pid)
+        if now is not None and now.terminal:
+            raise ToolError(ErrorCode.TERMINAL, "focus is in a terminal; stopped")
+        return now
 
     def _run(self, rid: str, fn, summary: str) -> str:
         """Run the side effect, report the outcome, and convert unexpected errors."""
@@ -428,17 +449,18 @@ class Actuator:
         focused, app = self._input_target()
         if focused is not None and focused.secure:
             raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; Klip never types into it")
-        target_info = {"role": focused.role, "label": focused.label, "secure": False} if focused else None
+        target_info = {"role": focused.role, "label": focused.label, "secure": False, "terminal": focused.terminal} if focused else None
         rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text})
 
         def work() -> None:
             anchor = self._wait_for_hands_off()
             self._ensure_frontmost(app)
             self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
+            self._refuse_terminal(app, settle=True)
             for ch in text:
                 self._check_user(anchor)
                 # Re-check focus mid-typing: a page can move focus into a password field.
-                now, _ = self.desktop.focused_element(None)
+                now = self._refuse_terminal(app)
                 if now is not None and now.secure:
                     raise ToolError(ErrorCode.SECURE_FIELD, "focus moved into a password field; stopped typing")
                 self.desktop.type_char(ch)
@@ -451,7 +473,7 @@ class Actuator:
         combo = parse_combo(combo_text)
         self._require_permission("accessibility")
         focused, app = self._input_target()
-        target_info = {"role": focused.role, "label": focused.label, "secure": focused.secure} if focused else None
+        target_info = {"role": focused.role, "label": focused.label, "secure": focused.secure, "terminal": focused.terminal} if focused else None
         rid = self._decide({"kind": "keys", "app": app.to_dict() if app else None, "target": target_info, "keys": combo.format()})
 
         def work() -> None:
@@ -459,6 +481,7 @@ class Actuator:
             self._ensure_frontmost(app)
             self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             self._check_user(anchor)
+            self._refuse_terminal(app, settle=True)
             self.desktop.press(combo)
 
         result = self._run(rid, work, f"pressed {combo.format()}")

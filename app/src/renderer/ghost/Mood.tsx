@@ -6,7 +6,7 @@
  * - ok: nothing
  * - exhausted: droopy eyelids and a sweat drop
  * - bored: half-closed eyelids and a "…" thought
- * - sleeping: closed eyes and floating z's
+ * - sleeping: closed eyes and sharp z's drifting up
  *
  * Eyelids are drawn only where the eyes were measured well (`eyes.lids`). Every mood is
  * also said in text next to the helper.
@@ -32,8 +32,8 @@ function Lid({ e, cover, droop, tilt, skin, id }: { e: Eye; cover: number; droop
         <rect x={e.x - rx - 1} y={e.y - ry - 1} width={rx * 2 + 2} height={edge - (e.y - ry) + 1} fill={skin} />
       </g>
       {cover >= 0.98 ? (
-        // Closed: a sleepy curve where the eye was.
-        <path d={`M ${e.x - rx * 0.8} ${e.y} Q ${e.x} ${e.y + ry * 0.55} ${e.x + rx * 0.8} ${e.y}`} fill="none" stroke={LASH} strokeWidth={Math.max(2, e.w * 0.12)} strokeLinecap="round" />
+        // Closed: a flat line where the eye was.
+        <path d={`M ${e.x - rx * 0.8} ${e.y + ry * 0.2} H ${e.x + rx * 0.8}`} fill="none" stroke={LASH} strokeWidth={Math.max(2, e.w * 0.14)} strokeLinecap="round" />
       ) : (
         <line x1={e.x - rx * Math.sqrt(Math.max(0, 1 - ((edge - e.y) / ry) ** 2))} y1={edge} x2={e.x + rx * Math.sqrt(Math.max(0, 1 - ((edge - e.y) / ry) ** 2))} y2={edge} stroke={LASH} strokeWidth={Math.max(1.8, e.w * 0.1)} strokeLinecap="round" clipPath={`url(#${id})`} />
       )}
@@ -48,6 +48,12 @@ const LIDS: Partial<Record<Mood, { cover: number; droop: number }>> = {
 }
 
 let uid = 0
+
+/** An italic Z, k wide and tall, top-left at (x, y): the top bar leans right. */
+function zPath(x: number, y: number, k: number): string {
+  const s = k * 0.3
+  return `M${x + s} ${y}h${k}L${x} ${y + k}h${k}`
+}
 
 /** Eyelids: drawn over the sprite, under hair and costumes. */
 export function MoodLids({ mood, g }: { mood: Mood | null | undefined; g: MascotGeometry }) {
@@ -130,18 +136,16 @@ export function MoodEffects({ mood, g }: { mood: Mood | null | undefined; g: Mas
       )}
       {mood === 'sleeping' && (
         <>
-          {/* A snore bubble by the cheek that swells and shrinks with each breath. */}
-          <circle className="mood__snore" cx={g.eyes.r.x + 30} cy={g.eyes.r.y + 40} r={unit * 0.17} style={{ transformOrigin: `${g.eyes.r.x + 22}px ${g.eyes.r.y + 46}px` }} />
-          {/* Rounded z's, drawn like the wordmark's strokes, drifting up and away. */}
+          {/* Sharp, slanted z's with square ends, drifting up and away. */}
           {[0, 1, 2].map((i) => {
             const k = unit * (0.22 + i * 0.08)
             const x = right - unit * 0.05 + i * unit * 0.36
             const y = head.top + unit * 0.2 - i * unit * 0.42
-            const d = `M${x} ${y}h${k}l${-k} ${k}h${k}`
+            const d = zPath(x, y, k)
             return (
               <g key={i} className="mood__z" style={{ animationDelay: `${i * 0.7}s`, transformOrigin: `${x}px ${y}px` }}>
-                <path d={d} fill="none" stroke="#ffffff" strokeWidth={k * 0.42} strokeLinecap="round" strokeLinejoin="round" />
-                <path d={d} fill="none" stroke={LASH} strokeWidth={k * 0.2} strokeLinecap="round" strokeLinejoin="round" />
+                <path d={d} fill="none" stroke="#ffffff" strokeWidth={k * 0.42} strokeLinecap="square" strokeLinejoin="miter" />
+                <path d={d} fill="none" stroke={LASH} strokeWidth={k * 0.22} strokeLinecap="square" strokeLinejoin="miter" />
               </g>
             )
           })}

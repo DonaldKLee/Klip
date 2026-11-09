@@ -9,9 +9,9 @@ from __future__ import annotations
 import io
 import os
 import subprocess
-import tempfile
 import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 
 import ApplicationServices as AX
@@ -20,6 +20,7 @@ from AppKit import NSRunningApplication, NSWorkspace
 from Foundation import NSBundle
 from PIL import Image
 
+from ..core.errors import ErrorCode, ToolError
 from ..core.coords import DisplayGeometry, ImageGeometry, Rect
 from ..core.keys import KeyCombo
 from ..core.placement import Placement, WindowFact, placement
@@ -36,6 +37,11 @@ MAX_AX_DEPTH = 40
 ELEMENT_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue", "AXPosition", "AXSize", "AXEnabled", "AXChildren"]
 # Chromium and Electron apps only build their AX tree when asked to.
 CHROMIUM_FLAGS = ("AXManualAccessibility", "AXEnhancedUserInterface")
+# How long a Chromium app gets to build that tree, the first time it's asked.
+AX_WAKE_S = 2.0
+AX_WAKE_POLL_S = 0.1
+# xterm.js, the terminal in VS Code and the editors built on it. A DOM class, so it holds in every language.
+TERMINAL_CLASSES = frozenset({"xterm-helper-textarea"})
 APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", str(Path.home() / "Applications"))
 FLAG_MASKS = {
     "cmd": Quartz.kCGEventFlagMaskCommand,
@@ -147,6 +153,7 @@ class QuartzDesktop:
     display, so switching displays makes older snapshots stale."""
 
     def __init__(self) -> None:
+        self._woken: set[int] = set()
         self._display_id: int | None = None
 
     def _work_display(self) -> int:
@@ -186,7 +193,8 @@ class QuartzDesktop:
                     shot = sct.grab({"left": int(r.x), "top": int(r.y), "width": int(r.width), "height": int(r.height)})
                     frame = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
             except Exception:
-                frame = self._capture_with_screencapture(_display_rect(self._work_display()))
+                # Never fall back to a tool that writes the screen to a file (security rule 8).
+                raise ToolError(ErrorCode.CAPTURE_FAILED, "Klip could not capture the screen. Check that Screen Recording is on for Klip.") from None
         frame = frame.resize((image.width_px, image.height_px), Image.Resampling.LANCZOS)
         out = io.BytesIO()
         frame.save(out, format="JPEG", quality=quality, optimize=True)
@@ -212,21 +220,6 @@ class QuartzDesktop:
             return Image.frombuffer("RGBA", (w, h), bytes(data), "raw", "BGRA", stride, 1).convert("RGB")
         except Exception:
             return None
-
-    @staticmethod
-    def _capture_with_screencapture(r: Rect) -> Image.Image:
-        # Fallback when CoreGraphics capture is unavailable. The file is private to this
-        # user and deleted immediately after it is read.
-        fd, path = tempfile.mkstemp(prefix="kirogo-", suffix=".png")
-        os.close(fd)
-        try:
-            os.chmod(path, 0o600)
-            region = f"{int(r.x)},{int(r.y)},{int(r.width)},{int(r.height)}"
-            subprocess.run(["screencapture", "-x", "-R", region, "-t", "png", path], check=True, timeout=10)
-            with Image.open(path) as img:
-                return img.convert("RGB")
-        finally:
-            os.unlink(path)
 
     def target_app(self, exclude_pids: set[int]) -> AppInfo | None:
         options = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
@@ -278,13 +271,33 @@ class QuartzDesktop:
             return None, None
         return _raw_element(element), self._pid_app(element)
 
+    def _wake_chromium(self, pid: int) -> bool:
+        """Ask an app for its AX tree, once. Until then a Chromium app reports no focus at all."""
+        if pid <= 0 or pid in self._woken:
+            return False
+        self._woken.add(pid)
+        root = AX.AXUIElementCreateApplication(pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        for flag in CHROMIUM_FLAGS:
+            AX.AXUIElementSetAttributeValue(root, flag, True)
+        return True
+
     def focused_element(self, pid: int | None = None):
+        woke = self._wake_chromium(pid or self.frontmost_pid())
         root = AX.AXUIElementCreateApplication(pid) if pid else AX.AXUIElementCreateSystemWide()
         AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
         element = _ax_value(root, "AXFocusedUIElement")
+        deadline = time.monotonic() + AX_WAKE_S
+        while element is None and woke and time.monotonic() < deadline:
+            time.sleep(AX_WAKE_POLL_S)
+            element = _ax_value(root, "AXFocusedUIElement")
         if element is None:
             return None, _app_info(pid) if pid else None
-        return _raw_element(element), self._pid_app(element)
+        raw = _raw_element(element)
+        classes = _ax_value(element, "AXDOMClassList")
+        if raw is not None and classes is not None and TERMINAL_CLASSES.intersection(str(c) for c in classes):
+            raw = replace(raw, terminal=True)
+        return raw, self._pid_app(element)
 
     def frontmost_pid(self) -> int:
         app = NSWorkspace.sharedWorkspace().frontmostApplication()

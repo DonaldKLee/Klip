@@ -230,6 +230,12 @@ def main() -> None:
         kinds = [a.partition("=")[2] for a in sys.argv[1:] if a.startswith("--prompt=")]
         print(json.dumps(probe(prompt=kinds[0] if kinds else "--prompt" in sys.argv[1:])))
         return
+    import tempfile
+    from pathlib import Path
+
+    from .core.tempsweep import sweep_leftovers
+
+    sweep_leftovers(Path(tempfile.gettempdir()))
     mcp.run("stdio")
 
 

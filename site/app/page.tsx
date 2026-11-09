@@ -12,7 +12,7 @@ import { AGENTS, REPO_URL, RELEASES_URL, type AgentId, type CostumeId, type Hair
 const THEN_NOW: [string, string][] = [
   ['Popped up mid-sentence and stole your typing.', 'The bubble never takes focus. A few times a day at most, never during a meeting, and it leaves on its own.'],
   ['Guessed from keywords, like typing “Dear”.', 'Tap Look and your agent reads your actual screen, then answers about what’s there.'],
-  ['Never learned that you said no.', 'Dismiss the same tip twice and it’s snoozed for a week.'],
+  ['Never learned that you said no.', 'Each time you say less often, a tip rests longer: a day, 3 days, a week, a month.'],
   ['On by default, everywhere, and hard to turn off.', 'Tips stay off until you read a short pact and switch them on. Off again in one click.'],
   ['Offered help, then left the work to you.', 'Say yes and a Klip does the task: it moves the mouse and types while you watch.'],
 ]
@@ -30,7 +30,7 @@ const FAQ: [string, React.ReactNode][] = [
   ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
   ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
   ['How do I stop it?', 'Press Esc or move the mouse and it lets go within a second. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
-  ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Two dismissals snooze a tip for a week.'],
+  ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
   ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
   ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],
   ['What does it cost?', 'Klip is free and open source under the MIT License. Costumes and hairstyles unlock as you use it and cost nothing.'],

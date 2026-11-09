@@ -15,6 +15,7 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
         ['Open Klip', global(g?.panel)],
         ['Stop every agent', global(g?.stopAll)],
         ['Hide or show agents', global(g?.hideAll)],
+        ['Pause or resume nudges', global(g?.pause)],
         ['Stop an agent using your Mac', 'Esc, or move the mouse'],
       ],
     },

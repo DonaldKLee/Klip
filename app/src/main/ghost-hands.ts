@@ -6,18 +6,9 @@ import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type { Permissions } from '@shared/ipc'
 import { childEnv, which } from './env'
+import { buildServerSpec, type BridgeEndpoint, type McpServerSpec } from './mcp-spec'
 
-export interface McpServerSpec {
-  name: 'ghost-hands'
-  command: string
-  args: string[]
-  env: Record<string, string>
-}
-
-export interface BridgeEndpoint {
-  socketPath: string
-  token: string
-}
+export type { BridgeEndpoint, McpServerSpec } from './mcp-spec'
 
 export function ghostHandsDir(): string {
   // Packaged: Resources/ghost-hands. From source: the repo's ghost-hands folder.
@@ -34,21 +25,7 @@ export function locateUv(): { path: string } | { problem: string } {
 }
 
 export function serverSpec(uv: string, bridge: BridgeEndpoint, selfPids: number[]): McpServerSpec {
-  const dir = ghostHandsDir()
-  return {
-    name: 'ghost-hands',
-    command: uv,
-    args: ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands'],
-    env: {
-      KIROGO_BRIDGE_SOCKET: bridge.socketPath,
-      KIROGO_BRIDGE_TOKEN: bridge.token,
-      KIROGO_APP_PIDS: selfPids.join(','),
-      // Some macOS setups hide the venv's editable-install .pth file, which Python
-      // then skips. Pointing at the sources directly avoids that failure.
-      PYTHONPATH: join(dir, 'src'),
-      PATH: childEnv().PATH ?? '',
-    },
-  }
+  return buildServerSpec(uv, ghostHandsDir(), bridge, selfPids, childEnv().PATH ?? '')
 }
 
 export interface ProbeResult {

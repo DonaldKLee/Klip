@@ -18,6 +18,8 @@ export interface TargetRef {
   role: string
   label: string
   secure: boolean
+  /** macOS reports this element as a terminal, such as the one built into a code editor. */
+  terminal?: boolean
 }
 
 export interface Point {
@@ -140,7 +142,7 @@ function appOrNull(v: unknown): AppRef | null {
 function target(v: unknown): TargetRef | null {
   if (v === null || v === undefined) return null
   const o = obj(v, 'target')
-  return { role: str(o, 'role', 128), label: str(o, 'label', 512), secure: bool(o, 'secure') }
+  return { role: str(o, 'role', 128), label: str(o, 'label', 512), secure: bool(o, 'secure'), ...(o.terminal === true ? { terminal: true } : {}) }
 }
 
 const KEYS_RE = /^[a-z0-9+=\-[\]\\;',./`]{1,64}$/

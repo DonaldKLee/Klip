@@ -7,7 +7,7 @@ import type { LookId } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
 import type { ApprovalMode, HelperAsk } from './policy'
 import type { ActivityState } from './activity'
-import type { ProactiveSettings } from './nudge'
+import type { ProactiveSettings, Wander } from './nudge'
 import type { WipeReason } from './privacy'
 import type { Action } from './protocol'
 import type { Attachment } from './attachments'
@@ -52,6 +52,8 @@ export interface ChatMessage {
   files?: string[]
   /** True while the ghost's reply is still streaming in. */
   streaming?: boolean
+  /** An agent stopped mid-task: the chat offers Try again on this message while it is the newest. Memory only. */
+  retry?: boolean
 }
 
 export interface ActivityItem {
@@ -123,6 +125,8 @@ export interface SessionView {
   hasDesktop: boolean
   /** Replies or results the user has not seen in the panel yet. */
   unread: boolean
+  /** Next steps sent while it worked; each starts when the task before it ends. */
+  queued: string[]
   /** Where the ghost rests, in overlay coordinates: its spot in the docked corner. */
   home: Point
   /** Not on the desktop: every helper but the first starts this way. It still shows while using the mouse or asking. */
@@ -199,9 +203,15 @@ export interface AppSnapshot {
   allHidden: boolean
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
-  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null }
+  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null }
   proactive: ProactiveView
+  /** Whether idle ghosts may stroll right now, and how much (shared/ambient.ts). Decided in main, where the sensing is. */
+  ambient: { allowed: boolean; level: Wander }
+  /** How long the last takeovers took (ms), for Settings → Safety. Memory only. */
+  abortMs: number[]
   labs: Labs
+  /** Klip opens when the user logs in. `approval`: macOS wants the user to allow it in Login Items. */
+  login: { on: boolean; approval: boolean }
   /** Models each agent CLI offers, as it reported them. Missing: not asked yet. */
   models: Partial<Record<BackendId, ModelCatalog>>
   /** How much of its usage limit each agent CLI says is used. Missing: not asked yet. */
@@ -216,6 +226,33 @@ export interface NudgeView {
   text: string
   choices: string[]
   expiresAt: number
+  /** The routine's trigger in plain words, from stored text only. */
+  why: string
+}
+
+/** How the user put a nudge away. */
+export type NudgeNo = 'later' | 'less' | 'never'
+
+/** An ambient cue: a dot on the helper. It never takes a bubble or the daily budget. */
+export interface CueView {
+  helperId: string
+  text: string
+}
+
+/** One line in Settings for each nudge. Memory only, wiped with the rest. */
+export interface RecentNudge {
+  id: string
+  at: number
+  text: string
+}
+
+/** One routine under "What I've learned". */
+export interface LearnedView {
+  id: string
+  name: string
+  line: string
+  /** Share of showings tapped, from 0 to 100; null before it has been shown. */
+  tapRate: number | null
 }
 
 /** A routine in Settings → Routines. lastFired and sinceWipe come from the in-memory ledger. */
@@ -224,6 +261,8 @@ export interface RoutineView {
   lines: string[]
   lastFired: number | null
   snoozed: boolean
+  /** Why it's resting, in plain words, while `snoozed`. */
+  rest: string | null
   /** A step can't run (an unknown Shortcut, a blocked app); see `problem`. */
   problem: string | null
   sinceWipe: { shown: number; tapped: number; dismissed: number }
@@ -241,6 +280,16 @@ export interface RecipeCardView {
   expiresAt: number
 }
 
+/** A "Take over" waiting for the user's direction: the quick bar shows a box for it. Memory only. */
+export interface DetailsRequest {
+  id: string
+  helperId: string
+  /** What the tip said, so the box says what it is for. */
+  context: string
+  placeholder: string
+  expiresAt: number
+}
+
 /** Proactive mode for the renderers. Everything but settings is memory only and cleared by a wipe. */
 export interface ProactiveView {
   settings: ProactiveSettings
@@ -248,6 +297,12 @@ export interface ProactiveView {
   state: ActivityState
   lastSampleAt: number | null
   nudge: NudgeView | null
+  cue: CueView | null
+  recent: RecentNudge[]
+  learned: LearnedView[]
+  /** The daily cap after the user's reactions, and how far they've lowered it. */
+  dailyCap: number
+  capDrop: number
   mood: ProactiveMood | null
   recipes: RoutineView[]
   timer: { endsAt: number; minutes: number } | null
@@ -264,6 +319,10 @@ export interface ProactiveView {
   problem: string | null
   sensing: boolean
   shownToday: number
+  /** Set while a tip is waiting for the user's direction. */
+  details: DetailsRequest | null
+  /** A focus session, while one runs. Memory only. */
+  focus: { endsAt: number; minutes: number } | null
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
@@ -274,9 +333,16 @@ export interface KiroGoApi {
   acceptPact(): Promise<void>
   /** "Wipe now": forgets everything proactive mode noticed. */
   wipeProactive(): Promise<void>
-  clearSnoozes(): Promise<void>
+  /** Forget reactions to one routine, or all of them. */
+  forgetReactions(routineId?: string): Promise<void>
   chooseNudge(nudgeId: string, choice: number): Promise<void>
-  dismissNudge(nudgeId: string): Promise<void>
+  dismissNudge(nudgeId: string, how: NudgeNo): Promise<void>
+  /** The user's direction for a tip they accepted. Empty starts it as it is. */
+  submitNudgeDetails(id: string, text: string): Promise<{ ok: true } | { ok: false; error: string }>
+  cancelNudgeDetails(id: string): Promise<void>
+  /** Start a focus session of this many minutes (1 to 240), or end the one that runs. */
+  startFocus(minutes: number): Promise<{ ok: true } | { ok: false; error: string }>
+  endFocus(): Promise<void>
   /** From the Routines form; checked with parseRecipe in main. */
   saveRecipe(recipe: unknown): Promise<{ ok: true } | { ok: false; error: string }>
   setRecipeEnabled(id: string, on: boolean): Promise<void>
@@ -297,6 +363,9 @@ export interface KiroGoApi {
   reorderGhosts(ids: string[]): Promise<void>
   sendPrompt(sessionId: string, text: string, options?: PromptOptions): Promise<void>
   stop(sessionId: string): Promise<void>
+  /** Send the last message again after an agent stopped mid-task (only while that notice is the newest message). */
+  retryLast(sessionId: string): Promise<void>
+  clearQueued(sessionId: string): Promise<void>
   resolveApproval(approvalId: string, approved: boolean): Promise<void>
   selectBackend(id: BackendId): Promise<void>
   recheckSetup(): Promise<void>
@@ -330,6 +399,7 @@ export interface KiroGoApi {
   hidePanel(): Promise<void>
   /** Turn an experimental feature on or off (Settings, Labs). */
   setLab(id: LabId, on: boolean): Promise<void>
+  setOpenAtLogin(on: boolean): Promise<void>
   /** Start a fresh chat with this ghost. Its other chats keep their history and context. */
   newChat(sessionId: string): Promise<void>
   openChat(sessionId: string, chatId: string): Promise<void>

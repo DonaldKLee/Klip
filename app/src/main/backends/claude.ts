@@ -9,13 +9,13 @@
  */
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { parseClaudeRateLimit } from '@shared/usage'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
+import { applyStep, parseClaudeEvent, parseJsonLine } from './events'
 import type { Backend, TurnContext, TurnHandlers } from './types'
 import { ephemeralArgs, ghostBrief } from './types'
 
@@ -105,42 +105,10 @@ export class ClaudeBackend implements Backend {
       buffer += chunk
       let nl: number
       while ((nl = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nl).trim()
+        const ev = parseJsonLine(buffer.slice(0, nl))
         buffer = buffer.slice(nl + 1)
-        if (!line) continue
-        let ev: Record<string, any>
-        try {
-          ev = JSON.parse(line)
-        } catch {
-          continue
-        }
-        if (typeof ev.session_id === 'string') this.sessionId = ev.session_id
-        switch (ev.type) {
-          case 'assistant': {
-            const message = ev.message ?? {}
-            const blocks: unknown[] = Array.isArray(message.content) ? message.content : []
-            blocks.forEach((block, i) => {
-              const b = block as Record<string, unknown>
-              if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-                handlers.onAgentText(`${String(message.id ?? Math.random())}-${i}`, b.text.trim(), false)
-              }
-            })
-            break
-          }
-          case 'rate_limit_event': {
-            const limits = parseClaudeRateLimit(ev)
-            if (limits) handlers.onLimits?.(limits)
-            break
-          }
-          case 'result':
-            handlers.onUsage(freshTokens(ev.usage))
-            if (ev.is_error || (typeof ev.subtype === 'string' && ev.subtype !== 'success')) {
-              end({ outcome: 'error', message: typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code stopped (${String(ev.subtype ?? 'error')}).` })
-            } else {
-              end({ outcome: 'ok' })
-            }
-            break
-        }
+        if (!ev) continue
+        for (const step of parseClaudeEvent(ev)) applyStep(step, handlers, { session: (id) => (this.sessionId = id), end })
       }
     })
     child.stderr!.setEncoding('utf8')
@@ -151,7 +119,7 @@ export class ClaudeBackend implements Backend {
     child.on('close', (code) => {
       if (this.cancelled) end({ outcome: 'cancelled' })
       else if (code === 0) end({ outcome: 'ok' })
-      else end({ outcome: 'error', message: stderrTail.trim().split('\n').at(-1) || `Claude Code exited with code ${code}.` })
+      else end({ outcome: 'error', cause: 'crash', message: stderrTail.trim().split('\n').at(-1) || `Claude Code exited with code ${code}.` })
     })
   }
 
@@ -181,11 +149,4 @@ export class ClaudeBackend implements Backend {
   dispose(): void {
     this.cancel()
   }
-}
-
-/** Uncached input plus output: cache reads are the same context paid for again, not new work. */
-function freshTokens(usage: unknown): number {
-  const u = (usage && typeof usage === 'object' ? usage : {}) as Record<string, unknown>
-  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
-  return n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.output_tokens)
 }

@@ -130,7 +130,7 @@ export function onDesktop(s: { id: string; hidden: boolean; hasDesktop: boolean;
 }
 
 /** The ghost's box on the desktop: small enough to sit in a corner without covering much. */
-export const DESKTOP_GHOST_SIZE = 56
+export const DESKTOP_GHOST_SIZE = 84
 const DOCK_EDGE = 20
 const DOCK_GAP = 12
 

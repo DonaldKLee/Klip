@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-3"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Credit balance is too low","usage":{"input_tokens":1,"output_tokens":0},"session_id":"sess-3"}

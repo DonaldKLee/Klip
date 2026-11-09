@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":4,"method":"session/request_permission","params":{"toolCall":{"title":"Edit file","kind":"edit"},"options":[]}}
+{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hmm"}}}}

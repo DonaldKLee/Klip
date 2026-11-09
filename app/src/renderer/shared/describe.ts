@@ -41,12 +41,4 @@ export function describeAction(action: Action): string {
   }
 }
 
-const ACCELERATOR_KEYS: Record<string, string> = { Alt: '⌥', Option: '⌥', Shift: '⇧', Control: '⌃', Ctrl: '⌃', Command: '⌘', Cmd: '⌘', CommandOrControl: '⌘', CmdOrCtrl: '⌘', Space: 'Space' }
-
-/** "Alt+Shift+Space" as macOS writes it: "⌥⇧Space". */
-export function formatAccelerator(accelerator: string): string {
-  return accelerator
-    .split('+')
-    .map((k) => ACCELERATOR_KEYS[k] ?? k)
-    .join('')
-}
+export { formatAccelerator } from '@shared/accelerator'

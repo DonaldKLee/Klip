@@ -176,11 +176,6 @@
   animation: mood-slump 3.2s ease-in-out infinite;
 }
 
-/* Exhausted also looks a little washed out. */
-.ghost[data-mood='exhausted'] .ghost__sprite {
-  filter: drop-shadow(0 4px 8px rgb(20 12 50 / 0.28)) saturate(0.7) brightness(0.96);
-}
-
 .ghost[data-mood='bored'] .ghost__pose {
   animation: mood-sway 5s ease-in-out infinite;
 }
@@ -209,24 +204,6 @@
 
 .mood__z {
   animation: mood-z 2.4s ease-in-out infinite;
-}
-
-/* A shiny, see-through snore bubble. */
-.mood__snore {
-  fill: rgb(214 238 255 / 0.55);
-  stroke: rgb(255 255 255 / 0.95);
-  stroke-width: 3px;
-  animation: mood-snore 4.5s ease-in-out infinite;
-}
-
-@keyframes mood-snore {
-  0%,
-  100% {
-    transform: scale(0.35);
-  }
-  50% {
-    transform: scale(1);
-  }
 }
 
 @keyframes mood-bounce {

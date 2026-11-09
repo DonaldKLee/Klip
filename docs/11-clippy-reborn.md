@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Plan, for review. Nothing in sections 5 to 9 marked **Planned** is built |
+| Status | Mostly built (preference memory, the ladder, the pause gate, the bubble exits). Items still marked **Planned** are not. Checked against the code on November 9, 2026 |
 | Owner | Donald Lee |
 | Last updated | November 2, 2026 |
 | Category | Resurrection (see [01-project-overview](01-project-overview.md)) |
@@ -23,10 +23,10 @@ The five failures are from the research the user collected (sources in section 1
 | Clippy's failure | What Klip does | Status |
 |---|---|---|
 | **Intrusive pop-ups.** It took focus from the window you were typing in and interrupted mid-task with animations and dialogs. | The bubble lives in an overlay that can never take focus, so your typing is never stolen. It shows at most a few times a day, never in full screen, a meeting, or while an agent uses your Mac, and it leaves by itself after 20 seconds. | Built |
-| | It waits for a natural pause: never while you're typing or scrolling. | Planned (5.2) |
+| | It waits for a natural pause: at least 4 seconds since a key press and 2 since any input (`pauseGate` in `shared/nudge.ts`), and drops after 2 minutes. | Built |
 | **Shallow triggers.** Keyword cues like typing "Dear…" decided when to help, with no real understanding. | Local facts decide *when* (which app is in front, how long, idle time, meetings), and the agent decides *what* only when you tap "Look": it reads your actual screen and answers about it. A tap can also hand the work to the agent. | Built (Look, Ask, routines) |
 | | New "It looks like you're…" moments that offer real work, not a tutorial (section 4). | Planned |
-| **No memory, no adaptation.** It treated every interaction the same, never learned from rejections, and never stepped back. | Two dismissals of the same tip snooze it for a week. Today's count survives restarts. | Built |
+| **No memory, no adaptation.** It treated every interaction the same, never learned from rejections, and never stepped back. | Each "Less often" moves a tip one step down a ladder of rest: 1 day, 3 days, 7 days, 30 days, then retired (`LADDER_DAYS` in `prefs-memory.ts`). Today's count survives restarts. | Built |
 | | Preference memory: each kind of help backs off further every time you decline it, can be retired for good, and stops once you clearly don't need it. You can see and edit all of it (section 5). | Planned |
 | **Mandatory and unstoppable.** Installed on by default everywhere and hard to switch off for good. | Off until you read a short pact and turn it on. Off again from Settings, the menu bar, or closing the agent that nudges. Each routine has its own switch. | Built |
 | | "Never show this", "Quiet for an hour", and a global pause shortcut, right where the tip appears (section 6). | Planned |
@@ -88,7 +88,7 @@ For each kind of tip (one routine id), and nothing else:
 
 ### 5.3 How it adapts (Planned)
 
-- **Back off on "no".** Each dismissal moves the tip one step down this ladder: normal → 1 day → 3 days → 1 week → 1 month → retired. A tap moves it one step back up. This replaces today's single rule (two dismissals = 7 days).
+- **Back off on "no".** Each dismissal moves the tip one step down this ladder: normal → 1 day → 3 days → 1 week → 1 month → retired. A tap moves it one step back up. This replaced the first version's single rule (two dismissals = 7 days), and is built in `shared/prefs-memory.ts`.
 - **Ignore counts as a soft no.** Three time-outs in a row count as one dismissal.
 - **Learn the time of day.** Once a tip has been shown at least 3 times in a part of day, and dismissed or ignored at least twice as often as tapped there, it isn't shown in that part of day. For example, a tip dismissed every morning but tapped in the afternoon then shows only in the afternoon. A tap in a blocked part of day can't happen, so the block lifts after 2 weeks to try again, and shows in "What I've learned".
 - **Step back as you learn.** A tip that teaches something retires once the user has clearly done it themselves. For example, after 5 uses of the quick bar shortcut, Klip stops pointing it out.
@@ -124,7 +124,7 @@ Already right: an original, friendly character with user-chosen names, colors an
 
 Planned:
 - A "resting" pose while a tip waits, so the bubble, not the character, carries the message.
-- No eye-tracking of the cursor, ever (a design rule, since it read as leering in Clippy's tests).
+- Eye-tracking of the cursor: this section proposed never doing it, but the shipped character does (`app/src/renderer/ghost/gaze.ts`, and `PRODUCT.md` lists it as part of the brand). Unresolved: either keep it and drop this rule, or turn it off while a tip waits.
 - Optional "classic" bubble: a cream speech balloon with a soft border, as a playful nod to the 90s. Off by default.
 
 **Trademark:** Clippy and the paperclip character belong to Microsoft. The product UI never uses the name, the paperclip, or its look. The Devpost write-up and demo may mention Clippy as history ("the assistant we were promised in the 90s"), which is ordinary descriptive use. No paperclip costume ships.

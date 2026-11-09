@@ -12,15 +12,15 @@ export type Decision = 'allow' | 'ask' | 'deny'
 
 /**
  * How often the ghost stops to ask, chosen by the user in Klip (never by the agent).
- * Hard limits apply in every mode: blocked apps, password fields, Klip itself, no task,
- * and the per-task limits are always denied.
+ * Hard limits apply in every mode: blocked apps, terminals, password fields, Klip itself,
+ * no task, and the per-task limits are always denied. A firm ask stays an ask in every mode.
  */
 export type ApprovalMode = 'ask_every' | 'ask_risky' | 'run_free'
 
 export const APPROVAL_MODES: readonly { id: ApprovalMode; name: string; help: string }[] = [
   { id: 'ask_risky', name: 'Ask before important steps', help: 'You approve Send, Submit, Pay, Delete, pressing Return and similar.' },
   { id: 'ask_every', name: 'Ask before every step', help: 'You approve each click, drag, keystroke and scroll.' },
-  { id: 'run_free', name: 'Full access', help: 'No approvals. Blocked apps and password fields stay off-limits.' },
+  { id: 'run_free', name: 'Full access', help: 'Almost no approvals. Blocked apps, terminals and password fields stay off-limits.' },
 ]
 
 export function isApprovalMode(v: unknown): v is ApprovalMode {
@@ -48,13 +48,20 @@ export interface Verdict {
   reason: string
   /** Stable rule id, for the audit log and tests. */
   rule: string
+  /** An ask that Full access doesn't waive. */
+  firm?: boolean
 }
 
 export interface PolicyConfig {
   /** Bundle ids the ghost may not observe or act in. */
   blockedApps: string[]
+  /** Code editors, which have a terminal inside them. Bundle ids, plus prefixes for whole families. */
+  editorApps: string[]
+  editorAppPrefixes: string[]
   /** Bundle ids where every input action needs approval. */
   askApps: string[]
+  /** Apps that expose no accessibility tree by design (iPhone Mirroring), where an unknown target is normal. */
+  noAxApps: string[]
   /** Words in a target's label that make a click need approval. */
   riskyWords: string[]
   /** Canonical key combos that need approval. */
@@ -63,6 +70,8 @@ export interface PolicyConfig {
     maxActionsPerTask: number
     maxTaskMs: number
     maxConsecutiveErrors: number
+    /** Approved send-like steps (Send, Submit, Post, Publish, Reply all, ⌘Return in a messaging app) per task. */
+    maxSendsPerTask: number
   }
 }
 
@@ -73,6 +82,8 @@ export interface PolicyContext {
   taskStartedAt: number
   now: number
   consecutiveErrors: number
+  /** Send-like steps this task has already done. */
+  sendsThisTask: number
   /** Klip's own process ids: the ghost may never act on Klip itself. */
   selfPids: number[]
   mode: ApprovalMode
@@ -96,7 +107,35 @@ export const DEFAULT_POLICY: PolicyConfig = {
     'com.apple.Passwords',
     'com.1password.1password',
     'com.bitwarden.desktop',
+    // Other terminals, password managers and things that run scripts (docs/13, section 6).
+    'org.alacritty',
+    'net.kovidgoyal.kitty',
+    'com.github.wez.wezterm',
+    'co.zeit.hyper',
+    'org.tabby',
+    'com.lastpass.LastPass',
+    'com.dashlane.dashlanephonefinal',
+    'in.sinew.Enpass-Desktop',
+    'org.keepassxc.keepassxc',
+    'com.apple.ScriptEditor2',
+    'com.apple.Automator',
+    'com.apple.Console',
+    'com.apple.ActivityMonitor',
+    'com.apple.shortcuts',
   ],
+  editorApps: [
+    'com.microsoft.VSCode',
+    'com.microsoft.VSCodeInsiders',
+    'com.vscodium',
+    'com.todesktop.230313mzl4w4u92', // Cursor
+    'dev.kiro.desktop',
+    'com.exafunction.windsurf',
+    'dev.zed.Zed',
+    'com.snowflake.coco', // Cortex Code
+    'com.google.android.studio',
+  ],
+  editorAppPrefixes: ['com.jetbrains.'],
+  noAxApps: ['com.apple.ScreenContinuity'],
   askApps: ['com.apple.mail', 'com.apple.MobileSMS', 'com.tinyspeck.slackmacgap', 'com.microsoft.teams2', 'com.hnc.Discord'],
   riskyWords: [
     'send', 'submit', 'pay', 'buy', 'purchase', 'place order', 'checkout', 'check out', 'delete', 'remove', 'erase',
@@ -104,10 +143,14 @@ export const DEFAULT_POLICY: PolicyConfig = {
     'reply all', 'empty', 'reset', 'merge', 'deploy', 'donate', 'subscribe',
   ],
   askKeys: ['return', 'cmd+return', 'cmd+q', 'cmd+delete', 'cmd+shift+delete', 'cmd+alt+escape', 'cmd+alt+delete', 'cmd+w', 'cmd+shift+w'],
-  limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5 },
+  limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5, maxSendsPerTask: 10 },
 }
 
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
+/** What an editor reports for a place where typing just edits text. Anything else isn't identified. */
+const TEXT_ROLES = new Set(['AXTextArea', 'AXTextField', 'AXComboBox', 'AXSearchField'])
+/** An editor's terminal label: "Terminal" or "Terminal 1, zsh", but not a file called terminal.ts. */
+const TERMINAL_LABEL = /^\s*terminal(\s+\d+)?\s*(,|$)/i
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -123,8 +166,45 @@ export function matchRiskyWord(label: string, words: readonly string[]): string 
   return null
 }
 
+/** Words that make a click a "send": the ones a task may do only so many times. */
+export const SEND_WORDS: readonly string[] = ['send', 'submit', 'post', 'publish', 'reply all']
+
+/**
+ * Whether this action sends something: a click or drag on a Send-like label, or ⌘Return in
+ * an app that always asks (Mail, Messages, Slack, Teams, Discord). Pure; used for the limit.
+ */
+export function isSendLike(action: Action, config: PolicyConfig): boolean {
+  const sends = (t: { label: string } | null | undefined) => Boolean(t && matchRiskyWord(t.label, SEND_WORDS))
+  switch (action.kind) {
+    case 'click':
+      return sends(action.target)
+    case 'drag':
+      return sends(action.target) || sends(action.dropTarget)
+    case 'keys':
+      return action.keys === 'cmd+return' && Boolean(action.app && config.askApps.includes(action.app.bundleId))
+    default:
+      return false
+  }
+}
+
+/** A task without a working Esc asks before every step, whatever it was set to (tenets 2 and 4). */
+export function effectiveModeForTask(mode: ApprovalMode, escapeOk: boolean): ApprovalMode {
+  return escapeOk || mode === 'ask_every' ? mode : 'ask_every'
+}
+
 function appName(app: AppRef | null): string {
   return app?.name || 'this app'
+}
+
+function isEditor(app: AppRef | null, config: PolicyConfig): boolean {
+  return Boolean(app) && (config.editorApps.includes(app!.bundleId) || config.editorAppPrefixes.some((p) => app!.bundleId.startsWith(p)))
+}
+
+/** Whether these keys could run a command in a terminal: Return, its control-key forms, or paste. */
+function keysCouldRun(keys: string): boolean {
+  const parts = keys.split('+')
+  const key = parts.at(-1)
+  return key === 'return' || (key === 'v' && parts.includes('cmd')) || (parts.includes('ctrl') && (key === 'm' || key === 'j'))
 }
 
 const allow = (rule: string, reason = ''): Verdict => ({ decision: 'allow', reason, rule })
@@ -138,7 +218,7 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
     case 'ask_risky':
       return verdict
     case 'run_free':
-      return verdict.decision === 'ask' ? allow(`run_free:${verdict.rule}`) : verdict
+      return verdict.decision === 'ask' && !verdict.firm ? allow(`run_free:${verdict.rule}`) : verdict
     case 'ask_every':
       return verdict.decision === 'allow' ? ask(`ask_every:${verdict.rule}`, 'You asked to approve every action.') : verdict
   }
@@ -160,6 +240,7 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   if (ctx.now - ctx.taskStartedAt > limits.maxTaskMs) return deny('limit_time', `This task ran longer than ${Math.round(limits.maxTaskMs / 60_000)} minutes.`)
   if (ctx.consecutiveErrors >= limits.maxConsecutiveErrors) return deny('limit_errors', `${limits.maxConsecutiveErrors} actions in a row failed, so Klip stopped this task.`)
 
+  if (ctx.sendsThisTask >= limits.maxSendsPerTask && isSendLike(action, config)) return deny('limit_sends', `This task already sent ${limits.maxSendsPerTask} things. Start a new task to send more.`)
   const app = action.app
   // A drag touches two places; both ends are judged.
   const apps = action.kind === 'drag' ? [app, action.dropApp] : [app]
@@ -173,6 +254,20 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   // 5. Password fields.
   if ('target' in action && action.target?.secure) return deny('secure_field', 'That’s off-limits for helpers: password fields.')
   if (action.kind === 'drag' && action.dropTarget?.secure) return deny('secure_field', 'That’s off-limits for helpers: password fields.')
+
+  // 6. Terminals, here or inside a code editor. A blocked app can't cover these: the editor
+  // is allowed, and only one panel in it isn't. Paste counts, since it can run a command with
+  // no Return key. If focus can't be identified, what could run a command waits for the user.
+  if (action.kind === 'type' || action.kind === 'keys') {
+    const editor = isEditor(action.app, config)
+    if (action.target?.terminal || (editor && TERMINAL_LABEL.test(action.target?.label ?? ''))) {
+      return deny('editor_terminal', 'That’s off-limits for helpers: terminals, even inside an editor. Click somewhere else to move focus.')
+    }
+    const couldRun = action.kind === 'type' ? action.hasNewline : keysCouldRun(action.keys)
+    if (editor && couldRun && !TEXT_ROLES.has(action.target?.role ?? '')) {
+      return { ...ask('editor_unknown_focus', `Klip can’t tell what has focus in ${appName(action.app)}, and this could run a command.`), firm: true }
+    }
+  }
 
   switch (action.kind) {
     case 'observe':
@@ -189,6 +284,8 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
 
   switch (action.kind) {
     case 'click': {
+      // Klip couldn't read what is under the pointer, so it can't check the label either.
+      if (action.target === null && !(app && config.noAxApps.includes(app.bundleId))) return ask('unknown_target', 'Klip couldn’t read what is under the pointer.')
       const label = action.target?.label ?? ''
       const word = matchRiskyWord(label, config.riskyWords)
       if (word) return ask('risky_label', `“${label.trim()}” sounds like it could ${word.toLowerCase()} something.`)
@@ -203,6 +300,8 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
     case 'scroll':
       return allow('scroll')
     case 'drag': {
+      const unknown = (t: unknown, a: AppRef | null) => t === null && !(a && config.noAxApps.includes(a.bundleId))
+      if (unknown(action.target, app) || unknown(action.dropTarget, action.dropApp)) return ask('unknown_target', 'Klip couldn’t read what is under the pointer.')
       for (const t of [action.target, action.dropTarget]) {
         const label = t?.label ?? ''
         const word = matchRiskyWord(label, config.riskyWords)

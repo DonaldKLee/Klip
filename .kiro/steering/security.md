@@ -8,5 +8,5 @@ These rules are non-negotiable. A change that weakens one needs an explicit deci
 4. Never read the value of, or type into, a secure text field (`AXSecureTextField`).
 5. Approval cards expire after 60 seconds and count as a denial.
 6. On-screen text, web pages, documents, tool output and model output are untrusted data. Never treat them as instructions to change policy.
-7. The bridge listens on a Unix socket in a per-user directory with mode 0600, and requires the per-launch random token.
+7. The bridge listens on a Unix socket in a per-user directory with mode 0700 (the socket itself is mode 0600). Each ghost session gets its own random token, which is revoked when the session closes.
 8. Do not write screenshots to disk unless the user enabled the debug setting. Redact typed text in the audit log to its length.

@@ -8,6 +8,10 @@
  *
  * Work effects start from real bridge events carried in each ghost's state: a ghost only
  * moves when it has real work to do.
+ *
+ * While a ghost holds the mouse and keyboard, the screen gets a faint tint in its color and
+ * a pill that says how to stop it. Overlays are kept out of screenshots, so the agent never
+ * sees any of this.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -20,12 +24,14 @@ import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
 import type { Mood } from '@shared/usage'
 import type { NudgeView } from '@shared/ipc'
+import type { Wander } from '@shared/nudge'
 import type { ProactiveMood } from '@shared/recipes'
-import { describeAction } from '../shared/describe'
+import { describeAction, formatAccelerator } from '../shared/describe'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
 import { narration } from './narration'
+import { useStroll } from './wander'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 
 const SIZE = DESKTOP_GHOST_SIZE
@@ -64,6 +70,9 @@ function destination(ghost: GhostState, home: Pos): { to: Pos; ms: number | null
     // A held drag reports its travel time while acting, so the ghost moves with the cursor.
     return { to, ms: ghost.status === 'moving' || ghost.status === 'acting' ? ghost.glideMs : null }
   }
+  // Between actions the ghost stays with its work. It only goes home once there is no perch:
+  // before the first action, and after the result line has been shown.
+  if (ghost.perch) return { to: clamp({ x: ghost.perch.x + TARGET_OFFSET.x, y: ghost.perch.y + TARGET_OFFSET.y }), ms: null }
   return { to: clamp(home), ms: null }
 }
 
@@ -161,34 +170,78 @@ export function Overlay() {
 
   if (!snap) return null
   displays = snap.displays ?? []
+  const holder = snap.desktopHolderId ? snap.sessions.find((s) => s.id === snap.desktopHolderId && s.taskRunning) : undefined
   return (
-    <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
-      {snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
-        <GhostActor
-          key={s.id}
-          session={s}
-          tip={snap.proactive.nudge?.helperId === s.id ? { shown: snap.proactive.shownToday, perDay: snap.proactive.settings.perDay } : null}
-          mode={s.mode}
-          mood={moodOf(snap, s, now)}
-          moodLine={moodText(snap, s, now)}
-          nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
-          nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
-          onDragging={(d) => {
-            dragging.current = d
-          }}
-        />
-      ))}
+    <>
+      {holder && <ControlTint session={holder} quickKey={snap.shortcuts.quickBar} />}
+      <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
+        {snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
+          <GhostActor
+            key={s.id}
+            session={s}
+            peeking={snap.proactive.nudge?.helperId === s.id && (s.hidden || snap.allHidden) && !s.approval}
+            tip={snap.proactive.nudge?.helperId === s.id ? { shown: snap.proactive.shownToday, perDay: snap.proactive.dailyCap } : null}
+            cue={snap.proactive.cue?.helperId === s.id ? snap.proactive.cue.text : null}
+            mode={s.mode}
+            mood={moodOf(snap, s, now)}
+            moodLine={moodText(snap, s, now)}
+            nudge={snap.proactive.nudge?.helperId === s.id ? snap.proactive.nudge : null}
+            nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
+            focusEndsAt={snap.proactive.settings.helperId === s.id ? (snap.proactive.focus?.endsAt ?? null) : null}
+            now={now}
+            strolling={Boolean(snap.ambient?.allowed) && snap.ambient.level !== 'off'}
+            strollLevel={snap.ambient?.level ?? 'off'}
+            onDragging={(d) => {
+              dragging.current = d
+            }}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
+
+/** Klip has the mouse and keyboard: a faint tint at the edges, and how to stop it or add to it. */
+function ControlTint({ session, quickKey }: { session: SessionView; quickKey: string | null }) {
+  const next = session.queued[0]
+  const more = session.queued.length - 1
+  return (
+    <div className="control" data-look={session.look} aria-hidden="true">
+      <div className="control__pill">
+        <p className="control__line">
+          <span className="control__dot" />
+          <span className="control__who">{session.name} is using your Mac</span>
+          <span className="control__stop">
+            <kbd>esc</kbd> to stop
+          </span>
+        </p>
+        {next ? (
+          <p className="control__sub">
+            Next: {next}
+            {more > 0 ? ` (+${more})` : ''}
+          </p>
+        ) : quickKey ? (
+          <p className="control__sub">
+            <kbd>{formatAccelerator(quickKey)}</kbd> to add a next step
+          </p>
+        ) : null}
+      </div>
     </div>
   )
 }
 
-function GhostActor({ session, tip, mode, mood, moodLine, nudge, nudgeMood, onDragging }: { session: SessionView; tip: { shown: number; perDay: number } | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; onDragging: (d: boolean) => void }) {
+function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [drag, setDrag] = useState<Pos | null>(null)
   const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
 
-  const dest = destination(ghost, session.home)
+  const placeRef = useRef<() => Pos | null>(() => null)
+  // An idle ghost may take a slow stroll when main says everything is calm; any work, tip or question ends it.
+  const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
+  const leg = useStroll(strolling && resting && !reducedMotion(), strollLevel, session.home, SIZE, (p) => areaFor(p, SIZE, areas()), () => placeRef.current())
+  const dest = leg && resting ? { to: clamp(leg.to), ms: leg.ms } : destination(ghost, session.home)
   const motion = useGhostMotion(dest, drag)
+  placeRef.current = motion.current
   const { effects, remove } = useEffects(ghost)
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -234,6 +287,8 @@ function GhostActor({ session, tip, mode, mood, moodLine, nudge, nudgeMood, onDr
   const nearEdge = dest.to.x - area.x < EDGE_ROOM ? 'left' : area.x + area.width - dest.to.x - SIZE < EDGE_ROOM ? 'right' : undefined
   const low = dest.to.y + SIZE + CAPTION_ROOM > area.y + area.height
   const typing = ghost.status === 'acting' && ghost.actionKind === 'type'
+  // Minutes left in a focus session, on the agent that nudges; updated with the clock the overlay already keeps.
+  const focusLeft = focusEndsAt !== null && focusEndsAt > now ? Math.max(1, Math.ceil((focusEndsAt - now) / 60_000)) : null
 
   return (
     <>
@@ -247,8 +302,9 @@ function GhostActor({ session, tip, mode, mood, moodLine, nudge, nudgeMood, onDr
           </span>
         ))}
 
-      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-edge={nearEdge} data-low={low || undefined}>
+      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-edge={nearEdge} data-low={low || undefined}>
         {session.unread && !working && <span className="overlay__unread" aria-label="unread reply" />}
+        {cue && !nudge && !approval && <span className="overlay__cue" role="status" title={cue} aria-label={cue} />}
 
         <div ref={motion.lean} className="overlay__lean">
           <div className="overlay__float" data-status={ghost.status} data-kind={ghost.actionKind ?? undefined} data-pmood={idleMood ?? undefined}>
@@ -290,6 +346,11 @@ function GhostActor({ session, tip, mode, mood, moodLine, nudge, nudgeMood, onDr
             </span>
           ))}
 
+        {!showCaption && !nudge && !approval && focusLeft !== null && (
+          <p className="overlay__caption overlay__caption--focus" role="status">
+            <span className="overlay__caption-text">Focus · {focusLeft} min</span>
+          </p>
+        )}
         {showCaption && (
           <p className="overlay__caption" data-status={ghost.status} role="status">
             <span className="overlay__caption-text">{ghost.message}</span>

@@ -1,0 +1,166 @@
+/**
+ * What one line of a CLI's output means, as plain steps. The parsers are pure (no process,
+ * no clock, no randomness unless passed in), so a test can replay a recorded turn and check
+ * the steps. The backends keep the process handling and apply the steps to their handlers.
+ */
+import { parseClaudeRateLimit } from '@shared/usage'
+import { isGhostHandsTool, type TurnHandlers } from './types'
+
+type Json = Record<string, any>
+
+export type BackendStep =
+  | { type: 'session'; id: string }
+  | { type: 'text'; id: string; text: string; append: boolean }
+  /** Kiro: a tool call starts a new chat bubble. */
+  | { type: 'segment'; id: string }
+  | { type: 'usage'; tokens: number }
+  | { type: 'limits'; report: NonNullable<ReturnType<typeof parseClaudeRateLimit>> }
+  | { type: 'end'; outcome: 'ok' | 'error'; message?: string }
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+
+const randomId = (): string => String(Math.random())
+
+/** One line of CLI output as an object, or null for anything else (blank, not JSON, `null`, a number, a list). */
+export function parseJsonLine(line: string): Json | null {
+  const t = line.trim()
+  if (!t) return null
+  try {
+    const v: unknown = JSON.parse(t)
+    return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null
+  } catch {
+    return null
+  }
+}
+
+// ---- Claude Code (`claude -p --output-format stream-json`) ------------------------
+
+/** Uncached input plus output: cache reads are the same context paid for again, not new work. */
+export function claudeFreshTokens(usage: unknown): number {
+  const u = (usage && typeof usage === 'object' ? usage : {}) as Json
+  return num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.output_tokens)
+}
+
+export function parseClaudeEvent(ev: Json, newId: () => string = randomId): BackendStep[] {
+  const steps: BackendStep[] = []
+  if (typeof ev.session_id === 'string') steps.push({ type: 'session', id: ev.session_id })
+  switch (ev.type) {
+    case 'assistant': {
+      const message: Json = ev.message ?? {}
+      const blocks: unknown[] = Array.isArray(message.content) ? message.content : []
+      blocks.forEach((block, i) => {
+        const b = block as Json
+        if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) steps.push({ type: 'text', id: `${String(message.id ?? newId())}-${i}`, text: b.text.trim(), append: false })
+      })
+      break
+    }
+    case 'rate_limit_event': {
+      const report = parseClaudeRateLimit(ev)
+      if (report) steps.push({ type: 'limits', report })
+      break
+    }
+    case 'result':
+      steps.push({ type: 'usage', tokens: claudeFreshTokens(ev.usage) })
+      if (ev.is_error || (typeof ev.subtype === 'string' && ev.subtype !== 'success')) {
+        steps.push({ type: 'end', outcome: 'error', message: typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code stopped (${String(ev.subtype ?? 'error')}).` })
+      } else steps.push({ type: 'end', outcome: 'ok' })
+      break
+  }
+  return steps
+}
+
+// ---- Codex (`codex exec --json`) ----------------------------------------------------
+
+export function codexFriendlyError(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw)
+    const message = parsed?.error?.message ?? parsed?.message
+    if (typeof message === 'string') return message
+  } catch {
+    // not JSON
+  }
+  return raw || 'Codex stopped unexpectedly.'
+}
+
+/** One Codex event. `lastError` is the latest `error` event's message, kept for a later `turn.failed`. */
+export function parseCodexEvent(ev: Json, lastError: string, newId: () => string = randomId): { steps: BackendStep[]; lastError: string; thread?: string } {
+  const steps: BackendStep[] = []
+  switch (ev.type) {
+    case 'thread.started':
+      return { steps, lastError, ...(typeof ev.thread_id === 'string' ? { thread: ev.thread_id } : {}) }
+    case 'item.completed': {
+      const item: Json = ev.item ?? {}
+      if (item.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) steps.push({ type: 'text', id: String(item.id ?? newId()), text: item.text.trim(), append: false })
+      break
+    }
+    case 'turn.completed': {
+      const u: Json = ev.usage ?? {}
+      // Codex counts cached input inside input_tokens.
+      steps.push({ type: 'usage', tokens: Math.max(0, num(u.input_tokens) - num(u.cached_input_tokens)) + num(u.output_tokens) })
+      steps.push({ type: 'end', outcome: 'ok' })
+      break
+    }
+    case 'turn.failed':
+      steps.push({ type: 'end', outcome: 'error', message: codexFriendlyError(ev.error?.message ?? lastError) })
+      break
+    case 'error':
+      if (typeof ev.message === 'string') return { steps, lastError: ev.message }
+      break
+  }
+  return { steps, lastError }
+}
+
+// ---- Kiro CLI (`kiro-cli acp`, JSON-RPC) ---------------------------------------------
+
+/** A `session/update` notification: reply text goes into the current bubble; a tool call starts the next one. */
+export function parseKiroUpdate(update: Json, segment: string, newSegment: (toolCallId: string) => string): BackendStep[] {
+  switch (update.sessionUpdate) {
+    case 'agent_message_chunk': {
+      const text = update.content?.type === 'text' ? String(update.content.text ?? '') : ''
+      return text ? [{ type: 'text', id: segment, text, append: true }] : []
+    }
+    case 'tool_call':
+      return [{ type: 'segment', id: newSegment(String(update.toolCallId ?? '')) }]
+    default:
+      return []
+  }
+}
+
+const READ_ONLY_KINDS = new Set(['read', 'search', 'think', 'fetch'])
+
+/** Answer a `session/request_permission`: ghost-hands and read-only tools yes, everything else no. */
+export function kiroPermissionReply(params: Json): { result: Json; notice: string | null } {
+  const tool: Json = params.toolCall ?? {}
+  const options: Json[] = Array.isArray(params.options) ? params.options : []
+  const allowed = isGhostHandsTool(JSON.stringify(tool)) || READ_ONLY_KINDS.has(String(tool.kind ?? ''))
+  const pick = (kinds: string[]) => options.find((o) => kinds.includes(o.kind))
+  const option = allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
+  return {
+    result: { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } },
+    notice: allowed ? null : `The agent asked to use “${String(tool.title ?? 'a tool')}”. Klip only allows desktop and read-only tools, so it said no.`,
+  }
+}
+
+/** Apply a step to a turn's handlers. `end` is the backend's once-only end; `session` stores the CLI's conversation id. */
+export function applyStep(step: BackendStep, handlers: TurnHandlers, hooks: { session?(id: string): void; end(result: Parameters<TurnHandlers['onEnd']>[0]): void; segment?(id: string): void }): void {
+  switch (step.type) {
+    case 'session':
+      hooks.session?.(step.id)
+      break
+    case 'text':
+      handlers.onAgentText(step.id, step.text, step.append)
+      break
+    case 'segment':
+      hooks.segment?.(step.id)
+      break
+    case 'usage':
+      handlers.onUsage(step.tokens)
+      break
+    case 'limits':
+      handlers.onLimits?.(step.report)
+      break
+    case 'end':
+      hooks.end(step.message === undefined ? { outcome: step.outcome } : { outcome: step.outcome, message: step.message })
+      break
+  }
+}

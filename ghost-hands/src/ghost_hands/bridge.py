@@ -22,12 +22,27 @@ from .core.errors import ErrorCode, ToolError
 
 ENV_SOCKET = "KIROGO_BRIDGE_SOCKET"
 ENV_TOKEN = "KIROGO_BRIDGE_TOKEN"
+# The app hands the token over as a private file, so it never appears in a process list.
+ENV_TOKEN_FILE = "KIROGO_BRIDGE_TOKEN_FILE"
 
 # The app's approval card expires at 60 s. Waiting a little longer means the app's
 # timeout always decides first, and we only time out if the app is gone.
 DECISION_TIMEOUT_S = 75.0
 CONNECT_TIMEOUT_S = 3.0
 MAX_LINE_BYTES = 64 * 1024
+
+
+def read_token(env: "os._Environ[str] | dict[str, str]") -> str | None:
+    """The bridge token: from the file the app names, else from the environment. If the file is
+    named but can't be read there is no token, and every tool fails closed (BRIDGE_UNAVAILABLE)."""
+    path = env.get(ENV_TOKEN_FILE)
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read().strip() or None
+        except OSError:
+            return None
+    return env.get(ENV_TOKEN) or None
 
 
 @dataclass(frozen=True)
@@ -80,7 +95,7 @@ class BridgeClient:
 
     @classmethod
     def from_env(cls) -> "BridgeClient":
-        return cls(os.environ.get(ENV_SOCKET), os.environ.get(ENV_TOKEN))
+        return cls(os.environ.get(ENV_SOCKET), read_token(os.environ))
 
     # ---- connection -------------------------------------------------------------
 

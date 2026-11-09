@@ -500,6 +500,56 @@
   font-size: var(--text-small);
 }
 
+/* Next steps sent while the ghost works, in the order they'll run. */
+.queued {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  font-size: var(--text-small);
+}
+
+.queued__list {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queued__item {
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queued__label {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.queued__clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.queued__clear:hover {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
 .skeleton--ghosttab {
   width: 64px;
   height: 60px;
@@ -3331,6 +3381,16 @@
   font-size: var(--text-caption);
 }
 
+.routine__forget {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .routine__flag--bad {
   color: var(--danger-text);
 }
@@ -3962,4 +4022,123 @@
 
 .message__mine .message__bubble {
   max-width: 100%;
+}
+
+/* ---- Settings → Tips: groups ---- */
+
+.irow__chev {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-3);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.irow__chev svg {
+  width: 14px;
+  height: 14px;
+}
+
+.irow__chev[data-open] {
+  transform: rotate(180deg);
+}
+
+/* The Advanced row's chevron is the nav row's own, so it shouldn't also turn sideways. */
+.irow--nav > .irow__chev > svg {
+  transform: none;
+}
+
+.groups {
+  gap: 0;
+}
+
+.groups > .group + .group {
+  border-top: 1px solid var(--line);
+}
+
+.group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.group__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--space-3) 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--accent-text, var(--text-2));
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.group__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.group[data-off] .group__icon {
+  color: var(--text-3);
+}
+
+.group__main:hover .group__icon {
+  background: var(--surface-3);
+}
+
+.group__main:focus-visible,
+.group__switch input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+
+.group__switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  cursor: pointer;
+}
+
+.group__body {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3) calc(32px + var(--space-3));
+}
+
+.group__tips .irow {
+  min-height: 44px;
+  padding: var(--space-2) 0;
+}
+
+.irow--tip[data-off] .irow__text {
+  opacity: 0.55;
+}
+
+.pact__groups {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .irow__chev,
+  .group__icon {
+    transition: none;
+  }
 }

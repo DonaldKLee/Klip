@@ -1,11 +1,15 @@
 /**
- * Proactive mode's settings and nudge budget (docs/10-proactive-mode-lld.md, section 6).
- * Pure. The ledger is memory only and wiped with the rest of the proactive context; the
- * durable counters hold only today's count and per-recipe snoozes (HLD P12).
+ * Proactive mode's settings, nudge budget and pause gate (docs/10-proactive-mode-lld.md,
+ * section 6). Pure. The ledger is memory only and wiped with the rest of the proactive
+ * context; the durable counters hold only today's count, and reactions live in
+ * preference memory (prefs-memory.ts).
  */
 
 import { hhmm, inQuietHours, type ActivityState, type CategoryRule, type QuietHours } from './activity'
-import { showsBubble, type Recipe, type Trigger } from './recipes'
+import { FOCUS_DRIFT_ID, attentionOf, signalOf } from './builtin-recipes'
+import { DEFAULT_GROUPS, groupAllows, groupOf, parseGroups, type GroupSwitches } from './groups'
+import { dailyCap, isQuietDay, isResting, isWrongTime, type PrefsMemory } from './prefs-memory'
+import { showsBubble, type Recipe, type SignalClass, type Trigger } from './recipes'
 
 export interface ProactiveSettings {
   on: boolean
@@ -21,15 +25,25 @@ export interface ProactiveSettings {
   rules: CategoryRule[]
   /** Read calendar event times (phase D). Off until the user turns it on; macOS asks then. */
   calendar: boolean
+  /** Which groups of tips may run (shared/groups.ts). A tip needs its group on as well as its own switch. */
+  groups: GroupSwitches
+  /** How much an idle ghost strolls (shared/ambient.ts). */
+  wander: Wander
+  /** Helping hand: go straight to the task on "Take over", without the details box. */
+  skipDetails: boolean
 }
 
-export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false }
+export const WANDER_LEVELS = ['off', 'occasionally', 'playful'] as const
+export type Wander = (typeof WANDER_LEVELS)[number]
+
+export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false, groups: DEFAULT_GROUPS, wander: 'occasionally', skipDetails: false }
 
 /**
  * The pact's wording. Raise it whenever the pact starts listing something new that proactive
- * mode notices, so nobody is watched for more than they agreed to. 2: how often you copy.
+ * mode notices or keeps, so nobody is watched for more than they agreed to. 2: how often
+ * you copy. 3: how you react to nudges, kept past a lid close.
  */
-export const PACT_VERSION = 2
+export const PACT_VERSION = 3
 
 const CATEGORIES = ['work', 'comms', 'distracting', 'meeting', 'agent', 'other'] as const
 const BUNDLE_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/
@@ -48,6 +62,9 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
   }
   if (o.pausedUntil === null || (typeof o.pausedUntil === 'number' && Number.isFinite(o.pausedUntil))) out.pausedUntil = o.pausedUntil as number | null
   if (typeof o.calendar === 'boolean') out.calendar = o.calendar
+  if (o.groups && typeof o.groups === 'object') out.groups = parseGroups(o.groups, base.groups)
+  if (typeof o.wander === 'string' && (WANDER_LEVELS as readonly string[]).includes(o.wander)) out.wander = o.wander as Wander
+  if (typeof o.skipDetails === 'boolean') out.skipDetails = o.skipDetails
   if (o.pactAcceptedAt === null || (typeof o.pactAcceptedAt === 'number' && Number.isFinite(o.pactAcceptedAt))) out.pactAcceptedAt = o.pactAcceptedAt as number | null
   if (typeof o.pactVersion === 'number' && Number.isInteger(o.pactVersion) && o.pactVersion >= 0) out.pactVersion = o.pactVersion
   if (Array.isArray(o.rules)) {
@@ -68,7 +85,8 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
   return out
 }
 
-export type Outcome = 'shown' | 'tapped' | 'dismissed' | 'ignored' | 'ran' | 'failed' | 'blocked'
+/** `later` is "Not now": a soft no. `dismissed` is "Less often". */
+export type Outcome = 'shown' | 'tapped' | 'later' | 'dismissed' | 'ignored' | 'ran' | 'failed' | 'blocked'
 
 /** In memory only. Wiped with the rest of the context. No titles, no content. */
 export interface LedgerEntry {
@@ -79,40 +97,27 @@ export interface LedgerEntry {
   choice?: number
 }
 
-/** The only proactive data that survives a wipe: today's count and per-recipe snoozes. */
+/** Today's count. It survives a wipe, so closing the lid never refills the budget. */
 export interface DurableCounters {
   date: string
   shown: number
-  recipes: Record<string, { dismissStreak: 0 | 1; snoozedUntil: string | null }>
 }
 
-export const EMPTY_COUNTERS: DurableCounters = { date: '', shown: 0, recipes: {} }
+export const EMPTY_COUNTERS: DurableCounters = { date: '', shown: 0 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 
 export function parseCounters(v: unknown): DurableCounters {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-  const recipes: DurableCounters['recipes'] = {}
-  const raw = o.recipes && typeof o.recipes === 'object' ? (o.recipes as Record<string, unknown>) : {}
-  for (const [id, r] of Object.entries(raw).slice(0, 200)) {
-    if (!ID_RE.test(id) || !r || typeof r !== 'object') continue
-    const x = r as Record<string, unknown>
-    recipes[id] = { dismissStreak: x.dismissStreak === 1 ? 1 : 0, snoozedUntil: typeof x.snoozedUntil === 'string' && DATE_RE.test(x.snoozedUntil) ? x.snoozedUntil : null }
-  }
   return {
     date: typeof o.date === 'string' && DATE_RE.test(o.date) ? o.date : '',
     shown: typeof o.shown === 'number' && Number.isInteger(o.shown) && o.shown >= 0 && o.shown <= 1000 ? o.shown : 0,
-    recipes,
   }
 }
 
-/** "2026-11-01" plus n days. */
-export function addDays(date: string, n: number): string {
-  const [y, m, d] = date.split('-').map(Number)
-  const t = new Date(Date.UTC(y!, m! - 1, d! + n))
-  return t.toISOString().slice(0, 10)
-}
+/** After a dismissal, and after the Mac wakes, guesses stay quiet for a while. */
+export const DISMISS_GRACE_MS = 30 * 60_000
+export const WAKE_GRACE_MS = 5 * 60_000
 
 export interface NudgeContext {
   now: number
@@ -125,11 +130,12 @@ export interface NudgeContext {
   /** The proactive helper has a task. */
   helperBusy: boolean
   bubbleShowing: boolean
-}
-
-export function isSnoozed(r: Pick<Recipe, 'id'>, c: DurableCounters, localDate: string): boolean {
-  const until = c.recipes[r.id]?.snoozedUntil
-  return Boolean(until && until >= localDate)
+  /** The mic or a camera is on. Either one alone is enough. */
+  inCall: boolean
+  /** Guesses stay quiet until this time, after the Mac wakes or unlocks. */
+  graceUntil: number
+  /** A focus session is running. */
+  focusActive?: boolean
 }
 
 /** Shown today, if the counters belong to today. */
@@ -138,40 +144,71 @@ export function shownToday(c: DurableCounters, localDate: string): number {
 }
 
 /**
- * Whether a recipe may run now. Recipes that show a bubble count against the daily budget;
- * silent ones (mood, timer, or open/shortcut the user marked "without asking") don't, but
- * still never run while off, paused, away, stale, or busy.
+ * Whether a recipe may run now, most absolute check first. Recipes that show a bubble count
+ * against the daily budget; ambient ones and silent ones (a mood, a timer, or an open or
+ * Shortcut the user marked "without asking") don't, but still never run while off, paused,
+ * away, stale, or busy.
  *
- * Full screen normally blocks a nudge (don't interrupt a film, a game or a presentation),
- * with one exception: a `distracted` routine, since watching a distracting site full
- * screen is exactly the moment it's for. A fullscreen app that isn't distracting (a work
- * tool, a video call) still blocks.
+ * Verified facts may still arrive in quiet hours or after a dismissal. Guesses and comments
+ * can't: that's what makes the two different.
+ *
+ * Full screen blocks everything but a routine about distracting sites, which the user has
+ * to turn on: watching one full screen is exactly the moment it's for.
  */
-export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: DurableCounters, s: ProactiveSettings, ctx: NudgeContext): { ok: true } | { ok: false; why: string } {
-  const bubble = showsBubble(r)
+export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: DurableCounters, prefs: PrefsMemory, s: ProactiveSettings, ctx: NudgeContext): { ok: true } | { ok: false; why: string } {
+  const attention = attentionOf(r)
+  const loud = showsBubble(r) && attention !== 'silent'
+  const bubble = loud && attention === 'bubble'
   if (!s.on || s.helperId === null) return { ok: false, why: 'off' }
   if (s.pausedUntil !== null && s.pausedUntil > ctx.now) return { ok: false, why: 'paused' }
+  // A focus session holds every bubble but its own; the drift comment exists only during one.
+  if (r.id === FOCUS_DRIFT_ID ? !ctx.focusActive : ctx.focusActive && bubble && groupOf(r.id) !== 'focus') return { ok: false, why: ctx.focusActive ? 'focus_session' : 'no_session' }
+  if (r.id !== FOCUS_DRIFT_ID && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }
+  if (isResting(prefs, r.id, ctx.localDate)) return { ok: false, why: 'snoozed' }
   if (ctx.state === 'meeting' || ctx.state === 'away') return { ok: false, why: ctx.state }
   if (ctx.state === 'unknown' && r.when.on !== 'time') return { ok: false, why: 'unknown' }
-  const fullScreenBlocks = ctx.fullScreen && ctx.state !== 'distracted'
-  if (fullScreenBlocks || ctx.desktopHeld || ctx.helperBusy || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
-  if (bubble && inQuietHours(ctx.localMinutes, s.quietHours) && !(r.when.on === 'state' && r.when.state === 'winding_down')) return { ok: false, why: 'quiet_hours' }
-  if (bubble && shownToday(counters, ctx.localDate) >= s.perDay) return { ok: false, why: 'budget' }
+  const aboutDistraction = ctx.state === 'distracted' && r.when.on === 'state' && r.when.state === 'distracted'
+  if ((ctx.fullScreen && !aboutDistraction) || ctx.desktopHeld || ctx.helperBusy || (loud && ctx.inCall) || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
+  if (loud && signalOf(r) !== 'fact') {
+    if (inQuietHours(ctx.localMinutes, s.quietHours)) return { ok: false, why: 'quiet_hours' }
+    if (ctx.now < ctx.graceUntil) return { ok: false, why: 'grace' }
+    if (isQuietDay(prefs, ctx.localDate)) return { ok: false, why: 'quiet_day' }
+    if (ledger.some((e) => (e.outcome === 'later' || e.outcome === 'dismissed') && ctx.now - e.at < DISMISS_GRACE_MS)) return { ok: false, why: 'grace' }
+  }
+  if (loud && isWrongTime(prefs, r.id, ctx.localMinutes)) return { ok: false, why: 'wrong_time' }
+  if (bubble && shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs)) return { ok: false, why: 'budget' }
   const last = [...ledger].reverse().find((e) => e.recipeId === r.id && (e.outcome === 'shown' || e.outcome === 'ran'))
   if (last && ctx.now - last.at < r.cooldownMin * 60_000) return { ok: false, why: 'cooldown' }
-  if (isSnoozed(r, counters, ctx.localDate)) return { ok: false, why: 'snoozed' }
   return { ok: true }
 }
 
-/** The ledger and counters after an outcome. Two dismissals in a row snooze the recipe for 7 days. */
+/** A pause: no keys for this long, and no input of any kind for that long. */
+export const PAUSE_KEY_S = 4
+export const PAUSE_INPUT_S = 2
+/** Nobody at the keyboard past this: a guess would land in an empty room, unless they're watching something. */
+export const PAUSE_MAX_IDLE_S = 300
+export const HOLD_MS = 120_000
+
+/** The rank a held nudge gives way to: a fact replaces a guess, never the reverse. */
+export function signalRank(s: SignalClass): number {
+  return s === 'fact' ? 2 : s === 'inference' ? 1 : 0
+}
+
+/**
+ * Whether a bubble may appear now. It never appears mid-typing or mid-scroll, so it waits
+ * for a pause, and a nudge that waited too long has missed its moment.
+ */
+export function pauseGate(heldAt: number, signal: SignalClass, s: { keyIdleS: number; idleS: number; now: number; watching: boolean }): 'show' | 'hold' | 'drop' {
+  if (s.now - heldAt >= HOLD_MS) return 'drop'
+  if (s.keyIdleS < PAUSE_KEY_S || s.idleS < PAUSE_INPUT_S) return 'hold'
+  return signal !== 'fact' && !s.watching && s.idleS > PAUSE_MAX_IDLE_S ? 'hold' : 'show'
+}
+
+/** The ledger and counters after an outcome. */
 export function recordOutcome(ledger: readonly LedgerEntry[], counters: DurableCounters, entry: LedgerEntry, localDate: string): { ledger: LedgerEntry[]; counters: DurableCounters } {
   const nextLedger = [...ledger, entry].slice(-500)
-  let c: DurableCounters = { ...counters, recipes: { ...counters.recipes } }
-  const rec = c.recipes[entry.recipeId] ?? { dismissStreak: 0, snoozedUntil: null }
-  if (entry.outcome === 'shown') c = c.date === localDate ? { ...c, shown: c.shown + 1 } : { ...c, date: localDate, shown: 1 }
-  else if (entry.outcome === 'dismissed') c.recipes[entry.recipeId] = rec.dismissStreak === 1 ? { dismissStreak: 0, snoozedUntil: addDays(localDate, 7) } : { ...rec, dismissStreak: 1 }
-  else if (entry.outcome === 'tapped' || entry.outcome === 'ran') c.recipes[entry.recipeId] = { ...rec, dismissStreak: 0 }
-  return { ledger: nextLedger, counters: c }
+  if (entry.outcome !== 'shown') return { ledger: nextLedger, counters }
+  return { ledger: nextLedger, counters: counters.date === localDate ? { ...counters, shown: counters.shown + 1 } : { date: localDate, shown: 1 } }
 }
 
 /**

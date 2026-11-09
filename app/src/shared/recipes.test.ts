@@ -101,7 +101,7 @@ describe('recipe schema properties', () => {
 
   it('every built-in recipe parses and describes itself', () => {
     for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
-    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-focus-streak', 'builtin-doomscroll'])
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-stuck', 'builtin-inbox'])
   })
 })
 
@@ -169,5 +169,29 @@ describe('matching and words', () => {
         expect(out.endsWith('Claude Code {title} 4')).toBe(true)
       }),
     )
+  })
+})
+
+describe('the details box (ask)', () => {
+  const base = { name: 'Look', when: { on: 'state', state: 'idle', forMin: 3 }, cooldownMin: 60, steps: [{ do: 'say', text: 'Stuck?', choices: [{ label: 'Look', then: { do: 'glance', question: 'What now?', ask: 'Anything I should know?' } }] }] }
+
+  it('a task or glance may carry a short placeholder, kept as written', () => {
+    const r = parseProposal(base)
+    const say = r.steps[0] as Extract<Step, { do: 'say' }>
+    expect(say.choices![0]!.then).toMatchObject({ do: 'glance', ask: 'Anything I should know?' })
+  })
+
+  it('rejects an empty, long or non-text placeholder, and never lets one reach a step that cannot use it', () => {
+    for (const ask of ['', ' ', 'x'.repeat(81), 'two\nlines', 5, null]) {
+      const bad = { ...base, steps: [{ do: 'say', text: 'Stuck?', choices: [{ label: 'Look', then: { do: 'glance', question: 'q', ask } }] }] }
+      expect(() => parseProposal(bad), String(ask)).toThrow()
+    }
+    const timer = parseProposal({ ...base, steps: [{ do: 'say', text: 'Break?', choices: [{ label: 'Go', then: { do: 'timer', minutes: 5, ask: 'x' } }] }] })
+    expect(JSON.stringify(timer)).not.toContain('"ask"')
+  })
+
+  it('Copying by hand asks first; the other built-ins do not', () => {
+    const asking = BUILTIN_RECIPES.filter((r) => JSON.stringify(r.steps).includes('"ask"')).map((r) => r.id)
+    expect(asking).toEqual(['builtin-copy-loop'])
   })
 })

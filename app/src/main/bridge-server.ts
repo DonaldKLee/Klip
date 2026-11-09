@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage, type RecipeStatus } from '@shared/protocol'
@@ -33,6 +33,7 @@ interface Peer {
 
 export class BridgeServer {
   readonly socketPath: string
+  private readonly tokenDir: string
   private server: Server | null = null
   private peers = new Set<Peer>()
   private tokens = new Map<string, string>() // sessionId -> token
@@ -44,6 +45,11 @@ export class BridgeServer {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     chmodSync(dir, 0o700)
     this.socketPath = join(dir, 'bridge.sock')
+    // Tokens live in private files here, never in a command line. Whatever a crash left is gone.
+    this.tokenDir = join(dir, 'tokens')
+    rmSync(this.tokenDir, { recursive: true, force: true })
+    mkdirSync(this.tokenDir, { recursive: true, mode: 0o700 })
+    chmodSync(this.tokenDir, 0o700)
   }
 
   listen(): Promise<void> {
@@ -59,19 +65,28 @@ export class BridgeServer {
     })
   }
 
+  /** Session ids are ours (UUIDs), but a file name gets only safe characters regardless. */
+  private tokenPath(sessionId: string): string {
+    return join(this.tokenDir, sessionId.replace(/[^A-Za-z0-9_-]/g, '_'))
+  }
+
   /** The socket and this session's token. The token is created once per session. */
   endpointFor(sessionId: string): BridgeEndpoint {
     let token = this.tokens.get(sessionId)
+    const tokenFile = this.tokenPath(sessionId)
     if (!token) {
       token = randomBytes(32).toString('hex')
       this.tokens.set(sessionId, token)
+      writeFileSync(tokenFile, token, { mode: 0o600 })
+      chmodSync(tokenFile, 0o600)
     }
-    return { socketPath: this.socketPath, token }
+    return { socketPath: this.socketPath, tokenFile }
   }
 
   /** Forget a closed session: its token stops working and its connections drop. */
   revoke(sessionId: string): void {
     this.tokens.delete(sessionId)
+    rmSync(this.tokenPath(sessionId), { force: true })
     for (const peer of this.peers) if (peer.sessionId === sessionId) peer.socket.destroy()
   }
 

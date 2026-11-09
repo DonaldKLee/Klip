@@ -1,0 +1,7 @@
+[
+  { "type": "text", "id": "seg0", "text": "Looking.", "append": true },
+  { "type": "segment", "id": "seg-tc1" },
+  { "reply": { "id": 9, "result": { "outcome": { "outcome": "selected", "optionId": "o1" } } }, "notice": null },
+  { "reply": { "id": 10, "result": { "outcome": { "outcome": "selected", "optionId": "o2" } } }, "notice": "The agent asked to use “Run shell”. Klip only allows desktop and read-only tools, so it said no." },
+  { "type": "text", "id": "seg-tc1", "text": "Done.", "append": true }
+]

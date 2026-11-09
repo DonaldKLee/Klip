@@ -127,3 +127,38 @@ def test_disconnect_during_recipe_card_fails_closed():
     app = FakeApp(drop_after_request=True)
     status, error = BridgeClient(app.path, TOKEN).recipe({"name": "x"}, 30)
     assert status != "saved"
+
+
+def test_token_is_read_from_the_file_the_app_names(tmp_path):
+    from ghost_hands.bridge import read_token
+
+    f = tmp_path / "token"
+    f.write_text("abc123\n")
+    assert read_token({"KIROGO_BRIDGE_TOKEN_FILE": str(f)}) == "abc123"
+    # The file wins over a leftover variable.
+    assert read_token({"KIROGO_BRIDGE_TOKEN_FILE": str(f), "KIROGO_BRIDGE_TOKEN": "old"}) == "abc123"
+
+
+def test_a_named_token_file_that_cannot_be_read_means_no_token(tmp_path):
+    from ghost_hands.bridge import read_token
+
+    env = {"KIROGO_BRIDGE_TOKEN_FILE": str(tmp_path / "missing"), "KIROGO_BRIDGE_TOKEN": "old"}
+    assert read_token(env) is None
+    empty = tmp_path / "empty"
+    empty.write_text("  \n")
+    assert read_token({"KIROGO_BRIDGE_TOKEN_FILE": str(empty)}) is None
+
+
+def test_the_environment_variable_still_works_without_a_file():
+    from ghost_hands.bridge import read_token
+
+    assert read_token({"KIROGO_BRIDGE_TOKEN": "tok"}) == "tok"
+    assert read_token({}) is None
+
+
+def test_no_token_means_every_request_fails_closed():
+    import pytest
+
+    with pytest.raises(ToolError) as err:
+        BridgeClient("/tmp/nowhere.sock", None).request({"kind": "observe"})
+    assert err.value.code == ErrorCode.BRIDGE_UNAVAILABLE

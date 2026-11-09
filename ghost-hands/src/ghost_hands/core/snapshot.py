@@ -43,6 +43,8 @@ class RawElement:
     value: str
     frame: Rect
     enabled: bool = True
+    # macOS reports it as a terminal; only set for the focused element.
+    terminal: bool = False
 
     @property
     def secure(self) -> bool:

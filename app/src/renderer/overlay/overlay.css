@@ -14,8 +14,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 56px;
-  height: 56px;
+  width: 84px;
+  height: 84px;
   will-change: transform;
 }
 
@@ -450,28 +450,34 @@
 
 /* ---- Name tag: who this ghost is, floating above it ---- */
 
-.overlay__ghost {
-  /* Each look's color, for its name tag accents. */
+.overlay__ghost,
+.control {
+  /* Each look's color, for its name tag accents and the control tint. */
   --look: #e4dcfb;
 }
 
-.overlay__ghost[data-look='frost'] {
+.overlay__ghost[data-look='frost'],
+.control[data-look='frost'] {
   --look: #7ed5fc;
 }
 
-.overlay__ghost[data-look='ember'] {
+.overlay__ghost[data-look='ember'],
+.control[data-look='ember'] {
   --look: #fdc36d;
 }
 
-.overlay__ghost[data-look='moss'] {
+.overlay__ghost[data-look='moss'],
+.control[data-look='moss'] {
   --look: #aff6a3;
 }
 
-.overlay__ghost[data-look='dusk'] {
+.overlay__ghost[data-look='dusk'],
+.control[data-look='dusk'] {
   --look: #c8a8fb;
 }
 
-.overlay__ghost[data-look='rose'] {
+.overlay__ghost[data-look='rose'],
+.control[data-look='rose'] {
   --look: #f9a8c9;
 }
 
@@ -485,6 +491,19 @@
   height: 8px;
   border-radius: var(--radius-full);
   background: var(--accent-text);
+  box-shadow: 0 0 0 1.5px var(--surface-1);
+}
+
+/* An ambient cue: something worth knowing, not worth interrupting for. The words are in its tooltip. */
+.overlay__cue {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--look);
   box-shadow: 0 0 0 1.5px var(--surface-1);
 }
 
@@ -602,6 +621,50 @@
 .nudge__dismiss svg {
   width: 14px;
   height: 14px;
+}
+
+/* Why this nudge came, in the routine's own words. */
+.nudge__why {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  line-height: var(--leading-tight);
+}
+
+/* The ways out, one click away but out of sight until the bubble is reached. */
+.nudge__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-height: 0;
+  margin-top: calc(var(--space-2) * -1);
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-height var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.nudge:hover .nudge__more,
+.nudge:focus-within .nudge__more {
+  max-height: 44px;
+  margin-top: 0;
+  opacity: 1;
+}
+
+.nudge__more button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.nudge__more button:hover {
+  color: var(--text-1);
+  text-decoration: underline;
 }
 
 .nudge__timer {
@@ -743,6 +806,127 @@
 
 @media (prefers-reduced-motion: reduce) {
   .say {
+    animation: none;
+  }
+}
+
+/* ---- A hidden helper pops up from the corner for a nudge, like the paperclip did ---- */
+
+.overlay__ghost[data-peek] .overlay__lean {
+  animation: peek-in 560ms var(--ease-out) both;
+}
+
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    translate: 0 64px;
+  }
+  60% {
+    opacity: 1;
+    translate: 0 -6px;
+  }
+}
+
+/* ---- Control: a ghost has the mouse and keyboard ---- */
+
+/* A faint wash of the ghost's color, strongest at the edges, so the middle stays readable. */
+.control {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--look) 70%, transparent),
+    inset 0 0 140px 12px color-mix(in srgb, var(--look) 26%, transparent);
+  background: color-mix(in srgb, var(--look) 5%, transparent);
+  animation: control-in 320ms var(--ease-out);
+}
+
+@keyframes control-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Below the menu bar, centered: where the eye goes to look for what's going on. */
+.control__pill {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--look) 55%, var(--line-strong));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  box-shadow: var(--shadow-2);
+  color: var(--text-1);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+  translate: -50% 0;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.control__line,
+.control__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.control__sub {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+}
+
+.control__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--look);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--look) 30%, transparent);
+  animation: control-pulse 1.6s var(--ease-wave) infinite;
+}
+
+@keyframes control-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--look) 0%, transparent);
+  }
+}
+
+.control__who {
+  font-weight: 600;
+}
+
+.control__stop {
+  color: var(--text-2);
+}
+
+.control kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay__ghost[data-peek] .overlay__lean,
+  .control,
+  .control__pill,
+  .control__dot {
     animation: none;
   }
 }

@@ -7,7 +7,8 @@
  *   in the same place, centered on the screen like the quick bar, so it never jumps to
  *   wherever the clicked ghost happens to be.
  * - quick bar: a floating, non-activating bar summoned by a global shortcut, for asking
- *   a ghost something (typed or spoken) without leaving the app the user is in.
+ *   a ghost something (typed or spoken) without leaving the app the user is in. The user
+ *   can drag it anywhere; it opens there again until Klip quits.
  */
 
 import { join } from 'node:path'
@@ -45,6 +46,10 @@ const webPreferences = {
   backgroundThrottling: false,
 }
 
+function contains(r: Rectangle, p: { x: number; y: number }): boolean {
+  return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height
+}
+
 export interface DisplayRect {
   x: number
   y: number
@@ -58,8 +63,13 @@ export class Windows {
   panel: BrowserWindow | null = null
   quickBar: BrowserWindow | null = null
   private quickBarLoaded = false
+  /** Called whenever the quick bar is put away, by the user or by Klip. */
+  onQuickBarHide: (() => void) | null = null
   /** Where the quick bar opened. A long reply only pushes it up as far as it has to. */
   private quickTop: { y: number; bottom: number } = { y: 0, bottom: 0 }
+  /** Where the user dragged the quick bar, if they did. */
+  private quickMoved: { x: number; y: number } | null = null
+  private quickDragging = false
   /** Overlays (by webContents id) whose pointer is over a ghost or its bubble. */
   private interactive = new Set<number>()
   private forceClickThrough = false
@@ -131,6 +141,9 @@ export class Windows {
       maximizable: false,
       fullscreenable: false,
       focusable: false,
+      // The overlay is never the active window, so without this macOS spends the first
+      // click on a ghost or bubble activating it, and only the second one lands.
+      acceptFirstMouse: true,
       skipTaskbar: true,
       show: false,
       type: 'panel',
@@ -205,6 +218,18 @@ export class Windows {
     win.setContentProtection(true)
     // Like Spotlight: clicking anywhere else puts it away.
     win.on('blur', () => win.hide())
+    win.on('hide', () => this.onQuickBarHide?.())
+    // will-move fires only for the user's own drags, never for setPosition or setBounds.
+    win.on('will-move', () => {
+      this.quickDragging = true
+    })
+    win.on('moved', () => {
+      if (!this.quickDragging) return
+      this.quickDragging = false
+      const b = win.getBounds()
+      this.quickMoved = { x: b.x, y: b.y }
+      this.quickTop = { y: b.y, bottom: this.workBottom(b) }
+    })
     win.webContents.once('did-finish-load', () => {
       this.quickBarLoaded = true
     })
@@ -215,10 +240,17 @@ export class Windows {
 
   showQuickBar(onShown: () => void): void {
     const win = this.quickBar ?? this.createQuickBar()
-    const wa = screen.getPrimaryDisplay().workArea
     const [w, h] = win.getSize() as [number, number]
-    this.quickTop = { y: Math.round(wa.y + wa.height * QUICK_TOP), bottom: wa.y + wa.height - QUICK_BOTTOM_GAP }
-    win.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.min(this.quickTop.y, this.quickTop.bottom - h))
+    const moved = this.quickMoved
+    // Where the user left it, while that spot is still on a display.
+    if (moved && screen.getAllDisplays().some((d) => contains(d.workArea, moved))) {
+      this.quickTop = { y: moved.y, bottom: this.workBottom({ ...moved, width: w, height: h }) }
+      win.setPosition(moved.x, Math.min(this.quickTop.y, this.quickTop.bottom - h))
+    } else {
+      const wa = screen.getPrimaryDisplay().workArea
+      this.quickTop = { y: Math.round(wa.y + wa.height * QUICK_TOP), bottom: wa.y + wa.height - QUICK_BOTTOM_GAP }
+      win.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.min(this.quickTop.y, this.quickTop.bottom - h))
+    }
     win.show()
     win.focus()
     if (this.quickBarLoaded) onShown()
@@ -227,6 +259,12 @@ export class Windows {
 
   hideQuickBar(): void {
     if (this.quickBar?.isVisible()) this.quickBar.hide()
+  }
+
+  /** The lowest the quick bar's bottom edge may go on the display it is on. */
+  private workBottom(b: Rectangle): number {
+    const wa = screen.getDisplayMatching(b).workArea
+    return wa.y + wa.height - QUICK_BOTTOM_GAP
   }
 
   quickBarVisible(): boolean {

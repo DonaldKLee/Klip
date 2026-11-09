@@ -451,24 +451,6 @@ kbd {
   animation: klip-zz 2.6s ease-in-out infinite;
 }
 
-.klip__snore {
-  fill: rgb(214 238 255 / 0.55);
-  stroke: rgb(255 255 255 / 0.95);
-  stroke-width: 3px;
-  transform-origin: 148px 170px;
-  animation: klip-snore 4.5s ease-in-out infinite;
-}
-
-@keyframes klip-snore {
-  0%,
-  100% {
-    transform: scale(0.35);
-  }
-  50% {
-    transform: scale(1);
-  }
-}
-
 @keyframes klip-float {
   50% {
     transform: translateY(-8px);

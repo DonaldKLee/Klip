@@ -10,6 +10,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
+import { applyStep, codexFriendlyError, parseCodexEvent, parseJsonLine } from './events'
 import type { Backend, TurnContext, TurnHandlers } from './types'
 import { ephemeralArgs, ghostBrief } from './types'
 
@@ -22,6 +23,32 @@ function toml(value: unknown): string {
       .join(',')}}`
   }
   return String(value)
+}
+
+/** The arguments for one Codex turn. Pure, so a test can check that no secret is in them. */
+export function codexArgs(ctx: TurnContext, threadId: string | null, text: string): string[] {
+  const m = ctx.mcp
+  const config = [
+    `sandbox_mode="read-only"`,
+    `approval_policy="never"`,
+    `mcp_servers.${m.name}.command=${toml(m.command)}`,
+    `mcp_servers.${m.name}.args=${toml(m.args)}`,
+    `mcp_servers.${m.name}.env=${toml(m.env)}`,
+    `mcp_servers.${m.name}.startup_timeout_sec=120`,
+    // A tool call can wait up to 60 s for the user's approval.
+    `mcp_servers.${m.name}.tool_timeout_sec=150`,
+    // Klip's own policy engine decides; Codex should not ask a second time.
+    `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
+    ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
+  ].flatMap((c) => ['-c', c])
+  const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
+  // `--image` takes several values, so `--` marks where the prompt starts.
+  const images = (ctx.images ?? []).flatMap((p) => ['--image', p])
+  return ctx.ephemeral
+    ? ['exec', ...ephemeralArgs('codex')!, ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
+    : threadId
+      ? ['exec', 'resume', threadId, ...common, ...images, '--', text]
+      : ['exec', ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
 }
 
 export class CodexBackend implements Backend {
@@ -46,29 +73,7 @@ export class CodexBackend implements Backend {
       handlers.onEnd({ outcome: 'error', message: 'Codex CLI is not installed.' })
       return
     }
-    const m = ctx.mcp
-    const config = [
-      `sandbox_mode="read-only"`,
-      `approval_policy="never"`,
-      `mcp_servers.${m.name}.command=${toml(m.command)}`,
-      `mcp_servers.${m.name}.args=${toml(m.args)}`,
-      `mcp_servers.${m.name}.env=${toml(m.env)}`,
-      `mcp_servers.${m.name}.startup_timeout_sec=120`,
-      // A tool call can wait up to 60 s for the user's approval.
-      `mcp_servers.${m.name}.tool_timeout_sec=150`,
-      // Klip's own policy engine decides; Codex should not ask a second time.
-      `mcp_servers.${m.name}.default_tools_approval_mode="approve"`,
-      ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
-    ].flatMap((c) => ['-c', c])
-    const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
-    // `--image` takes several values, so `--` marks where the prompt starts.
-    const images = (ctx.images ?? []).flatMap((p) => ['--image', p])
-    const args = ctx.ephemeral
-      ? ['exec', ...ephemeralArgs('codex')!, ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
-      : this.threadId
-        ? ['exec', 'resume', this.threadId, ...common, ...images, '--', text]
-        : ['exec', ...common, ...images, '--', ghostBrief(ctx.ghostName) + text]
-
+    const args = codexArgs(ctx, this.threadId, text)
     this.cancelled = false
     // KIROGO_HELPER tells Klip's own agent-signal hook to stay quiet: this run is a helper's.
     const child = spawn(bin, args, { cwd: ctx.cwd, env: childEnv({ KIROGO_HELPER: '1' }), stdio: ['ignore', 'pipe', 'pipe'] })
@@ -90,41 +95,13 @@ export class CodexBackend implements Backend {
       buffer += chunk
       let nl: number
       while ((nl = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nl).trim()
+        const ev = parseJsonLine(buffer.slice(0, nl))
         buffer = buffer.slice(nl + 1)
-        if (!line) continue
-        let ev: Record<string, any>
-        try {
-          ev = JSON.parse(line)
-        } catch {
-          continue
-        }
-        switch (ev.type) {
-          case 'thread.started':
-            if (typeof ev.thread_id === 'string') this.threadId = ev.thread_id
-            break
-          case 'item.completed': {
-            const item = ev.item ?? {}
-            if (item.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) {
-              handlers.onAgentText(String(item.id ?? Math.random()), item.text.trim(), false)
-            }
-            break
-          }
-          case 'turn.completed': {
-            const u = ev.usage ?? {}
-            const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
-            // Codex counts cached input inside input_tokens.
-            handlers.onUsage(Math.max(0, n(u.input_tokens) - n(u.cached_input_tokens)) + n(u.output_tokens))
-            end({ outcome: 'ok' })
-            break
-          }
-          case 'turn.failed':
-            end({ outcome: 'error', message: friendlyError(ev.error?.message ?? lastError) })
-            break
-          case 'error':
-            if (typeof ev.message === 'string') lastError = ev.message
-            break
-        }
+        if (!ev) continue
+        const parsed = parseCodexEvent(ev, lastError)
+        lastError = parsed.lastError
+        if (parsed.thread) this.threadId = parsed.thread
+        for (const step of parsed.steps) applyStep(step, handlers, { end })
       }
     })
     child.stderr!.setEncoding('utf8')
@@ -135,7 +112,7 @@ export class CodexBackend implements Backend {
     child.on('close', (code) => {
       if (this.cancelled) end({ outcome: 'cancelled' })
       else if (code === 0) end({ outcome: 'ok' })
-      else end({ outcome: 'error', message: friendlyError(lastError || stderrTail.trim().split('\n').at(-1) || `Codex exited with code ${code}.`) })
+      else end({ outcome: 'error', cause: 'crash', message: codexFriendlyError(lastError || stderrTail.trim().split('\n').at(-1) || `Codex exited with code ${code}.`) })
     })
   }
 
@@ -165,15 +142,4 @@ export class CodexBackend implements Backend {
   dispose(): void {
     this.cancel()
   }
-}
-
-function friendlyError(raw: string): string {
-  try {
-    const parsed = JSON.parse(raw)
-    const message = parsed?.error?.message ?? parsed?.message
-    if (typeof message === 'string') return message
-  } catch {
-    // not JSON
-  }
-  return raw || 'Codex stopped unexpectedly.'
 }

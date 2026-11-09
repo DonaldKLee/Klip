@@ -13,7 +13,11 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: shared },
-    plugins: [react()],
+    plugins: [
+      react(),
+      // The dev server needs a websocket for hot reload; a build never does.
+      { name: 'strip-dev-csp', apply: 'build', transformIndexHtml: (html: string) => html.replace(' ws://localhost:*', '') },
+    ],
     build: {
       rollupOptions: {
         input: {

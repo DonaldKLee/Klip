@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SensorSample } from '@shared/activity'
 import type { WipeReason } from '@shared/privacy'
+import { BUILTIN_RECIPES } from '@shared/builtin-recipes'
+import { EMPTY_PREFS } from '@shared/prefs-memory'
 import { Store } from '../store'
 import type { SensorConfig, SensorSource } from './sensor-host'
-import { ProactiveService, type ProactiveStore } from './service'
+import { DETAILS_MS, ProactiveService, type ProactiveStore } from './service'
 
 // 10:00 on a weekday, local time: outside the default quiet hours (22:00 to 08:00).
 const T0 = new Date(2026, 10, 2, 10, 0, 0).getTime()
@@ -55,6 +57,8 @@ class MemoryStore implements ProactiveStore {
 }
 
 interface Extras {
+  shortcuts?: { panel: string | null; hideAll: string | null; stopAll: string | null }
+  details?: { opened: number; closed: number }
   offRecord?: { available: boolean; started: { display: string; glance: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
   signals?: { working: number; wiped: number }
   steps?: { ran: { step: unknown; link: string | null }[] }
@@ -67,16 +71,15 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
   let nextId = 1
   const sensors = new FakeSensors()
   const busy = { value: false }
-  const hidden = { value: false }
   const service = new ProactiveService({
     store,
     sensors,
     now: () => now,
     emit: () => {},
-    helpers: () => [{ id: HELPER, busy: busy.value, hidden: hidden.value }],
+    helpers: () => [{ id: HELPER, busy: busy.value }],
     desktopHeld: () => false,
     helperTasksRunning: () => 0,
-    system: () => ({ idleS: x.idleS?.value ?? 0, locked: false }),
+    system: () => ({ idleS: x.idleS?.value ?? 8, locked: false }),
     excludePids: () => [],
     log: () => {},
     offRecord: x.offRecord && {
@@ -92,6 +95,8 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
         x.offRecord!.messages = {}
       },
     },
+    details: x.details && { open: () => void x.details!.opened++, close: () => void x.details!.closed++ },
+    shortcuts: x.shortcuts && (() => x.shortcuts!),
     signals: x.signals && { start() {}, stop() {}, working: () => x.signals!.working, wipe: () => void x.signals!.wiped++ },
     steps: x.steps && {
       run: async (step, link) => (x.steps!.ran.push({ step, link }), 'ok'),
@@ -114,7 +119,7 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
       t.fn()
     }
   }
-  const sample = (o: Partial<SensorSample> = {}): SensorSample => ({ at: now, app: VSCODE, title: null, fullScreen: false, keyIdleS: 3, lidClosed: false, accessibility: true, mic: null, camera: null, events: null, copies: null, ...o })
+  const sample = (o: Partial<SensorSample> = {}): SensorSample => ({ at: now, app: VSCODE, title: null, fullScreen: false, keyIdleS: 8, lidClosed: false, accessibility: true, mic: null, camera: null, events: null, copies: null, ...o })
   /** Feed a sample every 2 s for `minutes`. */
   const work = (minutes: number, o: Partial<SensorSample> = {}) => {
     for (let i = 0; i < (minutes * 60) / 2; i++) {
@@ -133,7 +138,28 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
     service.acceptPact()
     expect(service.setSettings({ on: true, helperId: HELPER })).toEqual({ ok: true })
   }
-  return { service, sensors, store, advance, sample, work, untilNudge, turnOn, busy, hidden, now: () => now }
+  /** Four copy-and-switch rounds between two apps. */
+  const copyLoop = (o: Partial<SensorSample> = {}) => {
+    const preview = { name: 'Preview', bundleId: 'com.apple.Preview', pid: 910 }
+    let copies = 40
+    const feed = (app: typeof preview, copy = false) => {
+      if (copy) copies++
+      advance(2000)
+      service.onSample(sample({ ...o, app, copies }))
+    }
+    feed(preview)
+    for (let i = 0; i < 4; i++) {
+      feed(preview, true)
+      feed(CHROME)
+      feed(preview)
+    }
+  }
+  /** A verified fact on screen: the user has been away two minutes and an agent finished. */
+  const agentDone = (agent: 'claude' | 'codex' = 'claude') => {
+    work(1, { keyIdleS: 200 })
+    service.onSignal({ agent, event: 'stop', pid: 77, at: 0 })
+  }
+  return { service, sensors, store, advance, sample, work, untilNudge, turnOn, agentDone, copyLoop, busy, now: () => now }
 }
 
 describe('proactive service', () => {
@@ -141,11 +167,17 @@ describe('proactive service', () => {
     const h = harness()
     expect(h.service.setSettings({ on: true, helperId: HELPER })).toEqual({ ok: false, error: expect.stringMatching(/accept/) })
     h.service.acceptPact()
-    expect(h.service.setSettings({ on: true })).toEqual({ ok: false, error: expect.stringMatching(/agent/) })
     expect(h.service.setSettings({ on: true, helperId: 'nobody' })).toEqual({ ok: false, error: 'That agent is gone.' })
     expect(h.sensors.on).toBe(false)
     h.turnOn()
     expect(h.sensors.on).toBe(true)
+  })
+
+  it('with nobody picked, the first agent nudges', () => {
+    const h = harness()
+    h.service.acceptPact()
+    expect(h.service.setSettings({ on: true })).toEqual({ ok: true })
+    expect(h.service.view().settings.helperId).toBe(HELPER)
   })
 
   it('a pact accepted before it listed copies has to be read and accepted again', () => {
@@ -161,29 +193,69 @@ describe('proactive service', () => {
     expect(harness(store).service.view().settings.on).toBe(true)
   })
 
-  it('a 50-minute focus streak glows and shows one bubble', () => {
+  it('settings saved before groups keep the same tips: a group is on exactly when one of its tips is', () => {
+    const store = new MemoryStore()
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 3 })
+    const h = harness(store)
+    const groups = h.service.view().settings.groups
+    // Shipped on: copy loop, stuck, inbox, agent finished.
+    expect(groups).toEqual({ hand: true, productivity: true, focus: false, health: false, shortcuts: false })
+    expect(store.get<{ groups?: unknown } | null>('proactive', null)?.groups).toEqual(groups)
+  })
+  it('a fresh install starts with Helping hand and Productivity on and the rest off', () => {
+    const h = harness()
+    expect(h.service.view().settings.groups).toEqual({ hand: true, productivity: true, focus: false, health: false, shortcuts: false })
+  })
+  it('switching a group on turns on its starter tips, and its tips do nothing while it is off', () => {
     const h = harness()
     h.turnOn()
-    h.untilNudge(70)
+    const enabled = (id: string) => h.service.view().recipes.find((r) => r.recipe.id === id)!.recipe.enabled
+    expect(enabled('builtin-focus-streak')).toBe(false)
+    expect(h.service.setSettings({ groups: { health: true } })).toEqual({ ok: true })
+    expect(enabled('builtin-focus-streak')).toBe(true)
+    expect(enabled('builtin-wind-down')).toBe(true)
+    expect(enabled('builtin-agent-still-going')).toBe(false)
+    // Off again: the tips keep their own switches, but cannot fire.
+    h.service.setSettings({ groups: { health: false } })
+    expect(enabled('builtin-focus-streak')).toBe(true)
+    for (let i = 0; i < 70 * 30; i++) h.work(2 / 60)
+    expect(h.service.view().mood).toBeNull()
+  })
+  it('turning on one tip brings its group on with it', () => {
+    const h = harness()
+    h.turnOn()
+    expect(h.service.view().settings.groups.focus).toBe(false)
+    h.service.setRecipeEnabled('builtin-doomscroll', true)
+    expect(h.service.view().settings.groups.focus).toBe(true)
+  })
+  it('a 50-minute focus streak, turned on, is a dot and a glow: no bubble and no budget', () => {
+    const h = harness()
+    h.turnOn()
+    h.service.setRecipeEnabled('builtin-focus-streak', true)
+    for (let i = 0; i < 70 * 30 && !h.service.view().cue; i++) h.work(2 / 60)
     const v = h.service.view()
     expect(v.state).toBe('focused')
     expect(v.mood).toBe('glow')
-    expect(v.nudge?.text).toBe('50 minutes straight. Stretch?')
-    expect(v.nudge?.helperId).toBe(HELPER)
-    expect(v.shownToday).toBe(1)
+    expect(v.nudge).toBeNull()
+    expect(v.cue).toEqual({ helperId: HELPER, text: '50 minutes straight. Stretch?' })
+    expect(v.recent.map((r) => r.text)).toEqual(['50 minutes straight. Stretch?'])
+    expect(v.shownToday).toBe(0)
+    h.service.onSample(h.sample({ lidClosed: true }))
+    expect(h.service.view().cue).toBeNull()
+    expect(h.service.view().recent).toEqual([])
   })
 
   it('the bubble goes after 20 s, and turning off hides it at once and stops sensing', () => {
-    const h = harness()
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
     h.turnOn()
-    h.untilNudge(70)
+    h.agentDone()
     expect(h.service.view().nudge).not.toBeNull()
     h.advance(20_001)
     expect(h.service.view().nudge).toBeNull()
 
-    const h2 = harness()
+    const h2 = harness(new MemoryStore(), { idleS: { value: 200 } })
     h2.turnOn()
-    h2.untilNudge(70)
+    h2.agentDone()
     expect(h2.service.view().nudge).not.toBeNull()
     expect(h2.service.setSettings({ on: false })).toEqual({ ok: true })
     const v = h2.service.view()
@@ -193,15 +265,17 @@ describe('proactive service', () => {
     expect(h2.sensors.on).toBe(false)
   })
 
-  it('a helper given a task hides the bubble on the next sample', () => {
-    const h = harness()
+  it('a helper given a task hides the bubble on the next sample, and that isn’t held against the routine', () => {
+    const store = new MemoryStore()
+    const h = harness(store, { idleS: { value: 200 } })
     h.turnOn()
-    h.untilNudge(70)
+    h.agentDone()
     expect(h.service.view().nudge).not.toBeNull()
     h.busy.value = true
     h.advance(2000)
     h.service.onSample(h.sample())
     expect(h.service.view().nudge).toBeNull()
+    expect(store.get<typeof EMPTY_PREFS>('proactivePrefs', EMPTY_PREFS).routines['builtin-agent-finished']?.ignored).toBe(0)
   })
 
   it('closing the lid wipes at once and tries again later', () => {
@@ -218,22 +292,228 @@ describe('proactive service', () => {
     expect(h.sensors.on).toBe(true)
   })
 
-  it('a hidden helper spends no nudge', () => {
+  it('a hidden helper still nudges: it pops up for the bubble', () => {
+    const store = new MemoryStore()
+    const h = harness(store, { idleS: { value: 200 } })
+    h.turnOn()
+    h.agentDone()
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-agent-finished')
+    expect(h.service.view().shownToday).toBe(1)
+  })
+
+  it('nothing fires in full screen, and nothing on a call with just the mic on', () => {
+    for (const on of [{ fullScreen: true }, { mic: true, camera: false }]) {
+      const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+      h.turnOn()
+      h.work(1, { keyIdleS: 200, ...on })
+      h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+      expect(h.service.view().nudge).toBeNull()
+      expect(h.service.view().shownToday).toBe(0)
+    }
+  })
+
+  it('a bubble waits for a pause, then shows', () => {
+    const h = harness()
+    h.turnOn()
+    h.copyLoop({ keyIdleS: 1 })
+    expect(h.service.view().nudge).toBeNull()
+    h.advance(2000)
+    h.service.onSample(h.sample({ keyIdleS: 3 }))
+    expect(h.service.view().nudge).toBeNull()
+    h.advance(2000)
+    h.service.onSample(h.sample({ keyIdleS: 5 }))
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-copy-loop')
+  })
+
+  it('moving the mouse or scrolling isn’t a pause either', () => {
+    const input = { value: 0 }
+    const h = harness(new MemoryStore(), { idleS: input })
+    h.turnOn()
+    h.copyLoop({ keyIdleS: 30 })
+    expect(h.service.view().nudge).toBeNull()
+    input.value = 5
+    h.advance(2000)
+    h.service.onSample(h.sample({ keyIdleS: 32 }))
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-copy-loop')
+  })
+
+  it('a held nudge is dropped after 2 minutes of typing, and by a wipe', () => {
+    const h = harness()
+    h.turnOn()
+    h.copyLoop({ keyIdleS: 1 })
+    h.work(2.1, { keyIdleS: 1 })
+    h.work(0.1)
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().shownToday).toBe(0)
+
+    const h2 = harness()
+    h2.turnOn()
+    h2.copyLoop({ keyIdleS: 1 })
+    h2.service.onSample(h2.sample({ lidClosed: true }))
+    h2.service.resume()
+    h2.work(0.1)
+    expect(h2.service.view().nudge).toBeNull()
+  })
+
+  it('a held nudge is dropped if its reason is gone when the pause comes', () => {
+    const input = { value: 1 }
+    const h = harness(new MemoryStore(), { idleS: input })
+    h.turnOn()
+    h.service.saveRecipe({ id: 'test-focus', name: 'Focus', when: { on: 'state', state: 'focused' }, conditions: [], steps: [{ do: 'say', text: 'Focused.' }], cooldownMin: 5 })
+    for (let i = 0; i < 600 && h.service.view().state !== 'focused'; i++) h.work(2 / 60, { keyIdleS: 1 })
+    expect(h.service.view().state).toBe('focused')
+    expect(h.service.view().nudge).toBeNull()
+    // The user walks away: a pause, but no longer focused.
+    input.value = 400
+    h.work(0.1, { keyIdleS: 400 })
+    expect(h.service.view().state).toBe('away')
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().recent).toEqual([])
+  })
+
+  it('"Less often" rests a routine, "Never" retires it, and both survive a wipe and a restart', () => {
+    const store = new MemoryStore()
+    const h = harness(store, { idleS: { value: 200 } })
+    h.turnOn()
+    h.agentDone()
+    h.service.dismiss(h.service.view().nudge!.id, 'less')
+    expect(h.service.view().learned[0]).toMatchObject({ id: 'builtin-agent-finished', line: expect.stringContaining('Resting until'), tapRate: 0 })
+    expect(h.service.view().recipes.find((r) => r.recipe.id === 'builtin-agent-finished')?.snoozed).toBe(true)
+    h.service.onSample(h.sample({ lidClosed: true }))
+    h.service.resume()
+    h.advance(20 * 60_000)
+    h.agentDone()
+    expect(h.service.view().nudge).toBeNull()
+    expect(harness(store).service.view().learned).toHaveLength(1)
+    h.service.forgetReactions('builtin-agent-finished')
+    expect(h.service.view().learned).toEqual([])
+
+    h.advance(20 * 60_000)
+    h.agentDone()
+    h.service.dismiss(h.service.view().nudge!.id, 'never')
+    expect(h.service.view().learned[0]?.line).toBe('Retired: you said never.')
+    h.advance(30 * 86_400_000)
+    h.agentDone()
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('× is "Not now": a soft no, and the first nudge isn’t rested', () => {
+    const store = new MemoryStore()
+    const h = harness(store, { idleS: { value: 200 } })
+    h.turnOn()
+    h.agentDone()
+    h.service.dismiss(h.service.view().nudge!.id, 'later')
+    const r = store.get<typeof EMPTY_PREFS>('proactivePrefs', EMPTY_PREFS).routines['builtin-agent-finished']!
+    expect(r).toMatchObject({ ladder: 0, softNos: 1, tapped: 0 })
+  })
+
+  it('a stored "Not now" choice isn’t counted as a yes', () => {
+    const store = new MemoryStore()
+    store.bodies = [{ ...BUILTIN_RECIPES[0]!, steps: [{ do: 'say', text: 'Done.', choices: [{ label: 'Not now', then: { do: 'mood', mood: 'cheer' } }] }] }]
+    const h = harness(store, { idleS: { value: 200 } })
+    h.turnOn()
+    h.agentDone()
+    h.service.choose(h.service.view().nudge!.id, 0)
+    expect(store.get<typeof EMPTY_PREFS>('proactivePrefs', EMPTY_PREFS).routines['builtin-agent-finished']).toMatchObject({ tapped: 0, softNos: 1 })
+  })
+
+  it('a timer isn’t a routine, so reacting to it records nothing', () => {
     const store = new MemoryStore()
     const h = harness(store)
     h.turnOn()
-    h.hidden.value = true
-    h.untilNudge(70)
-    expect(h.service.view().nudge).toBeNull()
-    expect(h.service.view().shownToday).toBe(0)
+    h.service.previewNudge('Hi')
+    h.service.dismiss(h.service.view().nudge!.id, 'less')
+    expect(store.get<typeof EMPTY_PREFS>('proactivePrefs', EMPTY_PREFS).routines).toEqual({})
   })
 
-  it('nothing fires in full screen', () => {
-    const h = harness()
+  it('every nudge says why, from stored text and never from the window title', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
     h.turnOn()
-    h.untilNudge(70, { fullScreen: true })
+    h.work(1, { keyIdleS: 200, app: CHROME, title: 'PRIVATE-TITLE - Google Chrome' })
+    h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+    const n = h.service.view().nudge!
+    expect(n.why).toMatch(/finishes/)
+    expect(JSON.stringify(n)).not.toContain('PRIVATE-TITLE')
+  })
+
+  it('after a wake, guesses wait 5 minutes and facts don’t', () => {
+    const preview = { name: 'Preview', bundleId: 'com.apple.Preview', pid: 910 }
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.service.onSample(h.sample({ lidClosed: true }))
+    h.service.resume()
+    let copies = 40
+    const feed = (app: typeof preview | typeof CHROME, copy = false) => {
+      if (copy) copies++
+      h.advance(2000)
+      h.service.onSample(h.sample({ app, copies, keyIdleS: 200 }))
+    }
+    feed(preview)
+    for (let i = 0; i < 4; i++) {
+      feed(preview, true)
+      feed(CHROME)
+      feed(preview)
+    }
     expect(h.service.view().nudge).toBeNull()
-    expect(h.service.view().shownToday).toBe(0)
+    h.agentDone()
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-agent-finished')
+  })
+
+  it('pausing silences nudges and wipes nothing, until pressed again', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    const state = h.service.view().state
+    h.service.togglePause()
+    h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().state).toBe(state)
+    expect(h.sensors.on).toBe(true)
+    h.service.togglePause()
+    h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
+    expect(h.service.view().nudge).not.toBeNull()
+  })
+
+  it('an update keeps the user’s switches, turns nothing on, and replaces retired words', () => {
+    const store = new MemoryStore()
+    store.bodies = [
+      { ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-doomscroll')!, enabled: true, steps: [{ do: 'say', text: 'You’ve been on there a while. Even I’m bored.' }] },
+      { ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-copy-loop')!, enabled: false },
+    ]
+    const routines = harness(store).service.view().recipes
+    const doom = routines.find((r) => r.recipe.id === 'builtin-doomscroll')!
+    expect(doom.recipe.enabled).toBe(true)
+    expect(JSON.stringify(doom.recipe.steps)).not.toContain('bored')
+    expect(routines.find((r) => r.recipe.id === 'builtin-copy-loop')!.recipe.enabled).toBe(false)
+    expect(routines.find((r) => r.recipe.id === 'builtin-focus-streak')!.recipe.enabled).toBe(false)
+  })
+
+  it('snoozes from before the ladder still hold after the update', () => {
+    const store = new MemoryStore()
+    store.set('proactiveCounters', { date: '2026-11-02', shown: 1, recipes: { 'builtin-agent-finished': { dismissStreak: 0, snoozedUntil: '2026-11-05' } } })
+    const v = harness(store).service.view()
+    expect(v.shownToday).toBe(1)
+    expect(v.recipes.find((r) => r.recipe.id === 'builtin-agent-finished')?.snoozed).toBe(true)
+  })
+
+  it('turning the calendar on turns Meeting soon on, unless the user decided already', () => {
+    const on = (store: MemoryStore) => {
+      const h = harness(store)
+      h.turnOn()
+      h.service.setSettings({ calendar: true })
+      return h.service.view().recipes.find((r) => r.recipe.id === 'builtin-meeting-soon')!.recipe.enabled
+    }
+    expect(on(new MemoryStore())).toBe(true)
+    const decided = new MemoryStore()
+    decided.bodies = [{ ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-meeting-soon')!, enabled: false, name: 'Meetings' }]
+    expect(on(decided)).toBe(false)
+  })
+
+  it('the daily cap follows the user’s reactions', () => {
+    const store = new MemoryStore()
+    store.set('proactivePrefs', { ...EMPTY_PREFS, capDrop: 1 })
+    const h = harness(store)
+    expect(h.service.view()).toMatchObject({ dailyCap: 2, capDrop: 1 })
   })
 
   it('a wipe leaves the same view as a fresh service, and never lowers today’s count', () => {
@@ -288,13 +568,64 @@ function dummyDeps(store: ProactiveStore, now: () => number) {
   }
 }
 
+describe('shortcut tips', () => {
+  const KEYS = { panel: 'Alt+CommandOrControl+G', hideAll: 'Control+Alt+H', stopAll: 'Alt+CommandOrControl+.' }
+  const ready = (keys: typeof KEYS | { panel: null; hideAll: null; stopAll: null } = KEYS) => {
+    const h = harness(new MemoryStore(), { shortcuts: keys })
+    h.turnOn()
+    h.service.setSettings({ groups: { shortcuts: true } })
+    h.work(1)
+    return h
+  }
+  it('three clicks on the ghost, then one tip naming the shortcut as macOS writes it', () => {
+    const h = ready()
+    h.service.onKlipUse('panel', 'long')
+    h.service.onKlipUse('panel', 'long')
+    expect(h.service.view().nudge).toBeNull()
+    h.service.onKlipUse('panel', 'long')
+    h.advance(10_000)
+    h.work(0.1)
+    expect(h.service.view().nudge?.text).toBe('You open this by clicking me. ⌥⌘G opens it from anywhere.')
+  })
+  it('is off until the group is on, and stays silent for someone who already uses the shortcut', () => {
+    const h = harness(new MemoryStore(), { shortcuts: KEYS })
+    h.turnOn()
+    h.work(1)
+    for (let i = 0; i < 5; i++) h.service.onKlipUse('hide', 'long')
+    h.work(0.2)
+    expect(h.service.view().nudge).toBeNull()
+    const k = ready()
+    k.service.onKlipUse('hide', 'short')
+    k.service.onKlipUse('hide', 'short')
+    for (let i = 0; i < 5; i++) k.service.onKlipUse('hide', 'long')
+    k.work(0.2)
+    expect(k.service.view().nudge).toBeNull()
+  })
+  it('never teaches a shortcut that is not registered', () => {
+    const h = ready({ panel: null, hideAll: null, stopAll: null })
+    for (let i = 0; i < 5; i++) h.service.onKlipUse('panel', 'long')
+    h.work(0.2)
+    expect(h.service.view().nudge).toBeNull()
+  })
+  it('forgets how you open things with the rest of the context', () => {
+    const h = ready()
+    h.service.onKlipUse('stop', 'long')
+    h.service.onKlipUse('stop', 'long')
+    h.service.wipe('user')
+    h.service.onKlipUse('stop', 'long')
+    h.work(0.2)
+    expect(h.service.view().nudge).toBeNull()
+  })
+})
+
 describe('watching YouTube', () => {
   const YOUTUBE = { app: CHROME, title: 'Lo-fi beats to study to - YouTube' }
 
-  it('a doomscroll nudge comes about 8 minutes in (3 to count as distracted, then 5), even with no input while a video plays full screen', () => {
+  it('a doomscroll nudge, once turned on, comes about 8 minutes in (3 to count as distracted, then 5), even with no input while a video plays full screen', () => {
     const idle = { value: 0 }
     const h = harness(new MemoryStore(), { idleS: idle })
     h.turnOn()
+    h.service.setRecipeEnabled('builtin-doomscroll', true)
     // Passive watching, full screen: input idle time keeps growing, and a fullscreen
     // distracting site must not block the nudge (the real case the user hit).
     for (let i = 0; i < (12 * 60) / 2 && !h.service.view().nudge; i++) {
@@ -303,7 +634,62 @@ describe('watching YouTube', () => {
       h.service.onSample(h.sample({ ...YOUTUBE, fullScreen: true, keyIdleS: idle.value }))
     }
     expect(h.service.view().state).toBe('distracted')
-    expect(h.service.view().nudge?.text).toBe('You’ve been on there a while. Even I’m bored.')
+    expect(h.service.view().nudge?.text).toBe('Five minutes on this site. Set a timer?')
+  })
+
+  describe('a focus session', () => {
+    const watch = (h: ReturnType<typeof harness>, idle: { value: number }, minutes: number) => {
+      for (let i = 0; i < (minutes * 60) / 2 && !h.service.view().nudge; i++) {
+        h.advance(2000)
+        idle.value += 2
+        h.service.onSample(h.sample({ ...YOUTUBE, keyIdleS: idle.value }))
+      }
+    }
+    it('needs Tips on and a sensible length', () => {
+      const h = harness()
+      expect(h.service.startFocus(25)).toEqual({ ok: false, error: 'Turn Tips on first.' })
+      h.turnOn()
+      for (const bad of [0, 241, 2.5, '25', null, Number.NaN]) expect(h.service.startFocus(bad), String(bad)).toMatchObject({ ok: false })
+      expect(h.service.view().focus).toBeNull()
+      expect(h.service.startFocus(25)).toEqual({ ok: true })
+      expect(h.service.view().focus).toMatchObject({ minutes: 25 })
+    })
+    it('comments on drifting off about four minutes in, even with the drift tip off, and only during the session', () => {
+      const idleA = { value: 0 }
+      const without = harness(new MemoryStore(), { idleS: idleA })
+      without.turnOn()
+      watch(without, idleA, 12)
+      expect(without.service.view().state).toBe('distracted')
+      expect(without.service.view().nudge).toBeNull()
+      const idle = { value: 0 }
+      const h = harness(new MemoryStore(), { idleS: idle })
+      h.turnOn()
+      h.service.startFocus(50)
+      watch(h, idle, 12)
+      expect(h.service.view().nudge?.text).toBe('Off track? Your focus session is still going.')
+    })
+    it('holds other groups’ bubbles, and lets them through again once it ends', () => {
+      const h = harness()
+      h.turnOn()
+      h.service.startFocus(30)
+      h.copyLoop()
+      expect(h.service.view().nudge).toBeNull()
+      h.service.endFocus()
+      expect(h.service.view().focus).toBeNull()
+      h.copyLoop()
+      expect(h.service.view().nudge?.recipeId).toBe('builtin-copy-loop')
+    })
+    it('ends by itself with a quiet line, and with a wipe', () => {
+      const h = harness()
+      h.turnOn()
+      h.service.startFocus(5)
+      h.advance(5 * 60_000 + 1000)
+      expect(h.service.view().focus).toBeNull()
+      expect(h.service.view().cue?.text).toBe('Focus session done. 5 minutes.')
+      h.service.startFocus(5)
+      h.service.wipe('lock')
+      expect(h.service.view().focus).toBeNull()
+    })
   })
 
   it('Wipe now starts sensing again straight away, from nothing', () => {
@@ -327,7 +713,7 @@ describe('proactive phases B to D', () => {
     h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
     const n = h.service.view().nudge!
     expect(n.text).toBe('Claude Code is done. Want ideas for what’s next?')
-    expect(n.choices).toEqual(['Look at my screen', 'Not now'])
+    expect(n.choices).toEqual(['Look at my screen'])
     h.service.choose(n.id, 0)
     expect(o.started).toEqual([{ display: expect.stringContaining('Suggest 3 next steps'), glance: true }])
   })
@@ -350,12 +736,86 @@ describe('proactive phases B to D', () => {
       feed(preview)
     }
     const n = h.service.view().nudge!
-    expect(n.text).toBe('You’ve copied from Preview into Google Chrome 4 times. Want me to do the rest?')
-    expect(n.choices).toEqual(['Do the rest', 'Not now'])
+    expect(n.text).toBe('Copied from Preview to Google Chrome 4 times. Take over?')
+    expect(n.choices).toEqual(['Take over'])
     h.service.choose(n.id, 0)
     expect(o.started).toEqual([{ display: expect.stringContaining('copying things from one app into another'), glance: false }])
     // The prompt the agent gets never carries the apps' own names.
     expect(o.started[0]!.display).not.toContain('Preview')
+  })
+  describe('Take over asks for direction first', () => {
+    const copyLoopNudge = (opts: { skip?: boolean } = {}) => {
+      const o = off()
+      const d = { opened: 0, closed: 0 }
+      const h = harness(new MemoryStore(), { offRecord: o, details: d })
+      h.turnOn()
+      if (opts.skip) h.service.setSettings({ skipDetails: true })
+      h.copyLoop()
+      return { o, d, h, n: h.service.view().nudge! }
+    }
+    it('a tap opens the box instead of starting, and the tip is not yet counted as a yes', () => {
+      const { o, d, h, n } = copyLoopNudge()
+      h.service.choose(n.id, 0)
+      expect(o.started).toEqual([])
+      expect(d.opened).toBe(1)
+      expect(h.service.view().nudge).toBeNull()
+      expect(h.service.view().details).toMatchObject({ helperId: HELPER, context: n.text, placeholder: expect.stringContaining('Return') })
+    })
+    it('Return with nothing typed starts the task as it is', () => {
+      const { o, d, h } = copyLoopNudge()
+      h.service.choose(h.service.view().nudge!.id, 0)
+      expect(h.service.submitDetails(h.service.view().details!.id, '   ')).toEqual({ ok: true })
+      expect(o.started).toHaveLength(1)
+      expect(o.started[0]!.display).not.toContain('(')
+      expect(d.closed).toBe(1)
+      expect(h.service.view().details).toBeNull()
+    })
+    it('what the user typed goes with the task', () => {
+      const { o, h } = copyLoopNudge()
+      h.service.choose(h.service.view().nudge!.id, 0)
+      h.service.submitDetails(h.service.view().details!.id, 'Put each total in the Amount column')
+      expect(o.started[0]!.display).toContain('(Put each total in the Amount column)')
+    })
+    it('Not now, a click elsewhere or time running out start nothing and count as a soft no', () => {
+      const a = copyLoopNudge()
+      a.h.service.choose(a.n.id, 0)
+      a.h.service.cancelDetails(a.h.service.view().details!.id)
+      expect(a.o.started).toEqual([])
+      expect(a.h.service.view().details).toBeNull()
+      const b = copyLoopNudge()
+      b.h.service.choose(b.n.id, 0)
+      b.h.advance(DETAILS_MS + 1000)
+      expect(b.h.service.view().details).toBeNull()
+      expect(b.o.started).toEqual([])
+    })
+    it('refuses an unknown offer, a stale one, and text that is not text or is too long', () => {
+      const { o, h } = copyLoopNudge()
+      expect(h.service.submitDetails('details:nope', '')).toMatchObject({ ok: false })
+      h.service.choose(h.service.view().nudge!.id, 0)
+      const id = h.service.view().details!.id
+      expect(h.service.submitDetails('other', '')).toMatchObject({ ok: false })
+      expect(h.service.submitDetails(id, 42)).toMatchObject({ ok: false })
+      expect(h.service.submitDetails(id, 'x'.repeat(1001))).toMatchObject({ ok: false })
+      expect(o.started).toEqual([])
+      expect(h.service.view().details).not.toBeNull()
+      expect(h.service.submitDetails(id, 'ok')).toEqual({ ok: true })
+      // Once used it cannot start a second task.
+      expect(h.service.submitDetails(id, 'again')).toMatchObject({ ok: false })
+      expect(o.started).toHaveLength(1)
+    })
+    it('"Skip the details box" starts right away, and so does having no box to show', () => {
+      const { o, h, n } = copyLoopNudge({ skip: true })
+      h.service.choose(n.id, 0)
+      expect(o.started).toHaveLength(1)
+      expect(h.service.view().details).toBeNull()
+    })
+    it('a wipe drops a waiting offer and puts the box away', () => {
+      const { d, h, n } = copyLoopNudge()
+      h.service.choose(n.id, 0)
+      h.service.wipe('lock')
+      expect(h.service.view().details).toBeNull()
+      expect(d.closed).toBeGreaterThan(0)
+    })
   })
 
   it('a wipe forgets the copies seen so far', () => {
@@ -384,7 +844,7 @@ describe('proactive phases B to D', () => {
     h.turnOn()
     h.work(1, { keyIdleS: 200 })
     h.service.onSignal({ agent: 'codex', event: 'stop', pid: 77, at: 0 })
-    expect(h.service.view().nudge?.choices).toEqual(['Not now'])
+    expect(h.service.view().nudge?.choices).toEqual([])
   })
 
   it('Meeting quiet: the mic turning on makes the helper sleepy', () => {

@@ -1,0 +1,6 @@
+[
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "usage", "tokens": 1 },
+  { "type": "end", "outcome": "error", "message": "Credit balance is too low" }
+]

@@ -50,17 +50,23 @@
   margin-top: 0;
 }
 
+/* # , ## and ### : each step down is visibly smaller, and all are larger than body text but the last. */
 h3.md-h {
-  font-size: var(--text-title);
+  font-size: var(--text-display);
 }
 
 h4.md-h {
-  font-size: var(--text-body);
+  font-size: var(--text-title);
 }
 
 h5.md-h {
-  color: var(--text-2);
-  font-size: var(--text-small);
+  font-size: var(--text-body);
+  letter-spacing: 0.01em;
+}
+
+/* A heading belongs to what follows it. */
+.md > .md-h + * {
+  margin-top: var(--space-2);
 }
 
 .md ul,

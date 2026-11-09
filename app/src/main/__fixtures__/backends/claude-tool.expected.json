@@ -1,0 +1,11 @@
+[
+  { "type": "session", "id": "sess-2" },
+  { "type": "session", "id": "sess-2" },
+  { "type": "text", "id": "msg_a-0", "text": "Let me look.", "append": false },
+  { "type": "session", "id": "sess-2" },
+  { "type": "session", "id": "sess-2" },
+  { "type": "text", "id": "msg_b-0", "text": "Done.", "append": false },
+  { "type": "session", "id": "sess-2" },
+  { "type": "usage", "tokens": 7 },
+  { "type": "end", "outcome": "ok" }
+]

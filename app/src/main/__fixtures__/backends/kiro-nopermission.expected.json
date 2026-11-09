@@ -1,0 +1,3 @@
+[
+  { "reply": { "id": 4, "result": { "outcome": { "outcome": "cancelled" } } }, "notice": "The agent asked to use “Edit file”. Klip only allows desktop and read-only tools, so it said no." }
+]

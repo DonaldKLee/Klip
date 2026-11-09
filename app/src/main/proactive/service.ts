@@ -12,19 +12,27 @@
  * choices go to an off-the-record chat (section 8.7), as normal helper tasks with the
  * usual lease, policy and approvals, but saved nowhere.
  *
+ * A routine that passes takes its loudness from its attention level: an ambient one is a
+ * dot on the helper, and a bubble waits for a pause (one held at a time).
+ *
  * Privacy (HLD P10): everything this class notices lives in memory and is dropped by
- * `wipe()`. Only the user's settings, routines, and the durable counters (today's count,
- * snoozes) are written to the store. No Electron imports, so it runs under test with fakes.
+ * `wipe()`. Only the user's settings, routines, today's count and preference memory (how
+ * they reacted, never what they were doing) are written to the store. No Electron imports,
+ * so it runs under test with fakes.
  */
 
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
-import { BUILTIN_RECIPES } from '@shared/builtin-recipes'
-import type { ChatMessage, NudgeView, ProactiveView, RecipeCardView, RoutineView } from '@shared/ipc'
-import { PACT_VERSION, allowNudge, isSnoozed, parseCounters, parseProactiveSettings, recordOutcome, shownToday, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
+import type { ChatMessage, CueView, DetailsRequest, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineView } from '@shared/ipc'
+import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
+import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
+import { formatAccelerator } from '@shared/accelerator'
+import { EVENT_OF, NO_USE, recordUse, shouldTeach, type How, type ShortcutUse, type Teach } from '@shared/shortcut-tips'
 import { restartsAfter, type WipeReason } from '@shared/privacy'
-import { describeRecipe, describeStep, matchRecipes, parseRecipe, renderSay, titleEdges, type ChoiceStep, type ProactiveMood, type Proposal, type Recipe, type Step, type TriggerEvent } from '@shared/recipes'
+import { describeRecipe, describeStep, describeTrigger, matchRecipes, parseRecipe, renderSay, showsBubble, titleEdges, type ChoiceStep, type ProactiveMood, type Proposal, type Recipe, type Step, type TriggerEvent } from '@shared/recipes'
 import type { AgentSignal } from '@shared/signals'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import type { SignalSource } from './signals'
@@ -33,6 +41,7 @@ import { EMPTY_COPY_LOOP, showName, stepCopyLoop, type CopyLoopState } from '@sh
 export const NUDGE_MS = 20_000
 const BLOCKED: ReadonlySet<string> = new Set(DEFAULT_POLICY.blockedApps)
 export const MOOD_MS = 10 * 60_000
+const MAX_RECENT = 20
 /** After a lid-close wipe the sensor is stopped; try again this often (it wipes again while the lid stays closed). */
 export const LID_RETRY_MS = 30_000
 
@@ -66,13 +75,17 @@ export interface ProactiveDeps {
   signals?: SignalSource | null
   steps?: StepPort | null
   offRecord?: OffRecordPort | null
+  /** The box for the user's direction, in the quick bar: open it, and put it away. */
+  details?: { open(): void; close(): void } | null
+  /** The global shortcuts that work, as Electron accelerators (null: taken by another app, so it can't be taught). */
+  shortcuts?: () => { panel: string | null; hideAll: string | null; stopAll: string | null }
   /** Pending "Save this routine?" cards and agent hook status, for the view. */
   cards?: () => RecipeCardView[]
   hooks?: () => ProactiveView['hooks']
   now(): number
   emit(): void
-  /** Klip's helpers, for picking the proactive helper and the busy checks. `hidden`: not shown on the desktop. */
-  helpers(): readonly { id: string; busy: boolean; hidden?: boolean }[]
+  /** Klip's helpers, for picking the proactive helper and the busy checks. */
+  helpers(): readonly { id: string; busy: boolean }[]
   desktopHeld(): boolean
   /** Klip helpers with a task. External agents come from `signals`. */
   helperTasksRunning(): number
@@ -90,11 +103,16 @@ type Runnable = Extract<ChoiceStep, { do: 'open' | 'shortcut' }>
 type Offer = { label: string; then: ChoiceStep | null }
 
 const NO_HOOKS: ProactiveView['hooks'] = { claude: 'unknown', codex: 'unknown' }
+const MEETING_SOON = 'builtin-meeting-soon'
+/** How long a "Take over" waits for the user's direction before it counts as Not now. */
+export const DETAILS_MS = 120_000
+const MAX_DETAILS_CHARS = 1000
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' } as const
 
 export class ProactiveService {
   private settings: ProactiveSettings
   private counters: DurableCounters
+  private prefs: PrefsMemory
   private recipes: Recipe[]
   // ---- the proactive context: memory only, dropped by wipe() ----
   private classifier: ClassifierState = EMPTY_CLASSIFIER
@@ -111,6 +129,17 @@ export class ProactiveService {
   private nudge: NudgeView | null = null
   private nudgeChoices: Offer[] = []
   private nudgeTimer: unknown = null
+  /** A bubble waiting for a pause, and what fired it. */
+  private held: { recipe: Recipe; event: TriggerEvent; at: number } | null = null
+  /** A tip the user accepted, waiting for their direction. Memory only. */
+  private details: { req: DetailsRequest; recipeId: string; then: Extract<ChoiceStep, { do: 'task' | 'glance' }>; choice: number; timer: unknown } | null = null
+  /** A focus session: memory only, gone with the lid. */
+  private focus: { endsAt: number; minutes: number; timer: unknown } | null = null
+  /** How Klip's own windows got opened and stopped, for shortcut tips. Counts only, memory only. */
+  private uses: ShortcutUse = NO_USE
+  private cue: CueView | null = null
+  private cueTimer: unknown = null
+  private recent: RecentNudge[] = []
   private mood: { mood: ProactiveMood; until: number } | null = null
   private moodTimer: unknown = null
   private timer: { endsAt: number; minutes: number; handle: unknown } | null = null
@@ -118,13 +147,21 @@ export class ProactiveService {
   private lastWipe: { at: number; reason: WipeReason } | null = null
   private wipeProblem: string | null = null
   private retryTimer: unknown = null
+  /** Guesses stay quiet until this time, after the Mac wakes or unlocks. */
+  private graceUntil = 0
   /** Sensing is held off after a wipe until the next resume, unlock or lid open. */
   private suspended = false
 
   constructor(private deps: ProactiveDeps) {
-    this.settings = parseProactiveSettings(deps.store.get('proactive', null))
-    this.counters = parseCounters(deps.store.get('proactiveCounters', null))
+    const stored = deps.store.get<unknown>('proactive', null)
+    this.settings = parseProactiveSettings(stored)
+    const counters = deps.store.get<{ recipes?: unknown } | null>('proactiveCounters', null)
+    this.counters = parseCounters(counters)
+    const prefs = deps.store.get<unknown>('proactivePrefs', null)
+    this.prefs = prefs === null ? prefsFromSnoozes(counters?.recipes) : parsePrefs(prefs)
     this.recipes = loadRecipes(deps.store.recipeBodies(), deps.log)
+    // Saved before groups existed: a group is on exactly when one of its tips is, so what can fire doesn't change.
+    if (stored && typeof stored === 'object' && !('groups' in stored)) this.save({ ...this.settings, groups: groupsFromEnabled(this.recipes.filter((r) => r.enabled).map((r) => r.id)) })
     // A helper that was closed while Klip was not running can't be the proactive helper.
     if (this.settings.helperId && !deps.helpers().some((h) => h.id === this.settings.helperId)) this.save({ ...this.settings, on: false, helperId: null })
     // The pact now lists more than the user accepted: off until they read it and accept again.
@@ -151,12 +188,21 @@ export class ProactiveService {
   /** Validates in main. Turning off wipes synchronously, before this returns (PNFR-4). */
   setSettings(patch: unknown): Ok {
     // Accepting the pact goes through acceptPact only, never through a settings patch.
-    const next = { ...parseProactiveSettings(patch, this.settings), pactAcceptedAt: this.settings.pactAcceptedAt, pactVersion: this.settings.pactVersion }
+    const parsed = { ...parseProactiveSettings(patch, this.settings), pactAcceptedAt: this.settings.pactAcceptedAt, pactVersion: this.settings.pactVersion }
+    // Nobody picked: the first agent, the one already on the desktop.
+    const next = parsed.on && parsed.helperId === null ? { ...parsed, helperId: this.deps.helpers()[0]?.id ?? null } : parsed
     if (next.helperId !== null && !this.deps.helpers().some((h) => h.id === next.helperId)) return { ok: false, error: 'That agent is gone.' }
     if (next.on && next.pactAcceptedAt === null) return { ok: false, error: 'Read and accept what proactive mode watches first.' }
     if (next.on && next.helperId === null) return { ok: false, error: 'Pick which agent nudges you.' }
     const wasOn = this.settings.on
+    const calendarOn = next.calendar && !this.settings.calendar
+    const before = this.settings.groups
     this.save(next)
+    // A group switched on with none of its tips on starts with its starter set.
+    for (const g of GROUP_IDS) if (next.groups[g] && !before[g]) this.startGroup(g)
+    // The calendar is on for this routine, unless the user already decided about it.
+    const meeting = this.recipes.find((r) => r.id === MEETING_SOON)
+    if (calendarOn && meeting && BUILTIN_RECIPES.includes(meeting)) this.putRecipe({ ...meeting, enabled: true })
     if (wasOn && !next.on) this.wipe('off')
     else if (!wasOn && next.on) {
       this.suspended = false
@@ -166,10 +212,59 @@ export class ProactiveService {
     return { ok: true }
   }
 
-  clearSnoozes(): void {
-    this.counters = { ...this.counters, recipes: Object.fromEntries(Object.entries(this.counters.recipes).map(([id, r]) => [id, { dismissStreak: 0, snoozedUntil: null }])) }
-    this.deps.store.set('proactiveCounters', this.counters)
+  private startGroup(g: GroupId): void {
+    const members = this.recipes.filter((r) => groupOf(r.id) === g)
+    if (members.some((r) => r.enabled)) return
+    for (const id of STARTER_TIPS[g]) {
+      const r = members.find((m) => m.id === id)
+      if (r) this.putRecipe({ ...r, enabled: true })
+    }
+  }
+
+  /** A focus session (docs/12, section 3.4): other groups' bubbles wait, and drifting off gets a nudge sooner. */
+  startFocus(minutes: unknown): Ok {
+    if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 240) return { ok: false, error: 'Pick 1 to 240 minutes.' }
+    if (!this.active()) return { ok: false, error: 'Turn Tips on first.' }
+    this.endFocus(false)
+    // Whatever was waiting for a pause gives way to the session; a bubble already up stays until it goes.
+    this.held = null
+    const timer = this.deps.setTimer(() => {
+      this.endFocus(false)
+      this.showCue(`Focus session done. ${minutes} minutes.`)
+      this.deps.emit()
+    }, minutes * 60_000)
+    this.focus = { endsAt: this.deps.now() + minutes * 60_000, minutes, timer }
     this.deps.emit()
+    return { ok: true }
+  }
+
+  endFocus(emit = true): void {
+    const f = this.focus
+    if (!f) return
+    this.focus = null
+    this.deps.clearTimer(f.timer)
+    if (emit) this.deps.emit()
+  }
+
+  /** One routine's reactions, or everything. Only ever the user's own choice. */
+  forgetReactions(id?: unknown): void {
+    if (typeof id === 'string') {
+      const { [id]: _gone, ...routines } = this.prefs.routines
+      this.savePrefs({ ...this.prefs, routines })
+    } else this.savePrefs(EMPTY_PREFS)
+    this.deps.emit()
+  }
+
+  /** ⌃⌥P: quiet until pressed again. Unlike turning off, nothing is wiped. */
+  togglePause(): void {
+    if (!this.settings.on) return
+    const paused = this.settings.pausedUntil !== null && this.settings.pausedUntil > this.deps.now()
+    this.setSettings({ pausedUntil: paused ? null : Number.MAX_SAFE_INTEGER })
+  }
+
+  private savePrefs(p: PrefsMemory): void {
+    this.prefs = p
+    this.deps.store.set('proactivePrefs', p)
   }
 
   /** The proactive helper was closed. */
@@ -219,7 +314,14 @@ export class ProactiveService {
 
   setRecipeEnabled(id: unknown, on: unknown): void {
     const r = this.recipes.find((x) => x.id === id)
-    if (r && typeof on === 'boolean') this.putRecipe({ ...r, enabled: on })
+    if (!r || typeof on !== 'boolean') return
+    this.putRecipe({ ...r, enabled: on })
+    // Choosing a tip means wanting its group: switching one on brings its group on with it.
+    const g = groupOf(r.id)
+    if (on && g && !this.settings.groups[g]) {
+      this.save({ ...this.settings, groups: { ...this.settings.groups, [g]: true } })
+      this.deps.emit()
+    }
   }
 
   /** Taught and form routines go; a built-in goes back to how it ships. */
@@ -308,8 +410,10 @@ export class ProactiveService {
       events.push({ type: 'calendar', minutesBefore: m })
     }
 
-    if (this.nudge && (state === 'meeting' || this.helperBusy())) this.closeNudge('ignored')
+    // Klip took the bubble away, so that says nothing about whether the user wanted it.
+    if (this.nudge && (state === 'meeting' || this.helperBusy())) this.closeNudge('ignored', undefined, false)
     for (const e of events) this.fire(e)
+    this.releaseHeld()
     this.deps.emit()
   }
 
@@ -331,12 +435,15 @@ export class ProactiveService {
     return this.deps.helperTasksRunning() + (this.deps.signals?.working(this.deps.now()) ?? 0)
   }
 
-  private helperBusy(): boolean {
-    return this.deps.helpers().some((h) => h.id === this.settings.helperId && h.busy)
+  /** What an idle ghost needs to know before it strolls (shared/ambient.ts). Without a fresh read, it isn't sensing. */
+  ambientFacts(): { level: ProactiveSettings['wander']; tipping: boolean; sensing: boolean; state: ActivityState; fullScreen: boolean; inCall: boolean; idleS: number } {
+    const state = this.currentState()
+    const sensing = this.active() && state !== 'unknown' && this.last !== null
+    return { level: this.settings.wander, tipping: this.nudge !== null || this.details !== null, sensing, state, fullScreen: this.last?.fullScreen ?? false, inCall: this.inCall === true, idleS: sensing ? Math.min(this.last!.keyIdleS, this.deps.system().idleS) : 0 }
   }
 
-  private helperHidden(): boolean {
-    return this.deps.helpers().some((h) => h.id === this.settings.helperId && h.hidden)
+  private helperBusy(): boolean {
+    return this.deps.helpers().some((h) => h.id === this.settings.helperId && h.busy)
   }
 
   private currentState(): ActivityState {
@@ -351,25 +458,53 @@ export class ProactiveService {
     return [...this.events].filter((e) => e.endAt > now).sort((a, b) => a.startAt - b.startAt)[0] ?? null
   }
 
-  private fire(e: TriggerEvent): void {
+  private matches(rs: readonly Recipe[], e: TriggerEvent): Recipe[] {
+    const clock = localClock(this.deps.now())
+    return matchRecipes(rs, e, { state: this.currentState(), localMinutes: clock.minutes, day: clock.day, idleS: this.last?.idleS ?? 0, agentsWorking: this.agentsWorking() })
+  }
+
+  private allowed(r: Recipe): boolean {
     const now = this.deps.now()
     const clock = localClock(now)
-    const state = this.currentState()
-    const matched = matchRecipes(this.recipes, e, { state, localMinutes: clock.minutes, day: clock.day, idleS: this.last?.idleS ?? 0, agentsWorking: this.agentsWorking() })
-    for (const r of matched) {
-      const ok = allowNudge(r, this.ledger, this.counters, this.settings, {
-        now,
-        localDate: clock.date,
-        localMinutes: clock.minutes,
-        state,
-        fullScreen: this.last?.fullScreen ?? false,
-        desktopHeld: this.deps.desktopHeld(),
-        helperBusy: this.helperBusy(),
-        bubbleShowing: this.nudge !== null,
-      })
-      if (!ok.ok) continue
+    return allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
+      now,
+      localDate: clock.date,
+      localMinutes: clock.minutes,
+      state: this.currentState(),
+      fullScreen: this.last?.fullScreen ?? false,
+      desktopHeld: this.deps.desktopHeld(),
+      helperBusy: this.helperBusy(),
+      bubbleShowing: this.nudge !== null,
+      inCall: this.inCall === true,
+      graceUntil: this.graceUntil,
+      focusActive: this.focus !== null,
+    }).ok
+  }
+
+  private gate(heldAt: number, r: Recipe): 'show' | 'hold' | 'drop' {
+    return pauseGate(heldAt, signalOf(r), { keyIdleS: this.last?.keyIdleS ?? 0, idleS: this.last?.idleS ?? 0, now: this.deps.now(), watching: this.classifier.state === 'distracted' })
+  }
+
+  private fire(e: TriggerEvent): void {
+    for (const r of this.matches(this.focus ? [...this.recipes, FOCUS_DRIFT] : this.recipes, e)) {
+      if (!this.allowed(r)) continue
+      if (showsBubble(r) && attentionOf(r) === 'bubble' && this.gate(this.deps.now(), r) !== 'show') {
+        if (!this.held || signalRank(signalOf(r)) > signalRank(signalOf(this.held.recipe))) this.held = { recipe: r, event: e, at: this.deps.now() }
+        continue
+      }
       this.runRecipe(r, e)
     }
+  }
+
+  /** Show the held bubble if a pause has come and its reason still stands. */
+  private releaseHeld(): void {
+    const h = this.held
+    if (!h) return
+    const decision = this.gate(h.at, h.recipe)
+    if (decision === 'hold') return
+    this.held = null
+    const standing = (h.event.type !== 'state' || h.event.state === this.currentState()) && this.matches([h.recipe], h.event).length > 0
+    if (decision === 'show' && standing && this.allowed(h.recipe)) this.runRecipe(h.recipe, h.event)
   }
 
   private stepContext(tapped: boolean, r: Pick<Recipe, 'auto'>) {
@@ -400,16 +535,34 @@ export class ProactiveService {
         if (this.offerable(step)) asks.push({ label: choiceLabel(step), then: step })
       } else now.push(step)
     }
-    const bubble = Boolean(say || asks.length)
-    // A hidden helper can't show a bubble, so it doesn't spend a nudge on one.
-    if (bubble && this.helperHidden()) return
+    const attention = attentionOf(r)
+    // A hidden helper still nudges: it pops up in the corner for the bubble, like the paperclip did.
+    const bubble = Boolean(say || asks.length) && attention === 'bubble'
     for (const step of now) this.runStep(step)
     if (blocked) this.outcome(r.id, 'blocked')
-    if (bubble) {
-      const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
-      const vars = { agent: e.type === 'agent' ? AGENT_NAMES[e.agent] : undefined, nextEventIn: this.nextEventIn(), ...loop }
-      this.showNudge(r.id, say ? renderSay(say.text, vars) : r.name, [...asks, ...(say?.choices ?? [])].slice(0, 3))
-    } else if (!blocked) this.outcome(r.id, 'ran')
+    const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
+    const vars = { agent: e.type === 'agent' ? AGENT_NAMES[e.agent] : undefined, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, ...loop }
+    const text = say ? renderSay(say.text, vars) : r.name
+    if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3))
+    else if (!blocked) {
+      if (say && attention === 'ambient') this.showCue(text)
+      this.outcome(r.id, 'ran')
+    }
+  }
+
+  /** Klip's own windows opened or stopped, the long way or by shortcut. Counts only; the third time the long way, a tip may follow. */
+  onKlipUse(teach: Teach, how: How): void {
+    if (!this.active()) return
+    this.uses = recordUse(this.uses, teach, how)
+    if (how === 'long' && shouldTeach(this.uses, teach) && this.shortcutFor(EVENT_OF[teach])) this.fire({ type: 'klip', event: EVENT_OF[teach] })
+    this.deps.emit()
+  }
+
+  /** The shortcut a tip names, as macOS writes it; undefined if it isn't registered, so nothing is taught that doesn't work. */
+  private shortcutFor(event: Extract<TriggerEvent, { type: 'klip' }>['event']): string | undefined {
+    const s = this.deps.shortcuts?.()
+    const key = event === 'panel_clicks' ? s?.panel : event === 'hide_menu' ? s?.hideAll : s?.stopAll
+    return key ? formatAccelerator(key) : undefined
   }
 
   private nextEventIn(): string | undefined {
@@ -430,19 +583,36 @@ export class ProactiveService {
 
   // ---- the bubble ----------------------------------------------------------------
 
-  private showNudge(recipeId: string, text: string, choices: Offer[]): void {
+  private showNudge(r: Recipe, text: string, choices: Offer[]): void {
     const now = this.deps.now()
-    this.nudge = { id: `${recipeId}:${now}`, recipeId, helperId: this.settings.helperId!, text, choices: choices.map((c) => c.label), expiresAt: now + NUDGE_MS }
+    this.nudge = { id: `${r.id}:${now}`, recipeId: r.id, helperId: this.settings.helperId!, text, choices: choices.map((c) => c.label), expiresAt: now + NUDGE_MS, why: describeTrigger(r.when) }
     this.nudgeChoices = choices
-    this.outcome(recipeId, 'shown')
+    this.addRecent(this.nudge.id, text)
+    this.outcome(r.id, 'shown')
     this.nudgeTimer = this.deps.setTimer(() => this.closeNudge('ignored'), NUDGE_MS)
+  }
+
+  private showCue(text: string): void {
+    const now = this.deps.now()
+    if (this.cueTimer !== null) this.deps.clearTimer(this.cueTimer)
+    this.cue = { helperId: this.settings.helperId!, text }
+    this.addRecent(`cue:${now}`, text)
+    this.cueTimer = this.deps.setTimer(() => {
+      this.cue = null
+      this.cueTimer = null
+      this.deps.emit()
+    }, MOOD_MS)
+  }
+
+  private addRecent(id: string, text: string): void {
+    this.recent = [{ id, at: this.deps.now(), text }, ...this.recent].slice(0, MAX_RECENT)
   }
 
   /** Development aid only (KIROGO_CAPTURE_NUDGE): show a bubble as if a routine fired. Not counted. */
   previewNudge(text: string): void {
     if (!this.settings.helperId) return
     const now = this.deps.now()
-    this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId: this.settings.helperId, text, choices: ['Not now'], expiresAt: now + NUDGE_MS }
+    this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId: this.settings.helperId, text, choices: ['Not now'], expiresAt: now + NUDGE_MS, why: '' }
     this.nudgeChoices = [{ label: 'Not now', then: null }]
     this.deps.emit()
   }
@@ -451,12 +621,66 @@ export class ProactiveService {
     const n = this.nudge
     if (!n || n.id !== nudgeId || typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= this.nudgeChoices.length) return
     const then = this.nudgeChoices[index]!.then
-    this.closeNudge('tapped', index)
+    if (this.asksFirst(then)) {
+      this.dropNudge()
+      this.openDetails(n, then, index)
+      this.deps.emit()
+      return
+    }
+    // A choice that only closes the bubble (a stored "Not now") isn't a yes.
+    this.closeNudge(then && then.do !== 'mood' ? 'tapped' : 'later', index)
     if (then) this.tapped(n.recipeId, n.helperId, then)
     this.deps.emit()
   }
 
-  private tapped(recipeId: string, helperId: string, then: ChoiceStep): void {
+  /** A task that waits for the user's direction first: it has a placeholder, they haven't skipped the box, and it would be allowed. */
+  private asksFirst(then: ChoiceStep | null): then is Extract<ChoiceStep, { do: 'task' | 'glance' }> {
+    if (!then || (then.do !== 'task' && then.do !== 'glance') || then.ask === undefined) return false
+    if (this.settings.skipDetails || !this.deps.details) return false
+    return evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false })).decision === 'allow'
+  }
+
+  private openDetails(n: NudgeView, then: Extract<ChoiceStep, { do: 'task' | 'glance' }>, choice: number): void {
+    this.dropDetails(false)
+    const now = this.deps.now()
+    const req: DetailsRequest = { id: `details:${n.id}`, helperId: n.helperId, context: n.text, placeholder: then.ask!, expiresAt: now + DETAILS_MS }
+    this.details = { req, recipeId: n.recipeId, then, choice, timer: this.deps.setTimer(() => this.cancelDetails(req.id), DETAILS_MS) }
+    this.deps.details?.open()
+  }
+
+  /** The user's direction. Empty is fine: the tip starts as it is. Checked here, never trusted from the renderer. */
+  submitDetails(id: unknown, text: unknown): Ok {
+    const d = this.details
+    if (!d || d.req.id !== id) return { ok: false, error: 'That offer has expired.' }
+    if (typeof text !== 'string' || text.length > MAX_DETAILS_CHARS) return { ok: false, error: `Keep it under ${MAX_DETAILS_CHARS} characters.` }
+    // eslint-disable-next-line no-control-regex
+    const direction = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim()
+    this.dropDetails(true)
+    this.outcome(d.recipeId, 'tapped', d.choice)
+    this.tapped(d.recipeId, d.req.helperId, d.then, direction)
+    this.deps.emit()
+    return { ok: true }
+  }
+
+  /** Esc, a click elsewhere or time running out: the same as Not now. */
+  cancelDetails(id?: unknown): void {
+    const d = this.details
+    if (!d || (id !== undefined && d.req.id !== id)) return
+    this.dropDetails(true)
+    this.outcome(d.recipeId, 'later', d.choice)
+    this.deps.emit()
+  }
+
+  /** Forget the pending offer; `close` also puts the box away. */
+  private dropDetails(close: boolean): void {
+    const d = this.details
+    if (!d) return
+    this.details = null
+    if (d.timer !== null) this.deps.clearTimer(d.timer)
+    if (close) this.deps.details?.close()
+  }
+
+  private tapped(recipeId: string, helperId: string, then: ChoiceStep, direction = ''): void {
     const v = evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false }))
     if (v.decision !== 'allow') {
       this.outcome(recipeId, 'blocked')
@@ -464,8 +688,9 @@ export class ProactiveService {
     }
     if (then.do === 'task' || then.do === 'glance') {
       const glance = then.do === 'glance'
-      const display = glance ? `About my screen: ${then.question}` : then.prompt
-      const prompt = glance ? `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks.\n\nQuestion: ${then.question}` : then.prompt
+      const note = direction ? `\n\nWhat I'd like: ${direction}` : ''
+      const display = glance ? `About my screen: ${then.question}${direction ? ` (${direction})` : ''}` : `${then.prompt}${direction ? ` (${direction})` : ''}`
+      const prompt = glance ? `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks.\n\nQuestion: ${then.question}${note}` : `${then.prompt}${note}`
       const started = this.deps.offRecord?.start(helperId, display, prompt, { glance }) ?? false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
@@ -474,21 +699,31 @@ export class ProactiveService {
     this.outcome(recipeId, 'ran')
   }
 
-  dismiss(nudgeId: unknown): void {
-    if (this.nudge && this.nudge.id === nudgeId) {
-      this.closeNudge('dismissed')
-      this.deps.emit()
-    }
+  dismiss(nudgeId: unknown, how?: unknown): void {
+    const n = this.nudge
+    if (!n || n.id !== nudgeId) return
+    const never = how === 'never'
+    this.closeNudge(never || how === 'less' ? 'dismissed' : 'later', undefined, !never)
+    if (never) this.react(n.recipeId, 'never')
+    this.deps.emit()
   }
 
-  private closeNudge(outcome: Outcome, choice?: number): void {
+  /** Take the bubble down without recording how it ended (its outcome comes later). */
+  private dropNudge(): void {
+    this.nudge = null
+    this.nudgeChoices = []
+    if (this.nudgeTimer !== null) this.deps.clearTimer(this.nudgeTimer)
+    this.nudgeTimer = null
+  }
+
+  private closeNudge(outcome: Outcome, choice?: number, counts = true): void {
     const n = this.nudge
     if (!n) return
     this.nudge = null
     this.nudgeChoices = []
     if (this.nudgeTimer !== null) this.deps.clearTimer(this.nudgeTimer)
     this.nudgeTimer = null
-    this.outcome(n.recipeId, outcome, choice)
+    this.outcome(n.recipeId, outcome, choice, counts)
     this.deps.emit()
   }
 
@@ -509,7 +744,7 @@ export class ProactiveService {
       // The user asked for it, so it shows outside the daily budget, but not over another bubble or in a call.
       if (!this.nudge && this.currentState() !== 'meeting' && this.settings.helperId) {
         const now = this.deps.now()
-        this.nudge = { id: `timer:${now}`, recipeId: 'timer', helperId: this.settings.helperId, text: `${minutes} minutes are up.`, choices: [], expiresAt: now + NUDGE_MS }
+        this.nudge = { id: `timer:${now}`, recipeId: 'timer', helperId: this.settings.helperId, text: `${minutes} minutes are up.`, choices: [], expiresAt: now + NUDGE_MS, why: 'You started this timer.' }
         this.nudgeChoices = []
         this.nudgeTimer = this.deps.setTimer(() => this.closeNudge('ignored'), NUDGE_MS)
       }
@@ -518,7 +753,13 @@ export class ProactiveService {
     this.timer = { endsAt: this.deps.now() + minutes * 60_000, minutes, handle }
   }
 
-  private outcome(recipeId: string, outcome: Outcome, choice?: number): void {
+  /** A reaction goes in preference memory. Timers and previews aren't routines, so they don't count. */
+  private react(recipeId: string, reaction: Reaction): void {
+    const r = this.recipes.find((x) => x.id === recipeId)
+    if (r) this.savePrefs(recordReaction(this.prefs, r.id, signalOf(r), reaction, localClock(this.deps.now())))
+  }
+
+  private outcome(recipeId: string, outcome: Outcome, choice?: number, counts = true): void {
     const now = this.deps.now()
     const trigger = this.recipes.find((x) => x.id === recipeId)?.when.on ?? 'time'
     const r = recordOutcome(this.ledger, this.counters, { at: now, recipeId, trigger, outcome, ...(choice !== undefined ? { choice } : {}) }, localClock(now).date)
@@ -527,6 +768,7 @@ export class ProactiveService {
       this.counters = r.counters
       this.deps.store.set('proactiveCounters', this.counters)
     }
+    if (counts && (outcome === 'shown' || outcome === 'tapped' || outcome === 'later' || outcome === 'dismissed' || outcome === 'ignored')) this.react(recipeId, outcome)
   }
 
   // ---- the wipe (section 8.6) ----------------------------------------------------
@@ -546,10 +788,16 @@ export class ProactiveService {
     }
     // 1. The bubble, its timer, the mood and the routine timer.
     step(() => {
-      for (const h of [this.nudgeTimer, this.moodTimer, this.timer?.handle]) if (h !== null && h !== undefined) this.deps.clearTimer(h)
+      for (const h of [this.nudgeTimer, this.moodTimer, this.cueTimer, this.timer?.handle]) if (h !== null && h !== undefined) this.deps.clearTimer(h)
       this.nudge = null
       this.nudgeChoices = []
       this.nudgeTimer = null
+      this.dropDetails(true)
+      this.endFocus(false)
+      this.held = null
+      this.cue = null
+      this.cueTimer = null
+      this.recent = []
       this.mood = null
       this.moodTimer = null
       this.timer = null
@@ -564,6 +812,7 @@ export class ProactiveService {
       this.inCall = null
       this.calendarFired = new Set()
       this.copyLoop = EMPTY_COPY_LOOP
+      this.uses = NO_USE
       this.titles = new Set()
       this.forMin = 0
       this.minute = ''
@@ -598,6 +847,7 @@ export class ProactiveService {
     this.retryTimer = null
     if (!this.suspended) return
     this.suspended = false
+    this.graceUntil = this.deps.now() + WAKE_GRACE_MS
     this.start()
     this.deps.emit()
   }
@@ -613,6 +863,11 @@ export class ProactiveService {
       state: this.currentState(),
       lastSampleAt: this.last?.at ?? null,
       nudge: this.nudge,
+      cue: this.cue,
+      recent: this.recent,
+      learned: this.learned(date),
+      dailyCap: dailyCap(this.settings.perDay, this.prefs),
+      capDrop: this.prefs.capDrop,
       mood: this.mood && this.mood.until > now ? this.mood.mood : null,
       recipes: this.recipes.map((r) => this.routineView(r, date)),
       timer: this.timer ? { endsAt: this.timer.endsAt, minutes: this.timer.minutes } : null,
@@ -625,7 +880,17 @@ export class ProactiveService {
       problem: this.wipeProblem ?? this.deps.sensors.problem(),
       sensing: this.deps.sensors.running(),
       shownToday: shownToday(this.counters, date),
+      details: this.details?.req ?? null,
+      focus: this.focus ? { endsAt: this.focus.endsAt, minutes: this.focus.minutes } : null,
     }
+  }
+
+  private learned(date: string): LearnedView[] {
+    return this.recipes.flatMap((r) => {
+      const line = learnedLine(this.prefs, r.id, date)
+      const p = this.prefs.routines[r.id]
+      return line && p ? [{ id: r.id, name: r.name, line, tapRate: p.shown > 0 ? Math.round((p.tapped / p.shown) * 100) : null }] : []
+    })
   }
 
   private routineView(r: Recipe, date: string): RoutineView {
@@ -640,7 +905,8 @@ export class ProactiveService {
       recipe: r,
       lines: describeRecipe(r),
       lastFired: fired?.at ?? null,
-      snoozed: isSnoozed(r, this.counters, date),
+      snoozed: isResting(this.prefs, r.id, date),
+      rest: isResting(this.prefs, r.id, date) ? learnedLine(this.prefs, r.id, date) : null,
       problem: bad ? `${describeStep(bad, r)}: can’t run on this Mac.` : null,
       sinceWipe: { shown: count('shown'), tapped: count('tapped'), dismissed: count('dismissed') },
     }
@@ -663,13 +929,19 @@ function choiceLabel(s: ChoiceStep): string {
   }
 }
 
+/** A stored built-in keeps the user's switch, but not words that have since been rewritten. */
+function withCurrentWords(r: Recipe): Recipe {
+  const fresh = BUILTIN_RECIPES.find((b) => b.id === r.id)
+  return fresh && r.origin === 'builtin' && r.steps.some((s) => s.do === 'say' && RETIRED_TEXT.has(s.text)) ? { ...r, steps: fresh.steps } : r
+}
+
 /** Built-in routines, with any the user stored replacing or adding to them. Bad rows are skipped. */
 function loadRecipes(bodies: unknown[], log: (code: string) => void): Recipe[] {
   const byId = new Map(BUILTIN_RECIPES.map((r) => [r.id, r]))
   for (const b of bodies) {
     try {
       const r = parseRecipe(b)
-      byId.set(r.id, r)
+      byId.set(r.id, withCurrentWords(r))
     } catch {
       log('recipe_invalid')
     }

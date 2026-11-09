@@ -1,0 +1,5 @@
+[
+  { "type": "text", "id": "item_0", "text": "Hi.", "append": false },
+  { "type": "usage", "tokens": 49 },
+  { "type": "end", "outcome": "ok" }
+]

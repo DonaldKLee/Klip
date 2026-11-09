@@ -3,7 +3,8 @@
  * answer streams in right here, approvals included, so short tasks never need the panel.
  *
  * The bar talks to the selected helper, the same one the panel shows, and stays with it
- * while it works. Picking another here selects it everywhere.
+ * while it works. Picking another here selects it everywhere. A message sent while it works
+ * waits as its next step. Drag the bar by any empty spot to move it.
  *
  * Remote control is that helper's own switch: on, it may use the mouse and keyboard.
  *
@@ -13,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { ApprovalRequest, SessionView } from '@shared/ipc'
+import type { ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
@@ -52,7 +53,7 @@ export function QuickBar() {
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
   sendRef.current = async (text: string) => {
     const t = text.trim()
-    if ((!t && att.files.length === 0) || !target || target.taskRunning || sending || !ready) return
+    if ((!t && att.files.length === 0) || !target || sending || !ready) return
     // Looking needs macOS first. The question stays in the box for when the user comes back.
     const needs = snap && mode === 'glance' ? missingPermissions(snap)[0] : undefined
     if (needs) {
@@ -123,13 +124,14 @@ export function QuickBar() {
   // The window is exactly as tall as its content. The root element is replaced once the
   // first snapshot arrives, so observe again then.
   const loaded = snap !== null
+  const inDetails = Boolean(snap?.proactive.details)
   useLayoutEffect(() => {
     const el = rootRef.current
     if (!el) return
     const ro = new ResizeObserver(() => window.kirogo.resizeQuickBar(el.offsetHeight))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [loaded])
+  }, [loaded, inDetails])
 
 
   const shown = dictation.listening ? withTranscript(baseRef.current, dictation.event.text) : draft
@@ -182,6 +184,8 @@ export function QuickBar() {
   }
 
   if (!snap) return <div ref={rootRef} className="qb" aria-busy="true" />
+  // A tip the user accepted is waiting for their direction: the bar becomes that box until it is answered.
+  if (snap.proactive.details) return <DetailsBar key={snap.proactive.details.id} snap={snap} details={snap.proactive.details} />
   const moodNow = Date.now()
   const name = target?.name ?? 'your agent'
   const placeholder = !ready
@@ -189,13 +193,16 @@ export function QuickBar() {
     : dictation.listening
       ? 'Listening…'
       : busy
-        ? `${name} is working. It can take your next message when it’s done`
+        ? `${name} is working. Add a next step`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
           : mode === 'crew'
             ? `Give ${name}’s team a task`
             : `Ask ${name}, or give it a task`
+  const paused = snap.proactive.settings.pausedUntil
+  const quiet = paused !== null && paused > moodNow
   const otherAsking = sessions.find((s) => s.approval && s.id !== watched?.id)
+  const holder = snap.desktopHolderId ? sessions.find((s) => s.id === snap.desktopHolderId) : undefined
   // A question about "this" or "here" is probably about the screen: offer that mode.
   const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
 
@@ -214,6 +221,7 @@ export function QuickBar() {
         addFiles(e.dataTransfer.files)
       }}
     >
+      <span className="qb__grip" aria-hidden="true" />
       <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
       <div className="qb__main">
         {target && (
@@ -261,7 +269,7 @@ export function QuickBar() {
           type="button"
           className="btn btn--primary btn--icon qb__send"
           aria-label={`Send to ${name}`}
-          disabled={!ready || busy || sending || (!shown.trim() && !dictation.listening)}
+          disabled={!ready || sending || (!shown.trim() && !dictation.listening)}
           onClick={() => {
             if (dictation.listening) {
               autoSend.current = true
@@ -304,6 +312,7 @@ export function QuickBar() {
         </div>
       </div>
 
+      {target && target.queued.length > 0 && <Queued session={target} />}
       {(dictation.event.error || att.error) && (
         <p className="qb__error" role="alert">
           {att.error ?? dictation.event.error}
@@ -318,6 +327,11 @@ export function QuickBar() {
       {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
 
       <p className="qb__hint">
+        {target && (
+          <button type="button" className="qb__open" onClick={() => void window.kirogo.openPanel(target.id)}>
+            <ExpandIcon /> Open chat
+          </button>
+        )}
         <span>
           <kbd>Return</kbd> send
         </span>
@@ -326,9 +340,15 @@ export function QuickBar() {
             <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> talk, again to send
           </span>
         )}
+        {/* While a ghost has the desktop, Esc is its kill switch everywhere, here included. */}
         <span>
-          <kbd>esc</kbd> close
+          <kbd>esc</kbd> {holder ? `stop ${holder.name}` : 'close'}
         </span>
+        {snap.proactive.settings.on && (
+          <button type="button" className="qb__quiet" onClick={() => void window.kirogo.setProactive({ pausedUntil: quiet ? null : Date.now() + 60 * 60_000 })}>
+            {quiet ? 'Resume nudges' : 'Quiet for an hour'}
+          </button>
+        )}
       </p>
     </div>
   )
@@ -374,11 +394,26 @@ function Feed({ session: s, since }: { session: SessionView; since: number | nul
         ) : (
           <span className="qb__status-text">{s.taskRunning ? s.ghost.message : `${s.name} · ${STATUS_LABELS[s.ghost.status]}`}</span>
         )}
-        <button type="button" className="qb__open" onClick={() => void window.kirogo.openPanel(s.id)}>
-          <ExpandIcon /> Open chat
-        </button>
       </div>
     </section>
+  )
+}
+
+/** Next steps sent while the ghost works, in the order they'll run. */
+function Queued({ session: s }: { session: SessionView }) {
+  return (
+    <div className="qb__queued" aria-label={`${s.name}’s next steps`}>
+      <ol className="qb__queued-list">
+        {s.queued.map((text, i) => (
+          <li key={i} className="qb__queued-item">
+            <span className="qb__queued-label">{i === 0 ? 'Next' : 'Then'}</span> {text}
+          </li>
+        ))}
+      </ol>
+      <button type="button" className="qb__queued-clear" onClick={() => void window.kirogo.clearQueued(s.id)}>
+        Clear
+      </button>
+    </div>
   )
 }
 
@@ -406,6 +441,86 @@ function QuickApproval({ approval }: { approval: ApprovalRequest }) {
       <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => answer(true)}>
         Approve
       </button>
+    </div>
+  )
+}
+
+/**
+ * "Take over" asks for direction here, in the quick bar, because it is the one window that
+ * takes the keyboard (a tap put it up, so nothing is stolen). Return with nothing typed
+ * starts the task as it is; Esc, or a click elsewhere, counts as Not now.
+ */
+function DetailsBar({ snap, details }: { snap: AppSnapshot; details: DetailsRequest }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const helper = snap.sessions.find((s) => s.id === details.helperId)
+  const name = helper?.name ?? 'your agent'
+  useTint(helper?.look)
+  useAutoGrow(inputRef, text, 4)
+  useEffect(() => inputRef.current?.focus(), [])
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => window.kirogo.resizeQuickBar(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const go = async () => {
+    if (busy) return
+    setBusy(true)
+    const r = await window.kirogo.submitNudgeDetails(details.id, text)
+    if (r && !r.ok) {
+      setError(r.error)
+      setBusy(false)
+    }
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      void window.kirogo.cancelNudgeDetails(details.id)
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void go()
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="qb qb--details" onKeyDown={onKeyDown}>
+      <span className="qb__grip" aria-hidden="true" />
+      <p className="qb__context" id="qb-details-context">
+        {details.context}
+      </p>
+      <div className="qb__main">
+        {helper && (
+          <span className="qb__who" aria-hidden="true">
+            <Ghost look={helper.look} status={helper.ghost.status} costume={helper.costume} hair={helper.hair} size={36} />
+          </span>
+        )}
+        <label htmlFor="qb-details-input" className="sr-only">
+          Anything {name} should know?
+        </label>
+        <textarea id="qb-details-input" ref={inputRef} className="qb__input" rows={1} maxLength={1000} autoFocus aria-describedby="qb-details-context" placeholder={details.placeholder} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+        <button type="button" className="btn btn--primary btn--small qb__go" disabled={busy} onClick={() => void go()}>
+          {busy ? <span className="spinner" aria-hidden="true" /> : 'Start'}
+        </button>
+      </div>
+      {error && (
+        <p className="qb__error" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="qb__hint">
+        <span>
+          <kbd>Return</kbd> {text.trim() ? 'start with your note' : 'start as is'}
+        </span>
+        <span>
+          <kbd>esc</kbd> not now
+        </span>
+      </p>
     </div>
   )
 }

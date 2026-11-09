@@ -6,6 +6,7 @@ import type { LookId } from '@shared/ghosts'
 import type { ActivityItem, BackendId, ChatMessage, Point, SessionView } from '@shared/ipc'
 import { parsePersonality, type Personality } from '@shared/traits'
 import { Approvals } from './approvals'
+import type { IdleWatch } from './idle'
 import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
 import { KiroBackend } from './backends/kiro'
@@ -28,6 +29,12 @@ export interface Task {
   requests: Map<string, ActivityItem>
   /** Esc presses the ghost itself sends must not count as the user's kill switch. */
   ownEscapeUntil: number
+  /** Esc could be registered as the kill switch for this task; if not, it asks before every step. */
+  escapeOk: boolean
+  /** The chat already said Esc is unavailable. */
+  escapeNoticed?: boolean
+  /** Send-like steps this task has done (the per-task limit). */
+  sends: number
   aborted: boolean
   /** The user started this task in crew mode, so this ghost may hand out jobs. */
   crew: boolean
@@ -46,6 +53,8 @@ export interface Task {
   toldLookOnly?: boolean
   /** A tapped proactive choice: runs in an off-the-record chat and is saved nowhere. */
   offRecord?: boolean
+  /** Notices a CLI that has gone quiet (it never ends the turn). */
+  idle?: IdleWatch
 }
 
 /** What is persisted about a ghost between launches. */
@@ -84,7 +93,11 @@ export class Session {
   ghost: GhostState = INITIAL_GHOST
   messages: ChatMessage[] = []
   task: Task | null = null
+  /** What the user last sent, for Try again after a crash. Text and mode only; files are not kept. Memory only. */
+  lastSend: { text: string; options: { crew: boolean; glance: boolean }; hadFiles: boolean } | null = null
   unread = false
+  /** Messages sent while a task runs, started in order once it ends. Esc drops them. */
+  queued: { text: string; options: unknown }[] = []
   /** Set after a rename, so the next prompt tells the agent its new name. */
   renamedFrom: string | null = null
   backend: Backend | null = null
@@ -161,6 +174,7 @@ export class Session {
       taskRunning: this.task !== null,
       hasDesktop,
       unread: this.unread,
+      queued: this.queued.map((q) => q.text),
       home,
       hidden: this.record.hidden === true,
       crewRole,

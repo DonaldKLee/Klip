@@ -1,0 +1,8 @@
+[
+  { "type": "session", "id": "sess-1" },
+  { "type": "session", "id": "sess-1" },
+  { "type": "text", "id": "msg_1-0", "text": "Hello there.", "append": false },
+  { "type": "session", "id": "sess-1" },
+  { "type": "usage", "tokens": 22 },
+  { "type": "end", "outcome": "ok" }
+]

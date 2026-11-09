@@ -6,6 +6,7 @@
 
 import { useState } from 'react'
 import { relativeTime } from '@shared/chats'
+import { GROUPS, groupOf } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
 
 type TriggerKind = 'state' | 'app' | 'title' | 'agent' | 'time' | 'calendar' | 'meeting'
@@ -19,27 +20,23 @@ const STATES = [
   ['winding_down', 'winding down'],
   ['meeting', 'in a meeting'],
 ] as const
+const ASK_PLACEHOLDER = 'Anything I should know? Return to start'
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 
 export function Routines({ snap }: { snap: AppSnapshot | null }) {
   const [adding, setAdding] = useState(false)
   if (!snap) return <div className="routines" aria-busy="true" />
   const p = snap.proactive
-  const anySnoozed = p.recipes.some((r) => r.snoozed)
   return (
     <div className="routines">
       {!p.settings.on && <p className="section__note">Proactive mode is off, so routines don’t run. Turn it on in Settings → Proactive.</p>}
       <ul className="routines__list">
-        {p.recipes.map((r) => (
-          <Row key={r.recipe.id} r={r} />
-        ))}
+        {p.recipes.map((r) => {
+          const g = groupOf(r.recipe.id)
+          return <Row key={r.recipe.id} r={r} groupOff={g && !p.settings.groups[g] ? GROUPS.find((x) => x.id === g)!.name : null} />
+        })}
       </ul>
       <div className="routines__actions">
-        {anySnoozed && (
-          <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.clearSnoozes()}>
-            Clear snoozes
-          </button>
-        )}
         {!adding && (
           <button type="button" className="btn btn--primary btn--small" onClick={() => setAdding(true)}>
             New routine
@@ -52,7 +49,7 @@ export function Routines({ snap }: { snap: AppSnapshot | null }) {
   )
 }
 
-function Row({ r }: { r: RoutineView }) {
+function Row({ r, groupOff }: { r: RoutineView; groupOff: string | null }) {
   const [confirm, setConfirm] = useState(false)
   const builtin = r.recipe.origin === 'builtin'
   const seen = r.sinceWipe.shown + r.sinceWipe.tapped + r.sinceWipe.dismissed > 0
@@ -72,8 +69,16 @@ function Row({ r }: { r: RoutineView }) {
         {seen && ` Since then: shown ${r.sinceWipe.shown}, tapped ${r.sinceWipe.tapped}, dismissed ${r.sinceWipe.dismissed}.`}
         {r.recipe.auto && ' Opens or runs things without asking.'}
       </p>
-      {r.snoozed && <p className="routine__flag">Snoozed for a week after two dismissals.</p>}
+      {r.rest && (
+        <p className="routine__flag">
+          {r.rest}{' '}
+          <button type="button" className="routine__forget" onClick={() => void window.kirogo.forgetReactions(r.recipe.id)}>
+            Forget
+          </button>
+        </p>
+      )}
       {r.problem && <p className="routine__flag routine__flag--bad">{r.problem}</p>}
+      {groupOff && r.recipe.enabled && <p className="routine__flag">{groupOff} is off in Tips, so this won’t run.</p>}
       <div className="routine__actions">
         {confirm ? (
           <>
@@ -113,6 +118,7 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
   const [label, setLabel] = useState('')
   const [detail, setDetail] = useState('')
   const [auto, setAuto] = useState(false)
+  const [askFirst, setAskFirst] = useState(false)
   const [cooldown, setCooldown] = useState(60)
   const [error, setError] = useState<string | null>(null)
 
@@ -137,9 +143,9 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
   const then = (): unknown => {
     switch (action) {
       case 'glance':
-        return { do: 'glance', question: detail }
+        return { do: 'glance', question: detail, ...(askFirst ? { ask: ASK_PLACEHOLDER } : {}) }
       case 'task':
-        return { do: 'task', prompt: detail }
+        return { do: 'task', prompt: detail, ...(askFirst ? { ask: ASK_PLACEHOLDER } : {}) }
       case 'url':
         return { do: 'open', target: { kind: 'url', url: detail.trim() } }
       case 'shortcut':
@@ -261,6 +267,11 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
         {(action === 'url' || action === 'shortcut') && (
           <label className="day">
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Do this without asking
+          </label>
+        )}
+        {(action === 'glance' || action === 'task') && say.trim() && (
+          <label className="day">
+            <input type="checkbox" checked={askFirst} onChange={(e) => setAskFirst(e.target.checked)} /> Let me add details first
           </label>
         )}
         {(action === 'glance' || action === 'task') && <p className="setting__help">Only runs when you tap. It asks your AI app, so it uses tokens.</p>}

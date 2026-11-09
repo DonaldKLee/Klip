@@ -14,13 +14,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, globalShortcut, powerMonitor, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
+import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { MAX_GHOSTS, changeLook, isDock, isLook, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
-import { DEFAULT_POLICY, evaluate, formatKeys, isApprovalMode, isHelperAsk, type ApprovalMode } from '@shared/policy'
+import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalMode, isHelperAsk, isSendLike, type ApprovalMode } from '@shared/policy'
 import { parseRole, rolePrompt, template } from '@shared/templates'
 import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
@@ -47,10 +48,15 @@ import { ProactiveService } from './proactive/service'
 import { UsageMonitor } from './usage'
 import { MenuBar } from './tray'
 import { Windows } from './windows'
+import { IdleWatch } from './idle'
 
 const SETTLE_MS = 2600
+/** How long a CLI may say nothing before the chat says so (never ends the turn). */
+const IDLE_MS = 120_000
 const SETUP_MESSAGE = 'Finish setup in Klip to wake your agent.'
 const MAX_PROMPT_CHARS = 4000
+/** Next steps a helper can hold while it works. */
+const MAX_QUEUED = 5
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
 const CREW_DESKTOP_WAIT_MS = 90_000
@@ -79,11 +85,16 @@ export class Controller {
   private store: Store
   private bridge: BridgeServer
   private windows: Windows
+  private ambientLast = false
   /** Used only to check installation; each ghost has its own backend instance. */
   private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), claude: new ClaudeBackend(), codex: new CodexBackend() }
   private sessions = new Map<string, Session>()
   private selectedId: string | null = null
   private desktopHolderId: string | null = null
+  /** When each ghost was last told to let go, to time how long its hands took to stop (memory only). */
+  private abortedAt = new Map<string, number>()
+  /** The last 50 takeover times in milliseconds: from the abort to the interrupted action's result. */
+  private abortMs: number[] = []
   private setup: Setup
   private activity: ActivityItem[]
   /** Costumes and hairstyles unlocked, and the milestone counts that unlock them. */
@@ -106,6 +117,7 @@ export class Controller {
   private watchPermissionsUntil = 0
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
+  private login: AppSnapshot['login'] = { on: false, approval: false }
   /** What each agent CLI says it offers. */
   private models: ModelCatalogs
   private usage: UsageMonitor
@@ -119,7 +131,7 @@ export class Controller {
   private recipeCards: RecipeCards
   private agentHooks: AgentHooks
   private hookStatus: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' } = { claude: 'unknown', codex: 'unknown' }
-  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null }
+  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null, pause: null }
   private dictation: DictationHost
   private dictationListening = false
 
@@ -191,16 +203,24 @@ export class Controller {
         all: () => this.offRecord.all(),
         wipe: () => this.offRecord.wipe(),
       },
+      details: {
+        open: () => this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false })),
+        close: () => this.hideQuickBar(),
+      },
+      shortcuts: () => this.shortcuts,
       cards: () => this.recipeCards.views(),
       hooks: () => this.hookStatus,
       sensors: new SensorHost(
         () => this.uv,
-        (sample) => this.proactive.onSample(sample),
+        (sample) => {
+          this.proactive.onSample(sample)
+          this.refreshAmbient()
+        },
         warn,
       ),
       now: () => Date.now(),
       emit: () => this.emit(),
-      helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null, hidden: this.allHidden })),
+      helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null })),
       desktopHeld: () => this.desktopHolderId !== null,
       helperTasksRunning: () => [...this.sessions.values()].filter((s) => s.task).length,
       system: () => ({ idleS: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === 'locked' }),
@@ -210,6 +230,8 @@ export class Controller {
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
     })
+    // Any way the quick bar goes away (Esc, a click elsewhere) ends a waiting "Take over" like Not now.
+    this.windows.onQuickBarHide = () => this.proactive.cancelDetails()
     // Catch up quietly on milestones reached before they were tracked (helpers open now,
     // tasks finished before): unlock them without announcing each one.
     const caughtUp = { ...this.progress, helpers: Math.max(this.progress.helpers, this.sessions.size) }
@@ -433,6 +455,7 @@ export class Controller {
       this.windows.togglePanel()
       return
     }
+    this.proactive.onKlipUse('panel', 'long')
     this.selectGhost(id)
     this.windows.showPanel(true)
   }
@@ -448,7 +471,11 @@ export class Controller {
     this.menuBar = new MenuBar({
       open: (id) => (id ? this.openPanel(id) : this.windows.showPanel(true)),
       stopAll: () => this.stopAll(),
-      setAllHidden: (hidden) => this.setAllHidden(hidden),
+      setAllHidden: (hidden) => {
+        this.proactive.onKlipUse('hide', 'long')
+        this.setAllHidden(hidden)
+      },
+      setQuiet: (quiet) => void this.proactive.setSettings({ pausedUntil: quiet ? Date.now() + 60 * 60_000 : null }),
       setProactive: (on) => {
         const r = on ? this.proactive.setSettings({ on: true }) : this.proactive.setSettings({ on: false })
         // First time, or no helper picked: the pact and the picker are in Settings.
@@ -461,12 +488,23 @@ export class Controller {
     // First free combination wins; the panel shows which ones work.
     const register = (keys: string[], fn: () => void) => keys.find((k) => globalShortcut.register(k, fn)) ?? null
     this.shortcuts = {
-      panel: register(['Alt+CommandOrControl+G'], () => this.windows.togglePanel()),
+      panel: register(['Alt+CommandOrControl+G'], () => {
+        this.proactive.onKlipUse('panel', 'short')
+        this.windows.togglePanel()
+      }),
       quickBar: register(['Alt+Space', 'Control+Alt+Space'], () => this.toggleQuickBar()),
       dictate: register(['Alt+Shift+Space', 'Control+Alt+Shift+Space'], () => this.dictateShortcut()),
-      hideAll: register(['Control+Alt+H', 'Control+Alt+CommandOrControl+H'], () => this.setAllHidden(!this.allHidden)),
-      stopAll: register(['Alt+CommandOrControl+.', 'Control+Alt+CommandOrControl+.'], () => this.stopAll()),
+      hideAll: register(['Control+Alt+H', 'Control+Alt+CommandOrControl+H'], () => {
+        this.proactive.onKlipUse('hide', 'short')
+        this.setAllHidden(!this.allHidden)
+      }),
+      stopAll: register(['Alt+CommandOrControl+.', 'Control+Alt+CommandOrControl+.'], () => {
+        this.proactive.onKlipUse('stop', 'short')
+        this.stopAll()
+      }),
+      pause: register(['Control+Alt+P', 'Control+Alt+CommandOrControl+P'], () => this.proactive.togglePause()),
     }
+    this.initLoginItem()
     await this.recheckSetup()
     // Sensing needs the desktop tools, which setup just found.
     this.proactive.start()
@@ -511,9 +549,16 @@ export class Controller {
       const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
       return s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.dockSpot(this.dock, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
     })
-    // Whoever is on the desktop lines up from the corner, so nobody sits on anybody.
+    // Whoever is on the desktop lines up from the corner, so nobody sits on anybody. A hidden
+    // helper out only for a nudge pops up in the bottom-right corner of the main display.
     let slot = 0
-    const sessions = views.map((v) => (onDesktop(v, this.allHidden, proactive.nudge?.helperId) ? { ...v, home: this.windows.dockSpot(this.dock, slot++) } : v))
+    const peekDock = { side: 'right' as const, displayId: null }
+    const sessions = views.map((v) => {
+      if (!onDesktop(v, this.allHidden, proactive.nudge?.helperId)) return v
+      const peeking = proactive.nudge?.helperId === v.id && (v.hidden || this.allHidden) && !v.approval && !isPossessing(v.ghost)
+      // Sharing the right corner with ghosts already out, it lines up after them.
+      return { ...v, home: peeking ? this.windows.dockSpot(peekDock, this.dock.side === 'right' ? slot++ : 0) : this.windows.dockSpot(this.dock, slot++) }
+    })
     return {
       sessions,
       selectedId: this.selectedId,
@@ -525,11 +570,34 @@ export class Controller {
       displays: this.windows.displays(),
       allHidden: this.allHidden,
       labs: this.labs,
+      login: this.login,
       models: this.models.all(),
       usage: this.usage.all(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
       proactive,
+      ambient: { allowed: this.ambientNow(), level: proactive.settings.wander },
+      abortMs: this.abortMs,
+    }
+  }
+
+  /** Whether idle ghosts may stroll: calm everywhere, and a fresh read of the screen to prove it. */
+  private ambientNow(): boolean {
+    const all = [...this.sessions.values()]
+    return ambientAllowed({
+      ...this.proactive.ambientFacts(),
+      working: all.some((s) => s.task !== null || isPossessing(s.ghost)),
+      asking: all.some((s) => s.approvals.current !== null),
+      unread: all.some((s) => s.unread),
+    })
+  }
+
+  /** The sensor ticks every couple of seconds. Tell the overlays only when strolling flips on or off, so a keystroke ends one at once. */
+  private refreshAmbient(): void {
+    const allowed = this.ambientNow()
+    if (allowed !== this.ambientLast) {
+      this.ambientLast = allowed
+      this.emit()
     }
   }
 
@@ -661,16 +729,14 @@ export class Controller {
     if (!isApprovalMode(mode)) return
     this.approvalMode = mode
     this.store.set('approvalMode', mode)
-    // Switching to Run free answers the waiting cards of helpers that follow it; helpers
-    // with their own setting keep asking.
-    if (mode === 'run_free') for (const s of this.sessions.values()) if (s.approvals.current && s.mode(mode) === 'run_free') s.approvals.resolve(s.approvals.current.id, true)
+    // A settings click never approves anything: cards already showing wait for the user's answer.
     this.emit()
   }
 
   // ---- chat ------------------------------------------------------------------
 
-  private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID(), files: string[] = []): ChatMessage {
-    const m: ChatMessage = { id, role, text, at: Date.now(), ...(files.length ? { files } : {}) }
+  private addMessage(s: Session, role: ChatMessage['role'], text: string, id: string = randomUUID(), files: string[] = [], extra: Partial<ChatMessage> = {}): ChatMessage {
+    const m: ChatMessage = { id, role, text, at: Date.now(), ...(files.length ? { files } : {}), ...extra }
     // An off-the-record task's messages live in memory only (proactive section 8.7).
     if (s.task?.offRecord) {
       this.offRecord.put(s.id, m)
@@ -713,9 +779,16 @@ export class Controller {
     const attachments = parseAttachments(o.attachments)
     // Files on their own are a message too: the agent is asked to look at them.
     const text = raw.trim().slice(0, MAX_PROMPT_CHARS) || (attachments.length ? (attachments.length === 1 ? 'Take a look at this file.' : 'Take a look at these files.') : '')
-    if (!text || s.task) return
+    if (!text) return
+    // Sent while it works: a next step, started when this task ends.
+    if (s.task) {
+      if (s.queued.length < MAX_QUEUED) s.queued.push({ text, options: rawOptions })
+      this.emit()
+      return
+    }
     // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
     const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true }
+    s.lastSend = { text, options: { crew: options.crew === true, glance: options.glance === true }, hadFiles: attachments.length > 0 }
     if (options.glance) {
       // Code enforces look-only (policy observeOnly); the prompt just explains it. A glance
       // looks at the screen, so attachments don't apply.
@@ -772,6 +845,8 @@ export class Controller {
       declined: 0,
       requests: new Map(),
       ownEscapeUntil: 0,
+      escapeOk: true,
+      sends: 0,
       aborted: false,
       crew: kind.crew === true,
       glance: kind.glance === true,
@@ -782,6 +857,7 @@ export class Controller {
       offRecord: off !== null,
     }
     s.task = task
+    this.abortedAt.delete(s.id)
     this.bridge.send(s.id, { type: 'abort.clear' })
     this.dispatch(s, { type: 'task.started' })
 
@@ -800,9 +876,20 @@ export class Controller {
     const model = resolveModel(parseModelChoice(s.record.model), agent, this.models.get(agent))
     if (model.notice) this.addMessage(s, 'system', model.notice)
     const images = saved.filter((a) => a.isImage).map((a) => a.path)
+    // A CLI that goes quiet for two minutes (outside an approval or a desktop action) gets one plain notice.
+    task.idle = new IdleWatch(IDLE_MS, () => {
+      if (s.task === task && !task.aborted) this.addMessage(s, 'system', `${backend.name} hasn’t said anything for 2 minutes. It may be stuck. Press Stop if you don’t want to wait.`)
+    })
+    task.idle.touch()
     backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}) }, {
-      onAgentText: (segment, chunk, append) => this.agentText(s, task.id, segment, chunk, append),
-      onNotice: (notice) => this.addMessage(s, 'system', notice),
+      onAgentText: (segment, chunk, append) => {
+        task.idle?.touch()
+        this.agentText(s, task.id, segment, chunk, append)
+      },
+      onNotice: (notice) => {
+        task.idle?.touch()
+        this.addMessage(s, 'system', notice)
+      },
       // Token counts no longer drive anything the user sees; usage limits drive moods.
       onUsage: () => {},
       onLimits: (limits) => this.usage.report(agent, limits),
@@ -811,9 +898,10 @@ export class Controller {
     return task
   }
 
-  private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string }): void {
+  private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash' }): void {
     if (s.task !== task) return
     const off = task.offRecord === true
+    task.idle?.stop()
     this.recipeCards.cancelFor(s.id)
     if (off) for (const m of this.offRecord.messages(s.id)) if (m.streaming) this.offRecord.put(s.id, { ...m, streaming: false })
     s.task = null
@@ -827,9 +915,10 @@ export class Controller {
       // A picked model the CLI refuses: say how to fix it, instead of only the raw error.
       const badModel = s.record.model && /model_not_found|model[^.]{0,60}(not supported|not found|unavailable|does not exist)/i.test(result.message ?? '')
       const hint = badModel ? ` Pick another model, or Default, in ${s.name}’s profile.` : ''
-      const text = result.message ? `The agent stopped: ${result.message}${hint}` : `The agent stopped unexpectedly.${hint}`
+      const crash = result.cause === 'crash' && !off && s.lastSend !== null
+      const text = (result.message ? `The agent stopped: ${result.message}${hint}` : `The agent stopped unexpectedly.${hint}`) + (crash ? ` It may already have done part of this.${s.lastSend!.hadFiles ? ' Attached files are not sent again.' : ''}` : '')
       if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
-      else this.addMessage(s, 'system', text)
+      else this.addMessage(s, 'system', text, randomUUID(), [], crash ? { retry: true } : {})
     }
     this.finishCrewWork(s, task, outcome)
 
@@ -840,6 +929,9 @@ export class Controller {
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
     this.emit()
+    // The next step the user sent while it worked.
+    const next = s.queued.shift()
+    if (next) setTimeout(() => this.sendPrompt(s.id, next.text, next.options), 0)
   }
 
   /**
@@ -932,7 +1024,27 @@ export class Controller {
   }
 
   stop(sessionId: unknown): void {
-    if (typeof sessionId === 'string') this.abort(sessionId, 'stop_button')
+    if (typeof sessionId !== 'string') return
+    this.abort(sessionId, 'stop_button')
+    // After the task has let go: while it still ran the helper counted as busy and no tip could show.
+    setTimeout(() => this.proactive.onKlipUse('stop', 'long'), 2000)
+  }
+
+  /** Try again after an agent stopped mid-task. Only while that notice is the newest message; never automatic. */
+  retryLast(sessionId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    const last = s?.messages.at(-1)
+    if (!s || s.task || !s.lastSend || !last?.retry) return
+    s.messages = s.messages.map((m) => (m === last ? { ...m, retry: false } : m))
+    this.emit()
+    this.sendPrompt(s.id, s.lastSend.text, s.lastSend.options)
+  }
+
+  clearQueued(sessionId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || s.queued.length === 0) return
+    s.queued = []
+    this.emit()
   }
 
   abort(sessionId: string, reason: string): void {
@@ -940,13 +1052,18 @@ export class Controller {
     const task = s?.task
     if (!s || !task || task.aborted) return
     task.aborted = true
+    this.abortedAt.set(s.id, performance.now())
     this.bridge.send(s.id, { type: 'abort', reason })
     s.approvals.cancelAll()
     s.backend?.cancel()
     this.releaseDesktop(s.id)
     this.notifyJobs()
     this.dispatch(s, { type: 'aborted', reason })
-    if (reason !== 'quit') this.addMessage(s, 'system', reason === 'user_mouse' ? 'You moved the mouse, so the agent let go.' : reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.')
+    // Stopping means the user took over: the next steps they queued don't run either.
+    const dropped = s.queued.length
+    s.queued = []
+    const skipped = dropped === 0 ? '' : dropped === 1 ? ' Your next step was skipped.' : ` Your ${dropped} next steps were skipped.`
+    if (reason !== 'quit') this.addMessage(s, 'system', (reason === 'user_mouse' ? 'You moved the mouse, so the agent let go.' : reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.') + skipped)
   }
 
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
@@ -1013,6 +1130,35 @@ export class Controller {
   /** Stop every helper's task at once. */
   stopAll(): void {
     for (const s of this.sessions.values()) if (s.task) this.abort(s.id, 'stop_button')
+  }
+
+  /**
+   * Klip is a proactive agent, so it opens at login unless the user says otherwise. Only the
+   * packaged app registers: in development the login item would be Electron itself.
+   */
+  private initLoginItem(): void {
+    if (this.store.get<boolean | null>('openAtLogin', null) === null) {
+      this.store.set('openAtLogin', true)
+      if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true })
+    }
+    this.readLoginItem()
+  }
+
+  private readLoginItem(): void {
+    if (!app.isPackaged) {
+      this.login = { on: this.store.get('openAtLogin', true), approval: false }
+      return
+    }
+    const s = app.getLoginItemSettings()
+    this.login = { on: s.openAtLogin, approval: s.status === 'requires-approval' }
+  }
+
+  setOpenAtLogin(on: unknown): void {
+    if (typeof on !== 'boolean') return
+    this.store.set('openAtLogin', on)
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on })
+    this.readLoginItem()
+    this.emit()
   }
 
   setLab(id: unknown, on: unknown): void {
@@ -1153,17 +1299,38 @@ export class Controller {
     if (this.desktopHolderId && this.desktopHolderId !== s.id) return false
     if (this.desktopHolderId !== s.id) {
       this.desktopHolderId = s.id
-      // Esc is the kill switch for whichever ghost holds the desktop.
-      if (!this.escapeRegistered) {
-        this.escapeRegistered = globalShortcut.register('Escape', () => {
-          const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
-          if (!holder?.task || Date.now() < holder.task.ownEscapeUntil) return
-          this.abort(holder.id, 'user_key')
-        })
-      }
       this.emit()
     }
+    this.ensureEscape(s)
     return true
+  }
+  /**
+   * Esc is the kill switch for whichever ghost holds the desktop. If another app already owns
+   * it, registering fails; then this task asks before every step (tenets 2 and 4) and the
+   * user is told once which controls still stop it. Tried again on every request, so it
+   * recovers if the other app lets go.
+   */
+  private ensureEscape(s: Session): void {
+    if (this.escapeRegistered) return
+    let ok = false
+    try {
+      ok = globalShortcut.register('Escape', () => {
+        const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
+        if (!holder?.task || Date.now() < holder.task.ownEscapeUntil) return
+        this.proactive.onKlipUse('stop', 'short')
+        this.abort(holder.id, 'user_key')
+      })
+    } catch {
+      ok = false
+    }
+    this.escapeRegistered = ok
+    const task = s.task
+    if (!task) return
+    task.escapeOk = ok
+    if (!ok && !task.escapeNoticed) {
+      task.escapeNoticed = true
+      this.addMessage(s, 'system', 'Esc is taken by another app, so I will ask before every step. Move the mouse, press Stop, or press ⌥⌘. to stop me.')
+    }
   }
 
   private releaseDesktop(sessionId: string): void {
@@ -1357,7 +1524,8 @@ export class Controller {
       now: Date.now(),
       consecutiveErrors: task?.consecutiveErrors ?? 0,
       selfPids: this.selfPids(),
-      mode: s ? s.mode(this.approvalMode) : this.approvalMode,
+      mode: effectiveModeForTask(s ? s.mode(this.approvalMode) : this.approvalMode, task?.escapeOk ?? true),
+      sendsThisTask: task?.sends ?? 0,
       desktopBusy: active && !holds,
       desktopHolder: holder?.name,
       observeOnly: task?.glance === true || s?.record.lookOnly === true,
@@ -1396,7 +1564,9 @@ export class Controller {
     }
     if (verdict.decision === 'ask') {
       this.record(item)
+      task.idle?.pause()
       const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason)
+      task.idle?.resume()
       if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
       this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
       if (outcome === 'approved') task.approved += 1
@@ -1408,7 +1578,11 @@ export class Controller {
       }
     }
     if (msg.action.kind === 'keys' && msg.action.keys.split('+').includes('escape')) task.ownEscapeUntil = Date.now() + 1500
+    // The quick bar takes keystrokes while it's open: put it away so the agent's typing lands in the user's app.
+    if (msg.action.kind === 'keys' || msg.action.kind === 'type') this.windows.hideQuickBar()
     this.record({ ...item, status: 'running' })
+    // The hands are working now; the CLI is waiting on them, not gone quiet.
+    task.idle?.pause()
     return { decision: 'allow', reason: '' }
   }
 
@@ -1422,7 +1596,14 @@ export class Controller {
     const s = this.sessions.get(sessionId)
     const task = s?.task
     const item = task?.requests.get(msg.id) ?? this.activity.find((a) => a.id === msg.id && a.sessionId === sessionId)
+    // The interrupted action's result is the hands stopping: that is the takeover time.
+    const abortedAt = this.abortedAt.get(sessionId)
+    if (abortedAt !== undefined) {
+      this.abortedAt.delete(sessionId)
+      this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
+    }
     if (!s || !item) return
+    if (task?.requests.has(msg.id)) task.idle?.resume()
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {
       if (msg.ok) {
@@ -1430,6 +1611,7 @@ export class Controller {
         if (item.action.kind === 'click' || item.action.kind === 'drag') task.clicks += 1
         if (item.action.kind === 'type' || item.action.kind === 'keys') task.typed = true
         if (INPUT_KINDS.has(item.action.kind) && item.action.app) task.apps.add(item.action.app.bundleId)
+        if (isSendLike(item.action, DEFAULT_POLICY)) task.sends += 1
       } else {
         task.consecutiveErrors += 1
       }

@@ -58,7 +58,58 @@ describe('ghost state machine properties', () => {
   })
 })
 
+describe('ghost perch', () => {
+  it('rests at the dock whenever it is not working or showing a result', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 60 }), (events) => {
+        for (const s of run(events)) {
+          if (s.status === 'idle' || s.status === 'offline') expect(s.perch).toBeNull()
+          if (!s.taskActive && s.status !== 'done' && s.status !== 'error') expect(s.perch).toBeNull()
+        }
+      }),
+    )
+  })
+
+  it('never goes home between actions of one task', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 60 }), (events) => {
+        let seen: GhostState | null = null
+        for (const s of run(events)) {
+          // Within one task, once it has worked somewhere it keeps a perch until the task is over.
+          if (seen && seen.taskActive && s.taskActive && seen.perch) expect(s.perch).not.toBeNull()
+          seen = s
+        }
+      }),
+    )
+  })
+
+  it('a new task starts without a perch, and an abort lets go at once', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 40 }), (events) => {
+        const before = run(events).at(-1)!
+        const started = reduceGhost({ ...before, status: 'idle' }, { type: 'task.started' })
+        expect(started.perch).toBeNull()
+        expect(reduceGhost(before, { type: 'aborted', reason: 'user_key' }).perch).toBeNull()
+      }),
+    )
+  })
+})
+
 describe('ghost state machine examples', () => {
+  it('stays at the last target through thinking, and until the result has settled', () => {
+    const states = run([
+      { type: 'backend.ready' },
+      { type: 'task.started' },
+      { type: 'action.requested', id: 'r1', kind: 'click' },
+      { type: 'action.progress', id: 'r1', phase: 'moving', to: { x: 10, y: 20 }, durationMs: 400 },
+      { type: 'action.finished', id: 'r1', ok: true },
+      { type: 'action.requested', id: 'r2', kind: 'observe' },
+      { type: 'task.ended', outcome: 'ok' },
+      { type: 'settle' },
+    ])
+    expect(states.map((s) => s.perch)).toEqual([null, null, null, null, { x: 10, y: 20 }, { x: 10, y: 20 }, { x: 10, y: 20 }, { x: 10, y: 20 }, null])
+  })
+
   it('follows a click from request to result', () => {
     const states = run([
       { type: 'backend.ready' },

@@ -1,16 +1,18 @@
 /**
- * Settings → Proactive (docs/10-proactive-mode-lld.md, section 13.2), as grouped rows like
- * System Settings. The first time it is turned on, the pact says plainly what is watched,
- * what never is, and when it is forgotten.
+ * Settings → Tips (docs/12-proactive-settings-and-motion.md, section 3). Five groups of tips,
+ * each one switch with its tips and its own settings inside; everything people rarely touch
+ * sits under Advanced. The first time it is turned on, a short sheet lets the user pick
+ * groups and says plainly what is watched, what never is, and when it is forgotten.
  */
 
-import { useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { BROWSERS } from '@shared/activity'
 import { relativeTime } from '@shared/chats'
-import type { AppSnapshot } from '@shared/ipc'
-import type { ProactiveSettings } from '@shared/nudge'
+import { GROUPS, groupOf, type GroupId, type GroupSwitches } from '@shared/groups'
+import type { AppSnapshot, RoutineView } from '@shared/ipc'
+import { WANDER_LEVELS, type ProactiveSettings, type Wander } from '@shared/nudge'
 import { WIPE_WORDS } from '@shared/privacy'
-import { ChevronIcon } from '../shared/icons'
+import { ChevronIcon, CircleCheckIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
 
 const STATE_WORDS: Record<string, string> = {
   unknown: 'Not sure yet',
@@ -26,13 +28,29 @@ const STATE_WORDS: Record<string, string> = {
 
 const DEFAULT_SITES = ['YouTube', 'Reddit', 'Instagram', 'TikTok', 'X']
 
+const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
+
+/** How often, in the words people use. `perDay` stays the stored number. */
+const FREQUENCY: { label: string; perDay: number }[] = [
+  { label: 'Rarely', perDay: 1 },
+  { label: 'Sometimes', perDay: 3 },
+  { label: 'Often', perDay: 5 },
+]
+
+const WANDER_WORDS: Record<Wander, { label: string; help: string }> = {
+  off: { label: 'Off', help: 'Your agents stay at their spot until they have work.' },
+  occasionally: { label: 'Occasionally', help: 'A short, slow stroll every few minutes, only when nothing else is going on.' },
+  playful: { label: 'Playful', help: 'A stroll every minute or two, and visits between agents. Same rules: never while you type or present.' },
+}
+
 export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenRoutines: () => void }) {
   const p = snap.proactive
   const s = p.settings
   const [pact, setPact] = useState(false)
+  const [picks, setPicks] = useState<GroupSwitches>(s.groups)
+  const [open, setOpen] = useState<GroupId | null>(null)
+  const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [site, setSite] = useState('')
-  const [hook, setHook] = useState<{ agent: 'claude' | 'codex'; diff: string; confirmId: string } | null>(null)
   const helperId = s.helperId ?? snap.selectedId ?? snap.sessions[0]?.id ?? null
 
   const set = async (patch: Partial<ProactiveSettings>) => {
@@ -42,38 +60,20 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
   }
   const toggle = (on: boolean) => {
     if (!on) return void set({ on: false })
-    if (s.pactAcceptedAt === null) return setPact(true)
+    if (s.pactAcceptedAt === null) {
+      setPicks(s.groups)
+      return setPact(true)
+    }
     void set({ on: true, helperId })
   }
   const accept = async () => {
     await window.kirogo.acceptPact()
-    if (await set({ on: true, helperId })) setPact(false)
+    if (await set({ on: true, helperId, groups: picks })) setPact(false)
   }
-
-  const sites = [...new Set(s.rules.filter((r) => r.category === 'distracting' && r.titleContains).map((r) => r.titleContains!))]
-  const addSite = () => {
-    const word = site.trim().toLowerCase()
-    if (word.length < 2 || sites.includes(word)) return
-    setSite('')
-    void set({ rules: [...s.rules, ...BROWSERS.map((bundleId) => ({ bundleId, titleContains: word, category: 'distracting' as const }))] })
-  }
-  const removeSite = (word: string) => void set({ rules: s.rules.filter((r) => r.titleContains !== word) })
-  const routinesOn = p.recipes.filter((r) => r.recipe.enabled).length
-  const attention = p.recipes.filter((r) => r.recipe.enabled && (r.snoozed || r.problem)).length
-  const connect = async (agent: 'claude' | 'codex') => {
-    const r = await window.kirogo.installAgentHooks(agent)
-    if ('error' in r) setError(r.error)
-    else {
-      setError(null)
-      setHook({ agent, ...r })
-    }
-  }
-  const confirmHook = async () => {
-    if (!hook) return
-    const r = await window.kirogo.confirmAgentHooks(hook.confirmId)
-    setError(r.ok ? null : r.error)
-    setHook(null)
-  }
+  const paused = s.pausedUntil !== null && s.pausedUntil > Date.now()
+  const custom = p.recipes.filter((r) => groupOf(r.recipe.id) === null)
+  const customOn = custom.filter((r) => r.recipe.enabled).length
+  const attention = p.recipes.filter((r) => r.recipe.enabled && r.problem).length
 
   return (
     <>
@@ -81,47 +81,32 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
         <li>
           <label className="irow irow--switch">
             <span className="irow__text">
-              <span className="irow__label">Nudge me</span>
-              <span className="irow__help">Up to {s.perDay} a day. Never in full screen, or while an agent is using your Mac.</span>
+              <span className="irow__label">Offer tips</span>
+              <span className="irow__help" data-warn={(!s.on && s.pactAcceptedAt === null && s.pactVersion > 0) || undefined}>
+                {/* An update that adds to the pact switches tips off until it's read again. */}
+                {!s.on && s.pactAcceptedAt === null && s.pactVersion > 0
+                  ? 'Switched off: the pact now covers more. Switch on to read what changed.'
+                  : !s.on
+                    ? 'Off. Klip stays quiet until you turn this on.'
+                    : paused
+                      ? 'Paused.'
+                      : `On. ${p.shownToday} of ${p.dailyCap} today. Never in full screen, on a call, or while an agent is using your Mac.`}
+              </span>
             </span>
+            {paused && s.on && (
+              <button type="button" className="btn btn--secondary btn--small" onClick={(e) => {
+                  e.preventDefault()
+                  void set({ pausedUntil: null })
+                }}>
+                Resume
+              </button>
+            )}
             <input type="checkbox" role="switch" checked={s.on} onChange={(e) => toggle(e.target.checked)} />
           </label>
         </li>
       </ul>
 
-      {pact && (
-        <div className="pact" role="group" aria-labelledby="pact-title">
-          <h3 id="pact-title" className="pact__title">
-            Before you turn this on
-          </h3>
-          <dl className="pact__list">
-            <div>
-              <dt>I notice</dt>
-              <dd>Which app is in front, browser, Mail and Calendar window titles, how long since you typed, how often you copy, and whether your mic or camera is on.</dd>
-            </div>
-            <div>
-              <dt>I never look at</dt>
-              <dd>What you type or copy, page content, your screen, your mic or camera audio and video, or passwords.</dd>
-            </div>
-            <div>
-              <dt>I forget</dt>
-              <dd>Everything, when you close the lid, lock, sleep or quit. Nothing is saved to disk.</dd>
-            </div>
-            <div>
-              <dt>Leaves your Mac</dt>
-              <dd>Nothing, unless you tap “Look” or “Ask”. Then that question, and for Look a screenshot, goes to your AI app and uses tokens.</dd>
-            </div>
-          </dl>
-          <div className="pact__actions">
-            <button type="button" className="btn btn--secondary btn--small" onClick={() => setPact(false)}>
-              Not now
-            </button>
-            <button type="button" className="btn btn--primary btn--small" onClick={() => void accept()}>
-              Turn on
-            </button>
-          </div>
-        </div>
-      )}
+      {pact && <PactSheet picks={picks} onPicks={setPicks} onCancel={() => setPact(false)} onAccept={() => void accept()} />}
 
       {error && (
         <p className="section__error" role="alert">
@@ -130,32 +115,12 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
       )}
 
       <ul className="ilist">
-        <li className="irow">
-          <span className="irow__label">Who nudges you</span>
-          <select className="select" value={helperId ?? ''} onChange={(e) => void set({ helperId: e.target.value })} aria-label="Agent that nudges you">
-            {snap.sessions.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </li>
-        <li className="irow">
-          <span className="irow__text">
-            <span className="irow__label">Nudges a day</span>
-            <span className="irow__help">{p.shownToday} so far today</span>
+        <li className="irow irow--stack">
+          <span className="irow__label" id="freq-label">
+            How often
           </span>
-          <div className="stepper" role="group" aria-label="Nudges a day">
-            <button type="button" className="stepper__btn" aria-label="Fewer" disabled={s.perDay <= 0} onClick={() => void set({ perDay: s.perDay - 1 })}>
-              −
-            </button>
-            <span className="stepper__value" aria-live="polite">
-              {s.perDay}
-            </span>
-            <button type="button" className="stepper__btn" aria-label="More" disabled={s.perDay >= 10} onClick={() => void set({ perDay: s.perDay + 1 })}>
-              +
-            </button>
-          </div>
+          <Frequency perDay={s.perDay} onChange={(n) => void set({ perDay: n })} />
+          {p.capDrop > 0 && p.dailyCap < s.perDay && <span className="irow__help">Fewer lately, {p.dailyCap} a day, because you turned most of them down.</span>}
         </li>
         <li className="irow">
           <label className="irow__text irow__check">
@@ -172,15 +137,251 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
         </li>
       </ul>
 
-      <h3 className="ihead">Distracting sites</h3>
+      <h3 className="ihead">What Klip helps with</h3>
+      <ul className="ilist groups">
+        {GROUPS.map((g) => {
+          const tips = p.recipes.filter((r) => groupOf(r.recipe.id) === g.id)
+          // A group with no tips yet has nothing to switch.
+          if (tips.length === 0) return null
+          return (
+            <GroupRow key={g.id} id={g.id} name={g.name} blurb={g.blurb} on={s.groups[g.id]} open={open === g.id} tips={tips} onOpen={() => setOpen(open === g.id ? null : g.id)} onSwitch={(on) => void set({ groups: { ...s.groups, [g.id]: on } })}>
+              <GroupExtras id={g.id} snap={snap} set={set} setError={setError} />
+            </GroupRow>
+          )
+        })}
+      </ul>
+
       <ul className="ilist">
+        <li>
+          <button type="button" className="irow irow--nav" onClick={onOpenRoutines}>
+            <span className="irow__text">
+              <span className="irow__label">Your routines</span>
+              <span className="irow__help">Things you ask Klip to do when something happens.</span>
+            </span>
+            <span className="irow__value" data-warn={attention > 0 || undefined}>
+              {attention > 0 ? `${attention} need a look` : custom.length === 0 ? 'None yet' : `${customOn} on`}
+            </span>
+            <ChevronIcon />
+          </button>
+        </li>
+        <li>
+          <button type="button" className="irow irow--nav" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+            <span className="irow__label">Advanced</span>
+            <span className="irow__chev" data-open={advanced || undefined}>
+              <ChevronIcon />
+            </span>
+          </button>
+        </li>
+      </ul>
+
+      {advanced && <Advanced snap={snap} set={set} />}
+    </>
+  )
+}
+
+/** One row of three choices, like the approvals control. A value set some other way shows as Custom. */
+function Frequency({ perDay, onChange }: { perDay: number; onChange: (n: number) => void }) {
+  const name = useId()
+  const known = FREQUENCY.some((f) => f.perDay === perDay)
+  const options = known ? FREQUENCY : [...FREQUENCY, { label: `Custom (${perDay})`, perDay }]
+  return (
+    <fieldset className="segmented" aria-labelledby="freq-label">
+      {options.map((o) => (
+        <label key={o.label} className="segmented__opt">
+          <input type="radio" name={name} checked={o.perDay === perDay} onChange={() => onChange(o.perDay)} />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+/** What a group shows when opened: its tips, then the settings that belong only to it. */
+function GroupRow({ id, name, blurb, on, open, tips, onOpen, onSwitch, children }: { id: GroupId; name: string; blurb: string; on: boolean; open: boolean; tips: RoutineView[]; onOpen: () => void; onSwitch: (on: boolean) => void; children: ReactNode }) {
+  const Icon = GROUP_ICONS[id]
+  const body = `group-${id}`
+  const tipsOn = tips.filter((t) => t.recipe.enabled).length
+  return (
+    <li className="group" data-off={!on || undefined} data-open={open || undefined}>
+      <div className="group__head">
+        <button type="button" className="group__main" aria-expanded={open} aria-controls={body} onClick={onOpen}>
+          <span className="group__icon">
+            <Icon />
+          </span>
+          <span className="irow__text">
+            <span className="irow__label">{name}</span>
+            <span className="irow__help">{open || !on ? blurb : tipsOn === 0 ? blurb : `${blurb} ${tipsOn} of ${tips.length} on.`}</span>
+          </span>
+          <span className="irow__chev" data-open={open || undefined}>
+            <ChevronIcon />
+          </span>
+        </button>
+        <label className="irow--switch group__switch">
+          <input type="checkbox" role="switch" checked={on} onChange={(e) => onSwitch(e.target.checked)} aria-label={`${name} on`} />
+        </label>
+      </div>
+      {open && (
+        <div className="group__body" id={body}>
+          {!on && <p className="irow__help">{name} is off, so none of these run. Switch it on to use them.</p>}
+          <ul className="ilist group__tips">
+            {tips.map((t) => (
+              <TipRow key={t.recipe.id} t={t} groupOn={on} />
+            ))}
+          </ul>
+          {children}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function TipRow({ t, groupOn }: { t: RoutineView; groupOn: boolean }) {
+  return (
+    <li>
+      <label className="irow irow--switch irow--tip" data-off={!groupOn || undefined}>
+        <span className="irow__text">
+          <span className="irow__label">{t.recipe.name}</span>
+          <span className="irow__help">{t.lines[0]}</span>
+          {t.rest && <span className="irow__help">{t.rest}</span>}
+          {t.problem && <span className="irow__help" data-warn>{t.problem}</span>}
+        </span>
+        <input type="checkbox" role="switch" checked={t.recipe.enabled} onChange={(e) => void window.kirogo.setRecipeEnabled(t.recipe.id, e.target.checked)} aria-label={`${t.recipe.name} on`} />
+      </label>
+    </li>
+  )
+}
+
+/** Settings that only make sense inside one group. */
+function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapshot; set: (patch: Partial<ProactiveSettings>) => Promise<boolean>; setError: (e: string | null) => void }) {
+  const p = snap.proactive
+  const s = p.settings
+  const [site, setSite] = useState('')
+  const [hook, setHook] = useState<{ agent: 'claude' | 'codex'; diff: string; confirmId: string } | null>(null)
+
+  if (id === 'hand') {
+    return (
+      <ul className="ilist">
+        <li>
+          <label className="irow irow--switch">
+            <span className="irow__text">
+              <span className="irow__label">Skip the details box</span>
+              <span className="irow__help">“Take over” starts right away. Off, Klip first asks if there’s anything it should know.</span>
+            </span>
+            <input type="checkbox" role="switch" checked={s.skipDetails} onChange={(e) => void set({ skipDetails: e.target.checked })} />
+          </label>
+        </li>
+      </ul>
+    )
+  }
+
+  if (id === 'productivity') {
+    const connect = async (agent: 'claude' | 'codex') => {
+      const r = await window.kirogo.installAgentHooks(agent)
+      if ('error' in r) setError(r.error)
+      else {
+        setError(null)
+        setHook({ agent, ...r })
+      }
+    }
+    const confirmHook = async () => {
+      if (!hook) return
+      const r = await window.kirogo.confirmAgentHooks(hook.confirmId)
+      setError(r.ok ? null : r.error)
+      setHook(null)
+    }
+    return (
+      <>
+        <ul className="ilist">
+          <li>
+            <label className="irow irow--switch">
+              <span className="irow__text">
+                <span className="irow__label">Use my calendar</span>
+                <span className="irow__help">For “Meeting soon”. Only event times and video links; titles and notes stay private.</span>
+              </span>
+              <input type="checkbox" role="switch" checked={s.calendar} onChange={(e) => void set({ calendar: e.target.checked })} />
+            </label>
+          </li>
+          {(['claude', 'codex'] as const).map((a) => (
+            <li key={a} className="irow">
+              <span className="irow__text">
+                <span className="irow__label">{a === 'claude' ? 'Claude Code' : 'Codex'} sessions</span>
+                <span className="irow__help">{p.hooks[a] === 'installed' ? 'Connected: “Agent finished” works for your own sessions.' : 'So “Agent finished” works for sessions you run yourself.'}</span>
+              </span>
+              {p.hooks[a] === 'installed' ? (
+                <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.removeAgentHooks(a)}>
+                  Disconnect
+                </button>
+              ) : (
+                <button type="button" className="btn btn--secondary btn--small" onClick={() => void connect(a)}>
+                  Connect…
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {hook && (
+          <div className="pact" role="group" aria-labelledby="hook-title">
+            <h3 id="hook-title" className="pact__title">
+              Change {hook.agent === 'claude' ? '~/.claude/settings.json' : '~/.codex/hooks.json'}?
+            </h3>
+            <p className="irow__help">Klip adds these lines and keeps a backup. They only write “working” or “done”; Klip never reads what the agent does.{hook.agent === 'codex' && ' Codex may ask you to trust the hook once.'}</p>
+            <pre className="diff">{hook.diff}</pre>
+            <div className="pact__actions">
+              <button type="button" className="btn btn--secondary btn--small" onClick={() => setHook(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn--primary btn--small" onClick={() => void confirmHook()}>
+                Connect
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  if (id === 'focus') {
+    const sites = [...new Set(s.rules.filter((r) => r.category === 'distracting' && r.titleContains).map((r) => r.titleContains!))]
+    const addSite = () => {
+      const word = site.trim().toLowerCase()
+      if (word.length < 2 || sites.includes(word)) return
+      setSite('')
+      void set({ rules: [...s.rules, ...BROWSERS.map((bundleId) => ({ bundleId, titleContains: word, category: 'distracting' as const }))] })
+    }
+    const start = async (minutes: number) => {
+      const r = await window.kirogo.startFocus(minutes)
+      setError(r && !r.ok ? r.error : null)
+    }
+    const until = p.focus ? new Date(p.focus.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null
+    return (
+      <ul className="ilist">
+        <li className="irow">
+          <span className="irow__text">
+            <span className="irow__label">Focus session</span>
+            <span className="irow__help">{p.focus ? `Running until ${until}. Other tips wait, and Klip nudges you sooner if you drift.` : 'Other tips wait, and Klip nudges you sooner if you drift to a distracting site.'}</span>
+          </span>
+          {p.focus ? (
+            <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.endFocus()}>
+              End
+            </button>
+          ) : (
+            <span className="irow__actions">
+              {[25, 50].map((m) => (
+                <button key={m} type="button" className="btn btn--secondary btn--small" disabled={!s.on} title={s.on ? undefined : 'Turn Tips on first'} onClick={() => void start(m)}>
+                  {m} min
+                </button>
+              ))}
+            </span>
+          )}
+        </li>
         <li className="irow irow--stack">
+          <span className="irow__label">Distracting sites</span>
           <span className="irow__help">Matched against browser tab titles. Always included: {DEFAULT_SITES.join(', ')}.</span>
           <ul className="sites" aria-label="Your distracting sites">
             {sites.map((w) => (
               <li key={w} className="site">
                 {w}
-                <button type="button" className="site__remove" aria-label={`Remove ${w}`} onClick={() => removeSite(w)}>
+                <button type="button" className="site__remove" aria-label={`Remove ${w}`} onClick={() => void set({ rules: s.rules.filter((r) => r.titleContains !== w) })}>
                   ×
                 </button>
               </li>
@@ -200,61 +401,148 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
           </form>
         </li>
       </ul>
+    )
+  }
 
-      <h3 className="ihead">More</h3>
+  return null
+}
+
+/** The first-run sheet: pick groups, read the pact once, turn on. */
+function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitches; onPicks: (g: GroupSwitches) => void; onCancel: () => void; onAccept: () => void }) {
+  return (
+    <div className="pact" role="group" aria-labelledby="pact-title">
+      <h3 id="pact-title" className="pact__title">
+        What should Klip help with?
+      </h3>
+      <ul className="ilist pact__groups">
+        {GROUPS.map((g) => (
+          <li key={g.id}>
+            <label className="irow irow--switch">
+              <span className="irow__text">
+                <span className="irow__label">{g.name}</span>
+                <span className="irow__help">{g.blurb} It notices {g.notices}</span>
+              </span>
+              <input type="checkbox" role="switch" checked={picks[g.id]} onChange={(e) => onPicks({ ...picks, [g.id]: e.target.checked })} aria-label={`${g.name} on`} />
+            </label>
+          </li>
+        ))}
+      </ul>
+      <dl className="pact__list">
+        <div>
+          <dt>I never look at</dt>
+          <dd>What you type or copy, page content, your screen, your mic or camera audio and video, or passwords.</dd>
+        </div>
+        <div>
+          <dt>I forget</dt>
+          <dd>What you were doing, when you close the lid, lock, sleep or quit. None of it is saved to disk.</dd>
+        </div>
+        <div>
+          <dt>I remember</dt>
+          <dd>Only how you react to each kind of tip, so a no stays a no. You can see and clear it under Advanced.</dd>
+        </div>
+        <div>
+          <dt>Leaves your Mac</dt>
+          <dd>Nothing, unless you tap “Look” or “Take over”. Then that question, and for Look a screenshot, goes to your AI app and uses tokens.</dd>
+        </div>
+      </dl>
+      <div className="pact__actions">
+        <button type="button" className="btn btn--secondary btn--small" onClick={onCancel}>
+          Not now
+        </button>
+        <button type="button" className="btn btn--primary btn--small" onClick={onAccept}>
+          Turn on
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** What people rarely touch: who nudges, login, wander, and what Klip remembers. */
+function Advanced({ snap, set }: { snap: AppSnapshot; set: (patch: Partial<ProactiveSettings>) => Promise<boolean> }) {
+  const p = snap.proactive
+  const s = p.settings
+  const helperId = s.helperId ?? snap.selectedId ?? snap.sessions[0]?.id ?? null
+  const wander = useId()
+  return (
+    <>
       <ul className="ilist">
-        <li>
-          <button type="button" className="irow irow--nav" onClick={onOpenRoutines}>
-            <span className="irow__label">Routines</span>
-            <span className="irow__value" data-warn={attention > 0 || undefined}>
-              {attention > 0 ? `${attention} need a look` : `${routinesOn} on`}
-            </span>
-            <ChevronIcon />
-          </button>
+        <li className="irow">
+          <span className="irow__label">Who nudges you</span>
+          <select className="select" value={helperId ?? ''} onChange={(e) => void set({ helperId: e.target.value })} aria-label="Agent that nudges you">
+            {snap.sessions.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
         </li>
         <li>
           <label className="irow irow--switch">
             <span className="irow__text">
-              <span className="irow__label">Use my calendar</span>
-              <span className="irow__help">For “Meeting soon”. Only event times and video links; titles and notes stay private.</span>
+              <span className="irow__label">Open at login</span>
+              <span className="irow__help" data-warn={snap.login.approval || undefined}>
+                {snap.login.approval ? 'Allow Klip in System Settings → General → Login Items, or it won’t open by itself.' : 'Klip starts quietly in the corner when you log in, so it’s there when you need it.'}
+              </span>
             </span>
-            <input type="checkbox" role="switch" checked={s.calendar} onChange={(e) => void set({ calendar: e.target.checked })} />
+            <input type="checkbox" role="switch" checked={snap.login.on} onChange={(e) => void window.kirogo.setOpenAtLogin(e.target.checked)} />
           </label>
         </li>
-        {(['claude', 'codex'] as const).map((a) => (
-          <li key={a} className="irow">
-            <span className="irow__text">
-              <span className="irow__label">{a === 'claude' ? 'Claude Code' : 'Codex'} sessions</span>
-              <span className="irow__help">{p.hooks[a] === 'installed' ? 'Connected: “Agent finished” works for your own sessions.' : 'So “Agent finished” works for sessions you run yourself.'}</span>
-            </span>
-            {p.hooks[a] === 'installed' ? (
-              <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.removeAgentHooks(a)}>
-                Disconnect
-              </button>
-            ) : (
-              <button type="button" className="btn btn--secondary btn--small" onClick={() => void connect(a)}>
-                Connect…
-              </button>
-            )}
-          </li>
-        ))}
+        <li className="irow irow--stack">
+          <span className="irow__label" id={`${wander}-l`}>
+            Stroll when idle
+          </span>
+          <fieldset className="segmented" aria-labelledby={`${wander}-l`}>
+            {WANDER_LEVELS.map((w) => (
+              <label key={w} className="segmented__opt">
+                <input type="radio" name={wander} checked={s.wander === w} onChange={() => void set({ wander: w })} />
+                <span>{WANDER_WORDS[w].label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <span className="irow__help">{WANDER_WORDS[s.wander].help}</span>
+        </li>
       </ul>
-      {hook && (
-        <div className="pact" role="group" aria-labelledby="hook-title">
-          <h3 id="hook-title" className="pact__title">
-            Change {hook.agent === 'claude' ? '~/.claude/settings.json' : '~/.codex/hooks.json'}?
-          </h3>
-          <p className="irow__help">Klip adds these lines and keeps a backup. They only write “working” or “done”; Klip never reads what the agent does.{hook.agent === 'codex' && ' Codex may ask you to trust the hook once.'}</p>
-          <pre className="diff">{hook.diff}</pre>
-          <div className="pact__actions">
-            <button type="button" className="btn btn--secondary btn--small" onClick={() => setHook(null)}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn--primary btn--small" onClick={() => void confirmHook()}>
-              Connect
+
+      {p.recent.length > 0 && <h3 className="ihead">Lately</h3>}
+      {p.recent.length > 0 && (
+        <ul className="ilist" aria-label="Recent tips">
+          {p.recent.map((n) => (
+            <li key={n.id} className="irow">
+              <span className="irow__text">
+                <span className="irow__help">{n.text}</span>
+              </span>
+              <span className="irow__value">{relativeTime(n.at, Date.now())}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {p.learned.length > 0 && (
+        <>
+          <h3 className="ihead">What I’ve learned</h3>
+          <ul className="ilist">
+            {p.learned.map((l) => (
+              <li key={l.id} className="irow">
+                <span className="irow__text">
+                  <span className="irow__label">{l.name}</span>
+                  <span className="irow__help">
+                    {l.line}
+                    {l.tapRate !== null && ` ${l.tapRate}% tapped.`}
+                  </span>
+                </span>
+                <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.forgetReactions(l.id)}>
+                  Forget
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="pagefoot">
+            <p className="pagefoot__note">Only how you reacted, never what you were doing. It stays on this Mac.</p>
+            <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.forgetReactions()}>
+              Forget everything
             </button>
           </div>
-        </div>
+        </>
       )}
 
       <h3 className="ihead">Memory</h3>

@@ -1,0 +1,41 @@
+# Typecheck and test the app and ghost-hands on every push and pull request.
+# Tests use fakes and never call macOS, so a Linux runner is enough. No secrets are needed.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # app/package.json needs 22.13 or later (node:sqlite).
+          node-version: "22.13"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Test files and focused tests
+        working-directory: .
+        run: node scripts/check-tests.mjs
+  ghost-hands:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ghost-hands
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv run --quiet pytest -q
