@@ -51,6 +51,24 @@ The short version: Clippy had the right idea and no hands, and bad manners. Klip
 
 ---
 
+## 👀 AI that works where you can see it
+
+Most AI agents work out of sight. You hand over a task, wait, and get a result back, with no idea what happened in between. That's fine for a paragraph of text. It's not fine when the agent is about to press Send in your email or Pay in your browser.
+
+Klip doesn't ask you to trust a black box. It earns trust in front of you: **see it work, stop it any time.** Each part of that is a feature, not a promise:
+
+| You can... | Because |
+|---|---|
+| **See every step** | The Klip glides to each button before it clicks or types, and its badge shows whether it's thinking, acting, waiting for you or done. Its motion comes from real events, so it never looks busy when it isn't. |
+| **Stop it instantly** | Press Esc or touch the mouse, and it lets go within a second. ⌥⌘. stops every Klip at once. |
+| **Decide the risky parts** | Send, Submit, Pay and Delete wait for your OK, and so does anything in Mail, Messages or Slack. No answer in 60 seconds counts as no. |
+| **Rely on hard limits** | Terminals, password managers and password fields are blocked by a policy engine in code, which the AI can't talk its way around. |
+| **Know it can't run away** | Every task is capped at 120 actions, 10 minutes, 5 failures in a row and 10 sends. |
+
+**Klip is slower on purpose.** An agent working in the background through APIs will usually finish first. Klip moves your real cursor one step at a time, because you should be able to see what an AI does with your computer. It isn't a sandbox: inside an app it's allowed to use, it can do what that app can do. What it gives you is guardrails you can see, and a hand you can pull back.
+
+---
+
 ## 🎃 What it does
 
 Klip is a macOS desktop companion. Up to five little agents, called Klips, live at the edge of your screen. Each has its own Halloween name, color and conversation. Click one, type (or say) a task, and it gets to work.

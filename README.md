@@ -59,6 +59,8 @@ Panel (React) ──IPC──▶ Electron main ──spawns──▶ agent CLI �
 
 Before every action, ghost-hands asks the app over the **bridge** for a decision. The **policy engine** (`app/src/shared/policy.ts`) is a pure function. It returns allow, ask, or deny, and the model cannot change it. If the bridge is missing, every tool fails with `BRIDGE_UNAVAILABLE`. The ghost's color and position come from those same bridge events, so it never looks busy when it isn't.
 
+**Your skills come along.** Agents can use the skills you installed in Claude Code (including ones synced from the Claude app), Codex and Kiro CLI. Start a message with `/name` to call one; Settings → Agent lists what each CLI has and turns this off. Skills add instructions only: agents still can't run commands or change files, and every desktop action still goes through the policy engine.
+
 Each helper's color is who it is; change it from the helper's profile and it keeps its name and outfit. Every helper is Klip; its tab in the panel says which agent CLI it runs on (Kiro, Claude or Codex). On the desktop it stays unlabeled, and what it is doing shows on its badge and caption:
 
 | Badge | Means |
@@ -114,7 +116,7 @@ Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-
 
 ```sh
 cd ghost-hands && uv run python -m pytest   # 119 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
-cd app && npm test                          # 405 tests (44 files): policy, protocol, ghost state machine, tips, recipes, backend parsers
+cd app && npm test                          # 429 tests (48 files): policy, protocol, ghost state machine, tips, recipes, backend parsers, skills
 cd app && npm run typecheck
 ```
 
