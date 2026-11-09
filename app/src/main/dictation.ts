@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { systemPreferences } from 'electron'
 import type { DictationEvent } from '@shared/ipc'
 import { childEnv } from './env'
-import { ghostHandsDir } from './ghost-hands'
+import { ghostHandsDir, pythonEnv } from './ghost-hands'
 
 const IDLE: DictationEvent = { state: 'idle', text: '', level: 0, final: false, error: null }
 
@@ -68,7 +68,7 @@ export class DictationHost {
     }
     const dir = ghostHandsDir()
     // PYTHONPATH as for the MCP server: some setups hide the venv's editable-install .pth file.
-    const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--dictate'], { env: childEnv({ PYTHONPATH: join(dir, 'src') }), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--dictate'], { env: childEnv(pythonEnv()), stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     let buffer = ''
     child.stdout!.setEncoding('utf8')

@@ -15,7 +15,7 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 
 ## Phase 1: Track A, guided first run
 
-- [ ] 1. Practice kit
+- [x] 1. Practice kit
   - [ ] 1.1 Add `app/src/main/practice.ts` with `createPracticeKit`, the hand-written PDF and `expense.html`
     - _Requirements: 1.3_
   - [ ] 1.2 Add `practice.test.ts` and the amounts-agree property
@@ -42,7 +42,7 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 
 ## Phase 2: Track B, self-contained app
 
-- [ ] 5. Bundled `uv`
+- [x] 5. Bundled `uv`
   - [ ] 5.1 Add a build step that downloads the pinned `uv` for arm64, checks `app/build/uv.sha256`, and adds it to `extraResources`
     - _Requirements: 3.1, 3.5_
   - [ ] 5.2 Change `locateUv` to the order bundled, PATH, problem, and test it with fakes
@@ -54,12 +54,12 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
     - _Requirements: 3.3_
   - [ ] 6.3 Show the pinned `uv` and Python versions in About
     - _Requirements: 3.5_
-- [ ] 7. Package clean-up
+- [x] 7. Package clean-up
   - [ ] 7.1 Exclude `tests` from `extraResources` and add `NSScreenCaptureUsageDescription`
     - _Requirements: 5.1, 5.2_
   - [ ] 7.2 Check the built bundle for `tests/`, `.venv` and the capture strings
     - _Requirements: 5.1_
-- [ ] 8. README: add the Install section
+- [x] 8. README: add the Install section
   - _Requirements: 5.3, 4.3_
 - [ ] 9. Checkpoint: build the DMG, remove `uv` from `PATH`, and run first launch to a finished practice task
 
@@ -80,3 +80,11 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 - [ ] 11. Time first run on 5 clean accounts and fill in the table in `design.md`
   - _Requirements: 6.1, 6.2, 6.3_
 - [ ] 12. Final checkpoint: typecheck, `npm test`, `uv run pytest`, and mark section 13 of `docs/13-existing-features-review.md` as done
+
+## Status
+
+Built: practice kit (PDF/HTML builders), offer card in the empty chat, `startPractice` flow, permissions auto-continue (5 min watch), bundled uv lookup plus `fetch-uv.mjs`, package clean-up, README Install section.
+
+Partly done: 2 (offer and run) and 3 (permissions) need a real-Mac run. The practice offer sits in the empty chat. The bundled uv is arm64 only.
+
+Not done: spikes 0.x, 6 (uv sync progress UI and error categories; the probe still has a 180 s timeout), keep-text across restart, 10 signing (needs an Apple account), 11 timing, checkpoints 4, 9 and 12.

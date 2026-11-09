@@ -8,17 +8,21 @@ import type { AppSnapshot, ChatMessage, SessionView } from './ipc'
 
 export type WindowKind = 'overlay' | 'quickbar' | 'panel'
 
-/** The overlay says what a ghost is saying from the messages since the user's last one. */
-export const OVERLAY_MESSAGES = 6
-
-/** Messages from the user's last message on (inclusive), at most `max` of them. */
-export function recentMessages(messages: readonly ChatMessage[], max: number): ChatMessage[] {
-  let from = messages.length
+/**
+ * The messages from the user's last one on (inclusive). An overlay says what a ghost is
+ * saying from exactly these: the latest reply since the user last spoke, found by reading
+ * back past notes and empty replies. Cutting this span any shorter could change what it
+ * says, so it isn't cut.
+ */
+export function recentMessages(messages: readonly ChatMessage[]): ChatMessage[] {
+  let from = 0
   for (let i = messages.length - 1; i >= 0; i--) {
-    from = i
-    if (messages[i]!.role === 'user') break
+    if (messages[i]!.role === 'user') {
+      from = i
+      break
+    }
   }
-  return messages.slice(Math.max(from, messages.length - max))
+  return messages.slice(from)
 }
 
 const noMessages = (s: SessionView): SessionView => (s.messages.length === 0 ? s : { ...s, messages: [] })
@@ -28,7 +32,7 @@ export function project(snap: AppSnapshot, kind: WindowKind): AppSnapshot {
   if (kind === 'overlay') {
     return {
       ...snap,
-      sessions: snap.sessions.map((s) => ({ ...s, messages: recentMessages(s.messages, OVERLAY_MESSAGES) })),
+      sessions: snap.sessions.map((s) => ({ ...s, messages: recentMessages(s.messages) })),
       crew: [],
       models: {},
       proactive: { ...snap.proactive, offRecord: {}, recipes: [], recent: [], learned: [], cards: [] },

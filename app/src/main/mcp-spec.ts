@@ -14,7 +14,7 @@ export interface BridgeEndpoint {
   tokenFile: string
 }
 
-export function buildServerSpec(uv: string, dir: string, bridge: BridgeEndpoint, selfPids: number[], path: string): McpServerSpec {
+export function buildServerSpec(uv: string, dir: string, bridge: BridgeEndpoint, selfPids: number[], path: string, extraEnv: Record<string, string> = {}): McpServerSpec {
   return {
     name: 'ghost-hands',
     command: uv,
@@ -27,6 +27,7 @@ export function buildServerSpec(uv: string, dir: string, bridge: BridgeEndpoint,
       // then skips. Pointing at the sources directly avoids that failure.
       PYTHONPATH: join(dir, 'src'),
       PATH: path,
+      ...extraEnv,
     },
   }
 }

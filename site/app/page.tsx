@@ -12,7 +12,7 @@ import { AGENTS, REPO_URL, RELEASES_URL, type AgentId, type CostumeId, type Hair
 const THEN_NOW: [string, string][] = [
   ['Popped up mid-sentence and stole your typing.', 'The bubble never takes focus. A few times a day at most, never during a meeting, and it leaves on its own.'],
   ['Guessed from keywords, like typing “Dear”.', 'Tap Look and your agent reads your actual screen, then answers about what’s there.'],
-  ['Never learned that you said no.', 'Each time you say less often, a tip rests longer: a day, 3 days, a week, a month.'],
+  ['Never learned that you said no.', 'Each time you say less often, a tip rests longer: a day, 3 days, a week, then a month.'],
   ['On by default, everywhere, and hard to turn off.', 'Tips stay off until you read a short pact and switch them on. Off again in one click.'],
   ['Offered help, then left the work to you.', 'Say yes and a Klip does the task: it moves the mouse and types while you watch.'],
 ]
@@ -235,6 +235,7 @@ export default function Home() {
                     <li>120 actions</li>
                     <li>10 minutes</li>
                     <li>5 failures in a row</li>
+                    <li>10 sends</li>
                   </ul>
                 </div>
               </div>

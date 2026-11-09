@@ -3,7 +3,8 @@
 import type { ApprovalRequest } from '@shared/ipc'
 import type { Action } from '@shared/protocol'
 
-export const APPROVAL_TTL_MS = 60_000
+import { APPROVAL_TTL_MS } from '@shared/approval-ttl'
+export { APPROVAL_TTL_MS }
 
 export type ApprovalOutcome = 'approved' | 'declined' | 'expired' | 'cancelled'
 

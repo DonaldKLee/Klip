@@ -52,6 +52,8 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   sendPrompt: [id, text, opt(obj)],
   stop: [id],
   retryLast: [id],
+  startPractice: [],
+  skipPractice: [],
   clearQueued: [id],
   resolveApproval: [id, bool],
   selectBackend: [id],

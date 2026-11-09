@@ -2,9 +2,10 @@ import { app, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } f
 import { join } from 'node:path'
 import { CH } from './channels'
 import { argsFit } from '@shared/ipc-schema'
-import { allowedPages, isTrustedUrl } from './trust'
+import { allowedPages, isTrustedUrl, kindFromUrl } from './trust'
 import { Controller } from './controller'
 import { cleanProactiveLeftovers } from './proactive/cleanup'
+import { sweepPracticeKits } from './practice'
 
 app.setName('Klip')
 // Data stays in the folder from before the rename, so chats, settings and the agent hook script keep working.
@@ -49,6 +50,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'clipboard-sanitized-write')
   cleanProactiveLeftovers(app.getPath('userData'))
+  sweepPracticeKits(app.getPath('userData'))
   controller = new Controller()
   const c = controller
 
@@ -59,7 +61,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => c.proactive.resume())
   powerMonitor.on('unlock-screen', () => c.proactive.resume())
 
-  handle('getSnapshot', () => c.snapshot())
+  handle('getSnapshot', (e) => c.snapshotFor(kindFromUrl(e.senderFrame?.url)))
   handle('setProactive', (_e, patch) => c.proactive.setSettings(patch))
   handle('acceptPact', () => c.proactive.acceptPact())
   handle('wipeProactive', () => c.proactive.wipe('user'))
@@ -85,6 +87,8 @@ app.whenReady().then(async () => {
   handle('sendPrompt', (_e, id, text, options) => c.sendPrompt(id, text, options))
   handle('stop', (_e, id) => c.stop(id))
   handle('retryLast', (_e, id) => c.retryLast(id))
+  handle('startPractice', () => c.startPractice())
+  handle('skipPractice', () => c.skipPractice())
   handle('clearQueued', (_e, id) => c.clearQueued(id))
   handle('resolveApproval', (_e, id, approved) => c.resolveApproval(id, approved))
   handle('selectBackend', (_e, id) => (id === 'kiro' || id === 'claude' || id === 'codex' ? c.selectBackend(id) : undefined))

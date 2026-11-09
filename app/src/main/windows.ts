@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { dockHome, dockSideAt, type Dock } from '@shared/ghosts'
 import type { AppSnapshot } from '@shared/ipc'
+import type { WindowKind } from '@shared/project'
 
 /** Wide enough for the sidebar layout (ghosts and chats beside the conversation). */
 const PANEL_WIDTH = 860
@@ -353,6 +354,15 @@ export class Windows {
       if (this.interactive.has(win.webContents.id) && !this.forceClickThrough) win.setIgnoreMouseEvents(false)
       else win.setIgnoreMouseEvents(true, { forward: true })
     }
+  }
+
+  /** Send each window the payload for its kind, built once per kind. */
+  broadcastWith(channel: string, make: (kind: WindowKind) => unknown): void {
+    const made = new Map<WindowKind, unknown>()
+    const get = (k: WindowKind) => (made.has(k) ? made.get(k) : (made.set(k, make(k)), made.get(k)))
+    for (const win of this.overlays.values()) if (!win.isDestroyed()) win.webContents.send(channel, get('overlay'))
+    if (this.panel && !this.panel.isDestroyed()) this.panel.webContents.send(channel, get('panel'))
+    if (this.quickBar && !this.quickBar.isDestroyed()) this.quickBar.webContents.send(channel, get('quickbar'))
   }
 
   broadcast(channel: string, payload: AppSnapshot | unknown): void {

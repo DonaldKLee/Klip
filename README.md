@@ -16,6 +16,21 @@ Built for Kiroween 2026, Resurrection category: the 1990s desktop assistant, fin
   - or Claude Code: `claude` (sign in on first run)
   - or Codex CLI: `codex login`
 
+## Install
+
+The easiest way is the app (Apple silicon, macOS 14 or later). Build it with `cd app && npm install && npm run dist`, then open `app/dist/Klip-*.dmg` and drag Klip to Applications. It carries its own copy of `uv`, so nothing else needs installing except one agent CLI, signed in.
+
+The build is **not signed or notarized yet**. The first time, open System Settings → Privacy & Security and click **Open Anyway**.
+
+Klip asks for two macOS permissions, only when an agent first needs your screen:
+
+- **Accessibility**, so the ghost can read button names and move the mouse.
+- **Screen Recording**, so it can see the screen. Screenshots stay in memory and are never saved.
+
+On first launch Klip checks your agent CLI, builds its desktop tools (a minute, with a network connection) and offers a **practice task**: a ghost fills in a practice expense form from a practice receipt, using made-up files, and asks before the last step.
+
+Intel Mac, or rather build it yourself? Use "Run it" below.
+
 ## Run it
 
 ```sh
@@ -69,9 +84,9 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 
 Templates never run free. Blocked apps, terminals, password fields and the per-task limits apply in every setting.
 
-**Blocked:** Terminal and other terminals, including ones inside code editors, Keychain Access, System Settings, password managers, password fields, and Klip itself. In a code editor, Return and paste need your OK whenever Klip can't tell what has focus, even with Full access. This stops agents typing into a terminal; it isn't a sandbox, and an editor can still run things other ways, such as tasks.
+**Blocked:** Terminal, iTerm, Warp, Ghostty, Alacritty, kitty, WezTerm, Hyper, Tabby, Keychain Access, System Settings, Passwords, 1Password, Bitwarden, LastPass, Dashlane, Enpass, KeePassXC, Script Editor, Automator, Console, Activity Monitor, Shortcuts, terminals inside code editors, password fields, and Klip itself. In a code editor, Return and paste need your OK whenever Klip can't tell what has focus, even with Full access. This stops agents typing into a terminal; it isn't a sandbox, and an editor can still run things other ways, such as tasks.
 **Important steps:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
-**Limits per task:** 120 actions, 10 minutes, or 5 failures in a row.
+**Limits per task:** 120 actions, 10 minutes, 5 failures in a row, or 10 sends (Send, Submit, Post, Publish, Reply all).
 
 During ghost tasks, only ghost-hands is connected to the agent. Tools from your other MCP servers would skip these checks.
 
@@ -98,8 +113,8 @@ Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-
 ## Tests
 
 ```sh
-cd ghost-hands && uv run python -m pytest   # 110 tests: coordinate mapping, key combos, actuator safety, bridge, sensing
-cd app && npm test                          # 302 tests (29 files): policy, protocol, ghost state machine, tips, recipes
+cd ghost-hands && uv run python -m pytest   # 119 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
+cd app && npm test                          # 405 tests (44 files): policy, protocol, ghost state machine, tips, recipes, backend parsers
 cd app && npm run typecheck
 ```
 

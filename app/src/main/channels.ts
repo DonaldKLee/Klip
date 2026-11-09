@@ -22,6 +22,8 @@ export const CH = {
   sendPrompt: 'kirogo:send-prompt',
   stop: 'kirogo:stop',
   retryLast: 'kirogo:retry-last',
+  startPractice: 'kirogo:start-practice',
+  skipPractice: 'kirogo:skip-practice',
   clearQueued: 'kirogo:clear-queued',
   resolveApproval: 'kirogo:resolve-approval',
   selectBackend: 'kirogo:select-backend',

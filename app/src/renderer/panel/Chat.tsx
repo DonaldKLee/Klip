@@ -144,6 +144,22 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
               {tpl?.asksFor ? `${session.name} works best when it knows ${tpl.asksFor}. Say so in your first message. ` : 'Ask a question, or give it a task in your apps. '}
               {session.lookOnly ? `${session.name} only looks at the screen.` : 'Press Esc or move the mouse to take over at any time.'}
             </p>
+            {snap?.setup.practice === 'offered' && !session.lookOnly && (
+              <div className="practice" role="group" aria-labelledby="practice-title">
+                <p className="practice__title" id="practice-title">
+                  Want to watch a ghost work first?
+                </p>
+                <p className="practice__text">It does a practice task on made-up files, and asks before the last step. Nothing of yours is touched.</p>
+                <div className="practice__actions">
+                  <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.skipPractice()}>
+                    Skip
+                  </button>
+                  <button type="button" className="btn btn--primary btn--small" onClick={() => void window.kirogo.startPractice()}>
+                    Try a practice task
+                  </button>
+                </div>
+              </div>
+            )}
             <ul className="examples" aria-label="Example tasks">
               {starters.map((ex) => (
                 <li key={ex}>

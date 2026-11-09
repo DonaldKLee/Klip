@@ -23,3 +23,11 @@ export function allowedPages(rendererDir: string, devUrl?: string): Set<string> 
 export function isTrustedUrl(url: string | undefined, allowed: ReadonlySet<string>): boolean {
   return typeof url === 'string' && allowed.has(pageOf(url))
 }
+
+/** Which kind of window a page URL is, for choosing what snapshot to send it. Unknown pages get the panel's (everything). */
+export function kindFromUrl(url: string | undefined): 'overlay' | 'quickbar' | 'panel' {
+  const page = pageOf(url ?? '')
+  if (page.endsWith('/overlay.html')) return 'overlay'
+  if (page.endsWith('/quickbar.html')) return 'quickbar'
+  return 'panel'
+}
