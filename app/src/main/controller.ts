@@ -912,12 +912,16 @@ export class Controller {
     if (options.glance) {
       // Code enforces look-only (policy observeOnly); the prompt just explains it. A glance
       // looks at the screen, so attachments don't apply.
-      this.startTask(
+      // Asked from the quick bar: the chat opens as soon as the screen has been read (the panel is not
+      // hidden from screenshots, so opening it earlier would cover what the question is about).
+      if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
+      const started = this.startTask(
         s,
         `About my screen: ${text}`,
         `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
         { glance: true },
       )
+      if (!started) this.chatAfterLook.delete(s.id)
       return
     }
     if (options.crew) {
@@ -1041,6 +1045,8 @@ export class Controller {
       if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
       else this.addMessage(s, 'system', text, randomUUID(), [], crash ? { retry: true } : {})
     }
+    // A look that never got to read the screen still shows its answer in the chat.
+    if (this.chatAfterLook.delete(s.id)) this.openPanel(s.id)
     this.finishCrewWork(s, task, outcome)
 
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
@@ -1555,6 +1561,11 @@ export class Controller {
     this.emit()
   }
 
+  /** The Dock icon or a second launch: bring the panel up. Never hides it (the window that was just shown asks again). */
+  showPanelFromApp(): void {
+    if (!this.windows.panelOpen()) this.windows.showPanel(true)
+  }
+
   togglePanel(): void {
     this.windows.togglePanel()
   }
@@ -1586,6 +1597,9 @@ export class Controller {
   resizeQuickBar(height: number): void {
     this.windows.resizeQuickBar(height)
   }
+
+  /** Quick-bar screen questions waiting to open the chat once the screen has been read. */
+  private chatAfterLook = new Set<string>()
 
   openPanel(id: unknown): void {
     this.hideQuickBar()
@@ -1725,6 +1739,7 @@ export class Controller {
       this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
     }
     if (!s || !item) return
+    if (item.action.kind === 'observe' && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
     if (task?.requests.has(msg.id)) task.idle?.resume()
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {

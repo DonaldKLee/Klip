@@ -135,8 +135,9 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && process.env.KIROGO_CAPTURE_DIR) void import('./dev-capture').then((m) => m.runCapture(c))
 })
 
-app.on('second-instance', () => controller?.togglePanel())
-app.on('activate', () => controller?.togglePanel())
+app.on('second-instance', () => controller?.showPanelFromApp())
+// Showing the panel activates the app, which fires this too: it must show, never toggle, or the panel closes as it opens.
+app.on('activate', () => controller?.showPanelFromApp())
 app.on('before-quit', () => {
   controller?.proactive.wipe('quit')
   ;(globalThis as { kirogoQuitting?: boolean }).kirogoQuitting = true

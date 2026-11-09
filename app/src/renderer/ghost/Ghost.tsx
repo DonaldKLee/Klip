@@ -8,6 +8,7 @@
  * for the sprites: it blinks, its eyes follow the pointer, and its tail waves when it's done.
  */
 
+import { useEffect, useRef, useState } from 'react'
 import type { CostumeId, HairId } from '@shared/achievements'
 import { eyesFor, type GhostStatus } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
@@ -90,6 +91,9 @@ function moodEyes(base: ArtEyes, status: GhostStatus, mood: Mood | null): ArtEye
   return base
 }
 
+/** How long waking takes: half-open eyes, one stretch, and the effects fading out. */
+const WAKE_MS = 700
+
 export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false }: GhostProps) {
   // Exhausted looks like OK: no droopy lids, sweat drop or slump, and no sparkles.
   const mood = moodProp === 'exhausted' ? 'ok' : moodProp
@@ -99,13 +103,29 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
   const g = KLIP_GEOMETRY[look]
   // Bored or asleep, it sits on the ledge of the screen and lets its feet dangle.
   const sitting = status === 'idle' && (mood === 'bored' || mood === 'sleeping')
-  const eyes = moodEyes(eyesFor(status), status, mood)
+  // Waking up is not a cut: for a moment it keeps the idle effects (fading) and half-open eyes,
+  // stretches once, then looks around. `wokeFrom` is the idle mood it just left.
+  const [wokeFrom, setWokeFrom] = useState<Mood | null>(null)
+  const last = useRef<Mood | null>(mood)
+  useEffect(() => {
+    const was = last.current
+    last.current = mood
+    const idleMood = was === 'bored' || was === 'sleeping'
+    if (!idleMood || mood === was || mood === 'bored' || mood === 'sleeping') {
+      setWokeFrom(null)
+      return
+    }
+    setWokeFrom(was)
+    const t = setTimeout(() => setWokeFrom(null), WAKE_MS)
+    return () => clearTimeout(t)
+  }, [mood])
+  const eyes = wokeFrom ? 'half' : moodEyes(eyesFor(status), status, mood)
   const gaze = !locked && (eyes === 'open' || eyes === 'wide')
   // Every look at the same visual size, standing on the same baseline. The whole body
   // (sprite, hair, costume) scales together, so anchors stay put.
   const fit = { transform: `translate(${(g.fit.dx / 256) * 100}%, ${(g.fit.dy / 256) * 100}%) scale(${g.fit.scale})`, transformOrigin: '0 0' }
   return (
-    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} data-gaze={gaze || undefined} data-wave={wave || status === 'done' || undefined} style={{ width: size, height: size }} aria-hidden="true">
+    <span className="ghost" data-status={status} data-float={float || undefined} data-locked={locked || undefined} data-mood={mood ?? undefined} data-wake={wokeFrom ?? undefined} data-gaze={gaze || undefined} data-wave={wave || status === 'done' || undefined} style={{ width: size, height: size }} aria-hidden="true">
       <span className="ghost__body">
         <span className="ghost__fit" style={fit}>
         <span className="ghost__pose">
@@ -124,7 +144,7 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
         </span>
         {effects && (
           <span className="ghost__layer">
-            <MoodEffects mood={mood} g={g} />
+            <MoodEffects mood={wokeFrom ?? mood} g={g} leaving={Boolean(wokeFrom)} />
           </span>
         )}
         </span>

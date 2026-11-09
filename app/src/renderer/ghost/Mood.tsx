@@ -108,7 +108,7 @@ function FaceDrop({ g }: { g: MascotGeometry }) {
 }
 
 /** Effects around the helper: over everything, and allowed outside the sprite box. */
-export function MoodEffects({ mood, g }: { mood: Mood | null | undefined; g: MascotGeometry }) {
+export function MoodEffects({ mood, g, leaving = false }: { mood: Mood | null | undefined; g: MascotGeometry; leaving?: boolean }) {
   if (!mood || mood === 'ok') return null
   const { head, face } = g
   const right = head.x + head.w / 2
@@ -116,7 +116,7 @@ export function MoodEffects({ mood, g }: { mood: Mood | null | undefined; g: Mas
   // Sized from the head, so effects read at the size of the whole helper.
   const unit = Math.max(70, Math.min(110, head.w * 0.7))
   return (
-    <svg viewBox="0 0 256 256" className="mood mood--fx" data-mood={mood} aria-hidden="true">
+    <svg viewBox="0 0 256 256" className="mood mood--fx" data-mood={mood} data-leaving={leaving || undefined} aria-hidden="true">
       {mood === 'energetic' && (
         <>
           <Sparkle x={right + unit * 0.1} y={head.top + unit * 0.3} r={unit * 0.36} delay={0} />
