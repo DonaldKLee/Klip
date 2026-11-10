@@ -79,7 +79,7 @@ def test_esc_or_stop_returns_the_frames_so_far():
     assert w.stopped == "user" and len(w.frames) == 3
 
 
-def test_moving_the_mouse_stops_it():
+def test_moving_the_mouse_does_not_stop_it():
     act, desktop, bridge = make()
 
     def moved(d):
@@ -88,8 +88,8 @@ def test_moving_the_mouse_stops_it():
 
     desktop.on_capture = moved
     w = act.watch(8, 14)
-    assert w.stopped == "user" and len(w.frames) == 2
-    assert bridge._abort.is_set()
+    assert w.stopped is None and len(w.frames) == 8
+    assert not bridge._abort.is_set()
 
 
 def test_a_blocked_app_coming_to_the_front_stops_the_watch_before_the_next_frame():

@@ -36,7 +36,7 @@ export default function Terms() {
       <h2>4. Your responsibilities</h2>
       <ul>
         <li>You decide what tasks to give, and you’re responsible for what is done on your accounts and in your apps as a result, including anything you approve.</li>
-        <li>Watch what a ghost is doing, and stop it (Esc, moving the mouse, or ⌥⌘.) if something looks wrong.</li>
+        <li>Watch what a ghost is doing, and stop it (Esc, the Stop button, or ⌥⌘.) if something looks wrong.</li>
         <li>Don’t use Klip to break the law, to break the terms of another service, or to access accounts or data you aren’t allowed to.</li>
         <li>Keep backups of anything important. Don’t rely on Klip for work where a mistake could cause serious harm.</li>
       </ul>

@@ -1,6 +1,6 @@
 # Klip
 
-Up to five ghosts live at the edge of your Mac's screen, each with its own Halloween name, color and conversation. Give one a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc or move the mouse and it lets go.
+Up to five ghosts live at the edge of your Mac's screen, each with its own Halloween name, color and conversation. Give one a task, and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press Esc, or Stop in the top right corner, and it lets go. Your mouse stays yours, so you can approve a card without ending the task.
 
 Klip has no AI of its own. It drives the agent CLI you already use (Kiro CLI, Claude Code or Codex CLI) and gives it desktop tools through **ghost-hands**, our MCP server.
 
@@ -91,7 +91,7 @@ Templates never run free. Blocked apps, terminals, password fields and the per-t
 **Limits per task:** 120 actions, 10 minutes, 5 failures in a row, or 10 sends (Send, Submit, Post, Publish, Reply all).
 **Guide me.** Turn on Guide me next to the message box and an agent points at each control with a short caption, then waits for you to click it. In guide mode Klip denies every click, keystroke, scroll and app launch, whatever the approval setting.
 
-**Watching:** "Study this" in the quick bar lets a helper watch the screen for up to 60 seconds, taking at most 12 still frames. There is no sound, the frames stay in memory and are never saved, and Esc or moving the mouse stops it. It reports what the frames show, not what it can't see between them.
+**Watching:** "Study this" in the quick bar lets a helper watch the screen for up to 60 seconds, taking at most 12 still frames. There is no sound, the frames stay in memory and are never saved, and Esc or Stop ends it. It reports what the frames show, not what it can't see between them.
 **Files:** agents can't change your files. The one exception is a note: a helper can save a Markdown or text file into its own task folder (up to 5 notes of 64 KB). You approve the first one in each task, and the chat shows it with Open and Reveal in Finder.
 **Typed text:** when a helper asks to type, the approval card shows the text. It is kept only while the card is up. Never stored or logged: the audit log keeps the length only. Text for a password field is never sent or shown.
 

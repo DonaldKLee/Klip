@@ -16,7 +16,7 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
         ['Stop every agent', global(g?.stopAll)],
         ['Hide or show agents', global(g?.hideAll)],
         ['Pause or resume nudges', global(g?.pause)],
-        ['Stop an agent using your Mac', 'Esc, or move the mouse'],
+        ['Stop an agent using your Mac', 'Esc, or Stop in the top right corner'],
       ],
     },
     {

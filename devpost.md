@@ -180,7 +180,7 @@ sequenceDiagram
     M-->>G: allow
     G->>OS: Klip glides → hover 180 ms → click
     G->>M: action.result ok
-    Note over U,G: Esc or mouse movement at any point → ABORTED in < 1 s
+    Note over U,G: Esc or Stop at any point → ABORTED in < 1 s
 ```
 
 ### The policy engine: the model proposes, the policy decides
@@ -420,7 +420,7 @@ What the IDE did not do, and we say so: it cannot click through the app for us. 
 
 - **Safety lives in code, not in prompts.** Every input action needs an `allow` for its exact request ID over an authenticated socket. The AI can ask, but it can't decide.
 - **The Klip never pretends.** Its motion comes from real bridge events, so you always know where it's about to click.
-- **Control back in under a second** through Esc, mouse movement, Stop or Quit.
+- **Control back in under a second** through Esc, Stop or Quit.
 - **Three agent CLIs behind one adapter**, with Kiro CLI first.
 - **A document chain you can read:** a PR/FAQ, two HLDs (one with 46 numbered decisions), an LLD, eleven Kiro specs, three custom agents, and 778 passing tests over about 38,000 lines of TypeScript, Python and CSS.
 - **A character people want to keep around.** Klip, its costumes, hairstyles, moods and idle walks make the 90s assistant fun again, without it ever getting in your way.

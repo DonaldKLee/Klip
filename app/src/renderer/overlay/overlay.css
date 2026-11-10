@@ -965,6 +965,43 @@
   }
 }
 
+/* Top right, below the menu bar: a Stop that is always there while an agent has the Mac. */
+.control__cancel {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--look) 55%, var(--line-strong));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  box-shadow: var(--shadow-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.control__cancel svg {
+  width: 15px;
+  height: 15px;
+}
+
+.control__cancel:hover {
+  background: var(--surface-2);
+}
+
+.control__cancel:focus-visible {
+  outline: 2px solid var(--look);
+  outline-offset: 2px;
+}
+
 /* Below the menu bar, centered: where the eye goes to look for what's going on. */
 .control__pill {
   position: absolute;
@@ -1042,6 +1079,7 @@
 @media (prefers-reduced-motion: reduce) {
   .overlay__ghost[data-peek] .overlay__lean,
   .control,
+  .control__cancel,
   .control__pill,
   .control__dot {
     animation: none;

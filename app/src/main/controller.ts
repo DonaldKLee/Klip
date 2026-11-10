@@ -1277,7 +1277,7 @@ export class Controller {
     const dropped = s.queued.length
     s.queued = []
     const skipped = dropped === 0 ? '' : dropped === 1 ? ' Your next step was skipped.' : ` Your ${dropped} next steps were skipped.`
-    if (reason !== 'quit') this.addMessage(s, 'system', (reason === 'user_mouse' ? 'You moved the mouse, so the agent let go.' : reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.') + skipped)
+    if (reason !== 'quit') this.addMessage(s, 'system', (reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.') + skipped)
   }
 
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
@@ -1597,7 +1597,7 @@ export class Controller {
     task.escapeOk = ok
     if (!ok && !task.escapeNoticed) {
       task.escapeNoticed = true
-      this.addMessage(s, 'system', 'Esc is taken by another app, so I will ask before every step. Move the mouse, press Stop, or press ⌥⌘. to stop me.')
+      this.addMessage(s, 'system', 'Esc is taken by another app, so I will ask before every step. Press Stop in the top right corner, or press ⌥⌘., to stop me.')
     }
   }
 
