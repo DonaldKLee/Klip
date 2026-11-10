@@ -15,6 +15,8 @@ __pycache__/
 # Local data and logs
 *.log
 .DS_Store
+# Tool state some CLIs write into the working folder (gh's device id, for one)
+.local/
 
 # Never ignore .kiro: judges review specs, steering and hooks there.
 !.kiro/
