@@ -1,0 +1,42 @@
+# Implementation Plan
+
+Klip side of the Kiro Crew app. Do not commit. Depends on `proactive-mode` and `docs/14-voice-conversation.md` (built). The Crew app (`.kiro/specs/crew-app`) can be built in parallel once task 2 is done, against the fake peer in task 6.2.
+
+- [ ] 1. Confirm the seams (read, then record in `design.md` if any differ)
+  - [ ] 1.1 `bridge-server.ts` hello/token/line handling, `protocol.ts` `parseLine`, `proactive/service.ts` tip queue and gates, `voice.ts` speaker priorities, `policy.ts` `observeOnly`
+    - _Requirements: 2, 4, 6, 7_
+- [ ] 2. Pure logic
+  - [ ] 2.1 `shared/crew-link.ts`: schema, `parseCrewLine`, `plainText`, `sessionUrl`, `coalesce`, caps
+    - _Requirements: 3.1 to 3.5, 4.5, 4.6_
+  - [ ] 2.2 Property tests (fast-check): rejects off-schema whole, sanitize idempotent and capped, coalesce keeps unanswered approvals, `sessionUrl` accepts only plain ids
+    - _Requirements: 9.1, 9.3, 9.5_
+- [ ] 3. Policy
+  - [ ] 3.1 `crewOrigin`, `crewMayAct` in `PolicyContext`; look-only branch reuse; `run_free` cap
+    - _Requirements: 7.3, 7.4_
+  - [ ] 3.2 Property tests: crew origin never allows input without `crewMayAct`; never more permissive than `ask_risky`; unset flags change nothing
+    - _Requirements: 9.4_
+- [ ] 4. Server
+  - [ ] 4.1 `main/crew-link.ts` (`CrewLinkServer`): socket, token, hello timeout, one peer, bad-line drop
+    - _Requirements: 1.2, 1.3, 2.1 to 2.6_
+  - [ ] 4.2 Socket tests in a temp dir: wrong token, silent peer, second peer, oversize line, wrong version, modes 0700/0600
+    - _Requirements: 9.6_
+  - [ ] 4.3 Property test: no message sequence produces an action request, a setting change or an `allow` without a user answer
+    - _Requirements: 9.2_
+- [ ] 5. Wiring
+  - [ ] 5.1 Events to tips (`source: 'crew'`), separate cap, coalescing, Open in Kiro Crew
+    - _Requirements: 4_
+  - [ ] 5.2 Relayed approval card (click only, 60 s dismiss, no text beyond tool and summary)
+    - _Requirements: 5_
+  - [ ] 5.3 `say` / `ask` with gates and rate limits; voice queue
+    - _Requirements: 6_
+  - [ ] 5.4 `delegate`: firm card, ghost choice, **Let it click and type**, `Controller.startDelegatedTask`, one at a time, 3 per hour, result text
+    - _Requirements: 7_
+- [ ] 6. Settings and tooling
+  - [ ] 6.1 Settings → Kiro Crew page, IPC with schema, status text, Disconnect, audit entries
+    - _Requirements: 1, 8_
+  - [ ] 6.2 `scripts/crew-link-peer.mjs`: a fake Crew peer for manual runs (hello, send one of each kind, print replies). No Crew needed.
+    - _Requirements: 9.6_
+- [ ] 7. Docs
+  - [ ] 7.1 D49 in `docs/02-high-level-design.md`; README sentence; `FACTS` and site numbers if counts change; security steering gets rule 9 (the link) only after the decision is accepted
+    - _Requirements: all_
+- [ ] 8. Checkpoint: `npm run typecheck`, `npm test`, `uv run pytest` pass; manual run with the fake peer on a real Mac: event bubble, spoken line, approval card, delegate card with Esc during the task

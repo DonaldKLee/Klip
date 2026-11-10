@@ -41,6 +41,8 @@ Settings → Voice, **Talk with Klip** (off by default):
 
 One thing at a time, by priority: approval, then tip, then reply. A more important cue cuts off a less important one; the cut-off reply is still in the chat. Only the newest reply per agent is queued.
 
+**Read aloud.** Every finished reply has a Read aloud button next to Copy (it shows on hover). It works with voice conversation off, uses the voice picked in Settings → Voice, says the reply as plain words (code, links and tables left out, up to 2,000 characters), and never listens afterwards. Pressing it again, the pill's Stop, Esc or Stop all ends it. The renderer sends only a session id and a message id; main looks the text up, so the renderer can't make Klip say something else. An approval or tip still cuts in over it when voice conversation is on. The same rules as above apply: text goes in on stdin, and nothing is stored.
+
 ## 4. Rules (enforced in code)
 
 1. **Same doors as a click.** Every spoken answer calls `resolveApproval`, `proactive.choose`, `proactive.dismiss`, `proactive.submitDetails` or `sendPrompt`. The policy engine, the 60-second expiry (security rule 5) and look-only rules apply unchanged. Voice adds no new way to act.

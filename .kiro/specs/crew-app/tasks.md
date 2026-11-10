@@ -1,0 +1,49 @@
+# Implementation Plan
+
+Moves to the new public repo `klip-crew-app` (same account as Klip) with this `.kiro/specs/crew-app` folder. Requires a Kiro Crew install to settle task 1. Do not commit in the Klip repo.
+
+- [ ] 1. Settle the unproven points first (one sitting each; record date and result in `docs/15-kiro-crew-app.md` section 8)
+  - [ ] 1.1 C1: scaffold with `kirocrew app init klip`, install from a local path, enable, see the trust prompt. Then try the repo-as-registry install
+    - _Requirements: 1.1, 1.3, 1.4_
+  - [ ] 1.2 C2 and C3: a minimal backend that connects to the gateway WebSocket with the declared events and prints `chat_done` / `subagent_done` for a normal chat, and tries to open a Unix socket under `~/Library/Application Support`. Decide: process backend or `backend.hooks`
+    - _Requirements: 3.1, 2.1_
+  - [ ] 1.3 C4 and C6: with `sessionApproval` granted, print an `approval` event payload and resolve one. Fix `permissions.api` to the routes actually needed
+    - _Requirements: 3.5, 3.7, 8.2_
+  - [ ] 1.4 C5: a stub MCP server with one tool loads in a Crew agent; note the approval behavior
+    - _Requirements: 4.1_
+  - [ ] 1.5 Update `design.md` and this plan with what was found; cut features whose check failed (see the fallbacks in `docs/15-kiro-crew-app.md`)
+- [ ] 2. Protocol and pure logic
+  - [ ] 2.1 `backend/linkproto.py` (schema, `plain_text`, framing) and `tests/protocol-vectors.json` shared with Klip
+    - _Requirements: 9.3_
+  - [ ] 2.2 `event_to_link` with Hypothesis tests (caps, no command text, filters, minimum run length)
+    - _Requirements: 3.2 to 3.5, 9.3_
+- [ ] 3. Relay
+  - [ ] 3.1 Link client with backoff; hello; version and busy handling
+    - _Requirements: 2.1 to 2.4_
+  - [ ] 3.2 Gateway event subscription and mapping to link events; approvals in and out
+    - _Requirements: 3_
+  - [ ] 3.3 `relay.sock` local server, id rewriting, delegate limits
+    - _Requirements: 5.4_
+  - [ ] 3.4 `tests/fake_klip.py` and relay tests against it
+    - _Requirements: 9.2_
+- [ ] 4. MCP server
+  - [ ] 4.1 `mcp/klip_mcp.py` with the four tools, structured errors, description text
+    - _Requirements: 4_
+  - [ ] 4.2 Tests: JSON-RPC framing, each tool, each error, `klip_unreachable`
+    - _Requirements: 9.2_
+- [ ] 5. Skill, agent, status page
+  - [ ] 5.1 `skills/klip/SKILL.md`, `agents/klip-helper.json`
+    - _Requirements: 5.1, 5.3, 6_
+  - [ ] 5.2 `backend/server.py` routes; `ui/` page; build and commit `ui/dist/index.mjs`
+    - _Requirements: 7_
+- [ ] 6. Manifest, permissions test, packaging
+  - [ ] 6.1 `app.json`, `app-registry.json`, icon, hero, screenshot; test that fails on permissions not in Requirement 8
+    - _Requirements: 1, 8, 9.1_
+  - [ ] 6.2 README: trust warning first, install paths, the Connect step in Klip, what is and is not verified
+    - _Requirements: 1.3, 1.4_
+- [ ] 7. End to end on a real Mac (with Klip built from the `crew-link` spec)
+  - [ ] 7.1 Run a Crew chat; Klip bubbles and speaks when it finishes. Record the demo clip
+  - [ ] 7.2 `klip_ask` answered by voice; `klip_delegate` look-only with Esc during the task
+  - [ ] 7.3 Walk the review checklist; file the App Store listing request
+    - _Requirements: 1.6, 9.1, 9.5_
+- [ ] 8. Checkpoint: `pytest` passes; `kirocrew app install` and `enable` clean on a second Mac or a fresh `KIROCREW_HOME`
