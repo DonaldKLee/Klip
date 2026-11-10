@@ -12,13 +12,16 @@
  * While a ghost holds the mouse and keyboard, the screen gets a faint tint in its color and
  * a pill that says how to stop it. Overlays are kept out of screenshots, so the agent never
  * sees any of this.
+ *
+ * While Klip talks, or has the microphone on for an answer, a second pill says so, with Stop.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { WORKING, type GhostState } from '@shared/ghost-state'
 import { DESKTOP_GHOST_SIZE, onDesktop } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
-import type { ApprovalRequest, SessionView } from '@shared/ipc'
+import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
+import { MicIcon } from '../shared/icons'
 import { Ghost } from '../ghost/Ghost'
 import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
@@ -178,6 +181,7 @@ export function Overlay() {
   return (
     <>
       {holder && <ControlTint session={holder} quickKey={snap.shortcuts.quickBar} />}
+      {snap.voice && snap.voice.state !== 'idle' && <VoicePill voice={snap.voice} session={snap.sessions.find((s) => s.id === snap.voice.sessionId) ?? snap.sessions[0] ?? null} />}
       <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
         {snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
           <GhostActor
@@ -204,6 +208,40 @@ export function Overlay() {
         ))}
       </div>
     </>
+  )
+}
+
+/**
+ * Klip is talking or listening. Shown the whole time the microphone is on for an answer,
+ * so listening is never invisible, with a Stop that turns it off at once.
+ */
+function VoicePill({ voice, session }: { voice: VoiceView; session: SessionView | null }) {
+  const who = session?.name ?? 'Klip'
+  const listening = voice.state === 'listening'
+  const title = listening ? (voice.heard ? `Heard: “${voice.heard}”` : 'Listening…') : voice.state === 'thinking' ? 'Got it' : `${who} is talking`
+  return (
+    <div className="voice" data-look={session?.look} data-hit role="status" aria-live="polite" style={{ '--level': listening ? voice.level : 0 } as CSSProperties}>
+      <span className="voice__mic" aria-hidden="true">
+        {listening && <span className="voice__ring" />}
+        {listening ? <MicIcon /> : <SpeakerIcon />}
+      </span>
+      <span className="voice__text">
+        <span className="voice__who">{title}</span>
+        {voice.line && <span className="voice__line">{voice.line}</span>}
+      </span>
+      <button type="button" className="voice__stop" onClick={() => void window.kirogo.hushVoice()}>
+        Stop
+      </button>
+    </div>
+  )
+}
+
+function SpeakerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
   )
 }
 

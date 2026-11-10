@@ -14,6 +14,7 @@ import type { Attachment } from './attachments'
 import type { ProactiveMood, Proposal, Recipe } from './recipes'
 import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
+import type { VoiceOption, VoiceSettings } from './voice'
 import type { Personality } from './traits'
 import type { SkillInfo } from './skills'
 
@@ -91,6 +92,26 @@ export interface ApprovalRequest {
   expiresAt: number
   /** The text a `type` action will type. Only while the card is up; never stored or logged. */
   preview?: string
+  /** An ask Full access doesn't waive. Only a click answers it, never a spoken yes. */
+  firm?: boolean
+}
+
+/** Talking with Klip, for the overlay pill and Settings → Voice. */
+export interface VoiceView {
+  settings: VoiceSettings
+  /** What Klip is doing with its voice right now. */
+  state: 'idle' | 'speaking' | 'listening' | 'thinking'
+  /** The helper it's speaking for, if any. */
+  sessionId: string | null
+  /** What it said last, or what it's waiting for an answer to. */
+  line: string | null
+  /** What it heard so far while listening. */
+  heard: string
+  /** Microphone level 0..1 while listening. */
+  level: number
+  /** The English voices macOS has, for the picker. */
+  voices: VoiceOption[]
+  problem: string | null
 }
 
 export interface Point {
@@ -199,6 +220,8 @@ export interface DictationEvent {
   /** Set once, when the utterance ends. */
   final: boolean
   error: string | null
+  /** Something to show while it gets ready (the first-time model download). */
+  note?: string
 }
 
 export interface WardrobeState {
@@ -237,6 +260,7 @@ export interface AppSnapshot {
   labs: Labs
   /** The chime and the banner for "needs you" (Settings → Notifications). */
   notify: { sound: boolean; banner: boolean }
+  voice: VoiceView
   /** Klip opens when the user logs in. `approval`: macOS wants the user to allow it in Login Items. */
   login: { on: boolean; approval: boolean }
   /** The user's own agent skills: whether ghosts use them, and what each CLI has (shared/skills.ts). */
@@ -459,6 +483,12 @@ export interface KiroGoApi {
   stopDictation(): Promise<void>
   cancelDictation(): Promise<void>
   onDictation(listener: (event: DictationEvent) => void): () => void
+  /** Settings → Voice; checked with parseVoiceSettings in main. */
+  setVoice(patch: Partial<VoiceSettings>): Promise<void>
+  /** Say a sample line in the chosen voice. */
+  testVoice(): Promise<void>
+  /** Stop talking and listening now (the pill's Stop, Esc). */
+  hushVoice(): Promise<void>
   // Quick bar only
   hideQuickBar(): void
   resizeQuickBar(height: number): void

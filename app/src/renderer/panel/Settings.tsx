@@ -14,26 +14,28 @@ import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
 import { Profile } from './Profile'
 import { Routines } from './Routines'
-import { BoltIcon, CrewIcon, LockIcon, ExternalIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { VoicePage } from './VoicePage'
+import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'agent' | 'app' | 'approvals' | 'proactive' | 'mac' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'approvals' | 'proactive' | 'voice' | 'mac' | 'labs'
 
 const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
   agent: { title: 'Agent', about: 'Name, color, role and how each agent works. Pick one to edit it.', Icon: PencilIcon },
   app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with, and how much of its limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   proactive: { title: 'Tips', about: 'Klip offers a hand when it can help: once, at a good moment, and less often each time you say no.', Icon: SparkleIcon },
+  voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
   mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
 }
 
 const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: 'Agents', pages: ['agent', 'app', 'approvals'] },
-  { label: 'Klip', pages: ['proactive', 'mac', 'labs'] },
+  { label: 'Klip', pages: ['proactive', 'voice', 'mac', 'labs'] },
 ]
 
 export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void }) {
@@ -152,6 +154,8 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
       return <ApprovalsPage snap={snap} />
     case 'proactive':
       return <TipsPage snap={snap} />
+    case 'voice':
+      return <VoicePage snap={snap} />
     case 'mac':
       return (
         <>

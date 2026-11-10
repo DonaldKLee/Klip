@@ -19,6 +19,15 @@ dependencies = [
     "pyobjc-framework-EventKit>=11.0; sys_platform == 'darwin'",
 ]
 
+[project.optional-dependencies]
+# Klip's voice: on-device speech to text. Small enough to run beside an agent CLI
+# (a 75 MB model, int8 on the CPU, loaded only while someone is talking).
+voice = [
+    "faster-whisper==1.2.1",
+    "sounddevice==0.5.6",
+    "numpy==2.5.4",
+]
+
 [project.scripts]
 ghost-hands = "ghost_hands.server:main"
 

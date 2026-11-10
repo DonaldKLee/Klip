@@ -276,7 +276,12 @@ def main() -> None:
         sense()
         return
     if "--dictate" in sys.argv[1:]:
-        from .dictation import main as dictate
+        # Default: the on-device speech model (needs the `voice` extra). `--engine=apple` is the
+        # fallback that uses macOS Speech Recognition and needs no extra download.
+        if "--engine=apple" in sys.argv[1:]:
+            from .dictation import main as dictate
+        else:
+            from .local_dictation import main as dictate
 
         dictate()
         return

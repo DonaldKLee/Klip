@@ -1,30 +1,59 @@
 /**
- * Voice dictation: runs `python -m ghost_hands --dictate` (Apple's Speech framework, on
- * this Mac) on first use and relays its transcript to the panel and the quick bar.
- * Dictation only produces text for the user's own message box; it never types into
- * other apps, so it needs no policy decision.
+ * Voice in: runs `python -m ghost_hands --dictate` on first use and relays its transcript.
+ * The default engine is a small speech model on this Mac (faster-whisper, int8, CPU), which
+ * needs only microphone access. KLIP_DICTATION_ENGINE=apple uses macOS Speech Recognition.
+ *
+ * Two owners share the one helper: the panel and the quick bar (`ui`, push to talk) and
+ * Klip's voice (`voice`, listening for a short answer). A `ui` start takes the microphone
+ * from `voice`. Dictation only produces text for Klip itself; it never types into other
+ * apps, so it needs no policy decision.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { join } from 'node:path'
 import { systemPreferences } from 'electron'
 import type { DictationEvent } from '@shared/ipc'
 import { childEnv } from './env'
 import { ghostHandsDir, pythonEnv } from './ghost-hands'
+
+export type DictationOwner = 'ui' | 'voice'
+
+export interface ListenOptions {
+  /** Stop on a pause, and give up after `waitS` if nobody speaks. */
+  endpoint?: boolean
+  waitS?: number
+  maxS?: number
+}
 
 const IDLE: DictationEvent = { state: 'idle', text: '', level: 0, final: false, error: null }
 
 export class DictationHost {
   private child: ChildProcess | null = null
   private event: DictationEvent = IDLE
+  private owner: DictationOwner = 'ui'
+  /** A takeover sent `cancel`: the idle that answers it belongs to the old owner. */
+  private swallowIdle = 0
 
   constructor(
     private uv: () => string | null,
-    private onEvent: (event: DictationEvent) => void,
+    private onEvent: (event: DictationEvent, owner: DictationOwner) => void,
   ) {}
 
-  async start(): Promise<void> {
-    if (this.event.state === 'listening' || this.event.state === 'starting') return
+  get busy(): boolean {
+    return this.event.state === 'listening' || this.event.state === 'starting' || this.event.state === 'finishing'
+  }
+
+  get currentOwner(): DictationOwner | null {
+    return this.busy ? this.owner : null
+  }
+
+  async start(options: ListenOptions = {}, owner: DictationOwner = 'ui'): Promise<void> {
+    if (this.busy) {
+      // Push to talk always wins over Klip waiting for an answer.
+      if (!(owner === 'ui' && this.owner === 'voice')) return
+      this.swallowIdle += 1
+      this.send({ cmd: 'cancel' })
+    }
+    this.owner = owner
     // Electron asks for the microphone itself, so macOS names Klip in the prompt.
     if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') await systemPreferences.askForMediaAccess('microphone')
     if (systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
@@ -34,15 +63,18 @@ export class DictationHost {
     const child = this.ensure()
     if (!child) return
     this.push({ ...IDLE, state: 'starting' })
-    this.send('start')
+    this.send({ cmd: 'start', ...(options.endpoint ? { endpoint: true, waitS: options.waitS ?? 8, maxS: options.maxS ?? 20 } : {}) })
   }
 
-  stop(): void {
-    if (this.event.state === 'listening' || this.event.state === 'starting') this.send('stop')
+  stop(owner?: DictationOwner): void {
+    if (owner && owner !== this.owner) return
+    if (this.event.state === 'listening' || this.event.state === 'starting') this.send({ cmd: 'stop' })
   }
 
-  cancel(): void {
-    if (this.event.state !== 'idle') this.send('cancel')
+  /** With an owner, only that owner's listening is cancelled. */
+  cancel(owner?: DictationOwner): void {
+    if (owner && owner !== this.owner) return
+    if (this.event.state !== 'idle') this.send({ cmd: 'cancel' })
   }
 
   dispose(): void {
@@ -50,30 +82,34 @@ export class DictationHost {
     this.child = null
   }
 
-  private send(cmd: string): void {
-    this.child?.stdin?.write(JSON.stringify({ cmd }) + '\n')
+  private send(msg: Record<string, unknown>): void {
+    this.child?.stdin?.write(JSON.stringify(msg) + '\n')
   }
 
   private push(event: DictationEvent): void {
     this.event = event
-    this.onEvent(event)
+    this.onEvent(event, this.owner)
   }
 
   private ensure(): ChildProcess | null {
     if (this.child) return this.child
     const uv = this.uv()
     if (!uv) {
-      this.push({ ...IDLE, error: 'Dictation needs Klip’s desktop tools. Finish setup first.' })
+      this.push({ ...IDLE, error: 'Voice needs Klip’s desktop tools. Finish setup first.' })
       return null
     }
     const dir = ghostHandsDir()
+    const apple = process.env.KLIP_DICTATION_ENGINE === 'apple'
+    // `--extra voice` installs the speech model's packages into ghost-hands' environment on first use.
+    const args = ['run', '--quiet', '--directory', dir, ...(apple ? [] : ['--extra', 'voice']), 'python', '-m', 'ghost_hands', '--dictate', ...(apple ? ['--engine=apple'] : [])]
     // PYTHONPATH as for the MCP server: some setups hide the venv's editable-install .pth file.
-    const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--dictate'], { env: childEnv(pythonEnv()), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(uv, args, { env: childEnv({ ...pythonEnv(), HF_HUB_DISABLE_TELEMETRY: '1', HF_HUB_DISABLE_PROGRESS_BARS: '1' }), stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     let buffer = ''
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => {
       buffer += chunk
+      if (buffer.length > 1_000_000) buffer = ''
       let nl: number
       while ((nl = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, nl)
@@ -86,10 +122,12 @@ export class DictationHost {
     child.on('close', (code, signal) => {
       if (this.child !== child) return
       this.child = null
+      this.swallowIdle = 0
+      // The helper leaves on its own after a few quiet minutes to free the model's memory.
       if (this.event.state !== 'idle' || signal) {
         // macOS ends a process that asks for speech access without a usage description.
         const blocked = signal === 'SIGABRT' || signal === 'SIGKILL'
-        this.push({ ...IDLE, error: blocked ? 'macOS didn’t let Klip use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition, then try again.' : `Dictation stopped unexpectedly${code ? ` (code ${code})` : ''}.` })
+        this.push({ ...IDLE, error: blocked ? 'macOS didn’t let Klip use the microphone or speech recognition. Allow it in System Settings, Privacy & Security, then try again.' : `Voice stopped unexpectedly${code ? ` (code ${code})` : ''}.` })
       }
     })
     return child
@@ -102,25 +140,33 @@ export class DictationHost {
     } catch {
       return
     }
+    if (!msg || typeof msg !== 'object') return
     const text = typeof msg.text === 'string' ? msg.text.slice(0, 4000) : ''
     switch (msg.type) {
       case 'state':
         if (msg.state === 'listening' || msg.state === 'finishing' || msg.state === 'idle') {
+          if (msg.state === 'idle' && this.swallowIdle > 0) {
+            this.swallowIdle -= 1
+            return
+          }
           // "idle" right after a final keeps the final text visible until the next start.
           this.push({ ...this.event, state: msg.state, level: msg.state === 'listening' ? this.event.level : 0, final: msg.state === 'idle' ? this.event.final : false })
         }
+        break
+      case 'note':
+        this.push({ ...this.event, note: text.slice(0, 200) })
         break
       case 'partial':
         this.push({ ...this.event, text, final: false, error: null })
         break
       case 'final':
-        this.push({ ...this.event, text, final: true, level: 0 })
+        this.push({ ...this.event, text, final: true, level: 0, note: '' })
         break
       case 'level':
         if (typeof msg.value === 'number' && Number.isFinite(msg.value)) this.push({ ...this.event, level: Math.min(1, Math.max(0, msg.value)) })
         break
       case 'error':
-        this.push({ ...IDLE, error: typeof msg.message === 'string' ? msg.message.slice(0, 300) : 'Dictation failed.' })
+        this.push({ ...IDLE, error: typeof msg.message === 'string' ? msg.message.slice(0, 300) : 'Voice failed.' })
         break
     }
   }

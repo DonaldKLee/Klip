@@ -44,6 +44,8 @@ import type { Backend } from './backends/types'
 import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
 import { DictationHost } from './dictation'
+import { VoiceHost } from './voice'
+import { SaySpeaker, listVoices } from './speak'
 import { locateUv, probe, serverSpec } from './ghost-hands'
 import { Session, makeBackend, type SessionRecord, type Task } from './session'
 import { Store, type ChatRecord } from './store'
@@ -163,6 +165,9 @@ export class Controller {
   private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null, pause: null }
   private dictation: DictationHost
   private dictationListening = false
+  /** Talking with Klip: off until the user turns it on in Settings → Voice. */
+  private voice!: VoiceHost
+  private speaker = new SaySpeaker()
 
   constructor() {
     const data = app.getPath('userData')
@@ -214,11 +219,36 @@ export class Controller {
     })
     this.dictation = new DictationHost(
       () => this.uv,
-      (event) => {
+      (event, owner) => {
+        // Klip's own listening for an answer stays in main; push to talk goes to the windows.
+        if (owner === 'voice') return this.voice.onDictation(event)
         this.dictationListening = event.state === 'listening' || event.state === 'starting'
+        if (event.state === 'starting') this.voice.userTalking()
         this.windows.broadcast(CH.dictation, event)
       },
     )
+    this.voice = new VoiceHost(
+      this.store.get<unknown>('voice', {}),
+      this.speaker,
+      {
+        listen: (options) => void this.dictation.start(options, 'voice'),
+        cancel: () => this.dictation.cancel('voice'),
+        busy: () => this.dictation.currentOwner === 'ui',
+      },
+      {
+        approvalPending: (id) => [...this.sessions.values()].some((s) => s.approvals.current?.id === id),
+        approve: (id, approved) => this.resolveApproval(id, approved),
+        nudgeShown: (id) => this.proactive.view().nudge?.id === id,
+        chooseNudge: (id, choice) => this.proactive.choose(id, choice),
+        nudgeDetails: () => this.proactive.view().details,
+        submitDetails: (id, text) => void this.proactive.submitDetails(id, text),
+        dismissNudge: (id) => this.proactive.dismiss(id, 'later'),
+        send: (id, text) => this.sendPrompt(id, text),
+      },
+      () => this.emit(true),
+      (settings) => this.store.set('voice', settings),
+    )
+    void listVoices().then((voices) => this.voice.setVoices(voices))
     this.loadSessions()
     const warn = (code: string) => console.warn(`proactive: ${code}`)
     this.offRecord = new OffRecordChats(join(data, 'proactive-tmp'), makeBackend)
@@ -575,6 +605,7 @@ export class Controller {
     this.practiceKit?.dispose()
     this.usage.dispose()
     this.menuBar?.dispose()
+    this.voice.hush()
     this.dictation.dispose()
     for (const s of this.sessions.values()) {
       this.abort(s.id, 'quit')
@@ -622,6 +653,7 @@ export class Controller {
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
       notify: this.notify,
+      voice: this.voice.view(),
       models: this.models.all(),
       usage: this.usage.all(),
       usageSpend: this.usage.spends(),
@@ -680,6 +712,8 @@ export class Controller {
       const t0 = performance.now()
       const snap = this.snapshot()
       this.meter?.build(performance.now() - t0)
+      // Voice speaks what just appeared: an approval, a tip, a finished reply.
+      this.voice.observe(snap.sessions, snap.proactive.nudge)
       this.windows.broadcastWith(CH.snapshot, (kind) => {
         const payload = project(snap, kind)
         this.meter?.send(kind, payload)
@@ -1226,6 +1260,8 @@ export class Controller {
     const s = this.sessions.get(sessionId)
     const task = s?.task
     if (!s || !task || task.aborted) return
+    // Taking control back quiets Klip too (tenet 2).
+    this.voice.hush()
     task.aborted = true
     this.abortedAt.set(s.id, performance.now())
     this.bridge.send(s.id, { type: 'abort', reason })
@@ -1687,12 +1723,12 @@ export class Controller {
 
   /** Press to talk, press again to send: the quick bar sends when the transcript is final. */
   private dictateShortcut(): void {
-    if (this.windows.quickBarVisible() && this.dictationListening) this.dictation.stop()
+    if (this.windows.quickBarVisible() && this.dictationListening) this.dictation.stop('ui')
     else this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: true }))
   }
 
   hideQuickBar(): void {
-    this.dictation.cancel()
+    this.dictation.cancel('ui')
     this.windows.hideQuickBar()
   }
 
@@ -1714,11 +1750,23 @@ export class Controller {
   }
 
   stopDictation(): void {
-    this.dictation.stop()
+    this.dictation.stop('ui')
   }
 
   cancelDictation(): void {
-    this.dictation.cancel()
+    this.dictation.cancel('ui')
+  }
+
+  setVoice(patch: unknown): void {
+    this.voice.setSettings(patch)
+  }
+
+  testVoice(): void {
+    this.voice.test()
+  }
+
+  hushVoice(): void {
+    this.voice.hush()
   }
 
   setOverlayInteractive(webContentsId: number, v: unknown): void {
@@ -1801,7 +1849,7 @@ export class Controller {
       this.record(item)
       task.idle?.pause()
       this.notifyNeedsYou(s, msg.action)
-      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason, approvalPreview(msg.action, verdict, msg.preview))
+      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason, approvalPreview(msg.action, verdict, msg.preview), Date.now(), verdict.firm === true)
       task.idle?.resume()
       if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
       this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })

@@ -451,33 +451,39 @@
 /* ---- Name tag: who this ghost is, floating above it ---- */
 
 .overlay__ghost,
-.control {
+.control,
+.voice {
   /* Each look's color, for its name tag accents and the control tint. */
   --look: #e4dcfb;
 }
 
 .overlay__ghost[data-look='frost'],
-.control[data-look='frost'] {
+.control[data-look='frost'],
+.voice[data-look='frost'] {
   --look: #7ed5fc;
 }
 
 .overlay__ghost[data-look='ember'],
-.control[data-look='ember'] {
+.control[data-look='ember'],
+.voice[data-look='ember'] {
   --look: #fdc36d;
 }
 
 .overlay__ghost[data-look='moss'],
-.control[data-look='moss'] {
+.control[data-look='moss'],
+.voice[data-look='moss'] {
   --look: #aff6a3;
 }
 
 .overlay__ghost[data-look='dusk'],
-.control[data-look='dusk'] {
+.control[data-look='dusk'],
+.voice[data-look='dusk'] {
   --look: #c8a8fb;
 }
 
 .overlay__ghost[data-look='rose'],
-.control[data-look='rose'] {
+.control[data-look='rose'],
+.voice[data-look='rose'] {
   --look: #f9a8c9;
 }
 
@@ -928,5 +934,99 @@
   .control__pill,
   .control__dot {
     animation: none;
+  }
+}
+
+/* ---- Voice: Klip is talking, or the microphone is on for an answer ---- */
+
+/* Below the control pill's spot, so both can show at once. Always visible while the mic is on. */
+.voice {
+  position: fixed;
+  top: 92px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(560px, calc(100% - 32px));
+  padding: 6px 6px 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--look) 55%, var(--line-strong));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  box-shadow: var(--shadow-2);
+  color: var(--text-1);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+  translate: -50% 0;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.voice__mic {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--look);
+}
+
+.voice__mic svg {
+  position: relative;
+  width: 16px;
+  height: 16px;
+}
+
+/* The ring grows with the microphone level, so you can see it hears you. */
+.voice__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--look) 28%, transparent);
+  scale: calc(0.6 + var(--level, 0) * 0.8);
+  transition: scale 80ms linear;
+}
+
+.voice__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.voice__who {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.voice__line {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voice__stop {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice__stop:hover {
+  background: var(--surface-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice,
+  .voice__ring {
+    animation: none;
+    transition: none;
   }
 }

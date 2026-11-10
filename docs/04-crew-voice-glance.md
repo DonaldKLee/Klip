@@ -19,7 +19,7 @@ Klip was a chat panel beside a ghost. These four features make it something you 
 
 `⌥⇧Space` opens the bar already listening; press it again (or Return) to stop and send. The mic button (⌘D) in the bar and in the panel composer dictates into the text box without sending, so you can edit first.
 
-- **Engine:** Apple's Speech framework in `ghost_hands/dictation.py`, run as `python -m ghost_hands --dictate`. On-device recognition is required whenever the Mac supports it (`requiresOnDeviceRecognition`), with automatic punctuation. Audio is never written to disk.
+- **Engine:** a small speech model on this Mac (faster-whisper `base.en`, int8) in `ghost_hands/local_dictation.py`, run as `python -m ghost_hands --dictate`. It needs only the microphone permission. Apple's Speech framework (`ghost_hands/dictation.py`) remains as `KLIP_DICTATION_ENGINE=apple`. It was the default until its permission prompt was found to hang in a child process (D47, `docs/14-voice-conversation.md`). Audio is never written to disk.
 - **Protocol:** NDJSON over the helper's stdio. Commands `start`, `stop`, `cancel`; events `state`, `partial`, `final`, `level`, `error`. `main/dictation.ts` starts the helper on first use and relays events to the window that started dictation.
 - **Permissions:** Electron asks for the microphone first, so the prompt names Klip. The helper asks for Speech Recognition. If macOS ends the helper for a missing usage description, the UI explains how to allow it.
 - **Boundary:** dictation only fills Klip's own text boxes. It never types into other apps, so security rule 1 (no input without a policy decision) is untouched.
