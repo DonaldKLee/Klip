@@ -84,6 +84,7 @@ const api: KiroGoApi = {
   setVoice: (patch) => ipcRenderer.invoke(CH.setVoice, patch),
   testVoice: () => ipcRenderer.invoke(CH.testVoice),
   hushVoice: () => ipcRenderer.invoke(CH.hushVoice),
+  readAloud: (sessionId, messageId) => ipcRenderer.invoke(CH.readAloud, sessionId, messageId),
   hideQuickBar: () => ipcRenderer.send(CH.hideQuickBar),
   resizeQuickBar: (height) => ipcRenderer.send(CH.resizeQuickBar, height),
   openPanel: (id) => ipcRenderer.invoke(CH.openPanel, id),

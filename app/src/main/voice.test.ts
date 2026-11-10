@@ -213,3 +213,42 @@ describe('VoiceHost', () => {
     expect(t.host.view().state).toBe('idle')
   })
 })
+
+describe('Read aloud', () => {
+  it('reads a whole reply as plain words, with voice off, and never listens after', async () => {
+    const t = setup({ on: false })
+    t.host.read('s1', 'm7', '## Steps\n\n1. Open **Settings**.\n2. See [the guide](https://example.com).\n\n```sh\nrm -rf x\n```')
+    expect(t.speaker.said).toEqual(['Steps Open Settings. See the guide.'])
+    expect(t.host.view()).toMatchObject({ state: 'speaking', reading: 'm7', sessionId: 's1' })
+    t.speaker.end()
+    await t.flush()
+    expect(t.listener.listens).toBe(0)
+    expect(t.host.view()).toMatchObject({ state: 'idle', reading: null })
+  })
+
+  it('asking again for the same reply stops it; another reply takes over', () => {
+    const t = setup({ on: false })
+    t.host.read('s1', 'm1', 'First.')
+    t.host.read('s1', 'm2', 'Second.')
+    expect(t.speaker.said).toEqual(['First.', 'Second.'])
+    expect(t.host.view().reading).toBe('m2')
+    t.host.read('s1', 'm2', 'Second.')
+    expect(t.speaker.said).toHaveLength(2)
+    expect(t.host.view()).toMatchObject({ state: 'idle', reading: null })
+  })
+
+  it('reads at most what say takes in one go', () => {
+    const t = setup({ on: false })
+    t.host.read('s1', 'm1', 'Word. '.repeat(1000))
+    expect(t.speaker.said[0]!.length).toBeLessThanOrEqual(2000)
+  })
+
+  it('an approval cuts in over a reply being read aloud', () => {
+    const t = setup({ on: true, approveByVoice: true })
+    t.speaker.end()
+    t.host.read('s1', 'm1', 'A long reply.')
+    t.ask('a9')
+    expect(t.speaker.said.at(-1)).toContain('Yes or no?')
+    expect(t.host.view().reading).toBeNull()
+  })
+})

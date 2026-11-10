@@ -77,6 +77,7 @@ export const CH = {
   setVoice: 'kirogo:set-voice',
   testVoice: 'kirogo:test-voice',
   hushVoice: 'kirogo:hush-voice',
+  readAloud: 'kirogo:read-aloud',
   hideQuickBar: 'kirogo:hide-quick-bar',
   resizeQuickBar: 'kirogo:resize-quick-bar',
   quickBarShown: 'kirogo:quick-bar-shown',

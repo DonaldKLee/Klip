@@ -119,14 +119,16 @@ export function validateName(raw: string, look: LookId, remembered: RememberedLo
  * using the mouse and keyboard, asking for approval, or offering the nudge the user turned
  * proactive mode on for, is always visible (tenet 1).
  */
-export function visibleOnDesktop(g: { hidden: boolean; hasDesktop: boolean; asking: boolean; possessing: boolean; nudging?: boolean }, allHidden: boolean): boolean {
-  if (g.asking || g.nudging || (g.hasDesktop && g.possessing)) return true
+export function visibleOnDesktop(g: { hidden: boolean; hasDesktop: boolean; asking: boolean; possessing: boolean; nudging?: boolean; working?: boolean }, allHidden: boolean): boolean {
+  // Holding the mouse and keyboard keeps it out for the whole task, not only during each
+  // click or keystroke, so a hidden agent never works the screen unseen between actions.
+  if (g.asking || g.nudging || (g.hasDesktop && (g.possessing || g.working))) return true
   return !g.hidden && !allHidden
 }
 
 /** visibleOnDesktop for a session. `nudgeHelperId` is the helper showing a proactive nudge, if any. */
-export function onDesktop(s: { id: string; hidden: boolean; hasDesktop: boolean; approval: unknown; ghost: GhostState }, allHidden: boolean, nudgeHelperId: string | null | undefined): boolean {
-  return visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost), nudging: nudgeHelperId === s.id }, allHidden)
+export function onDesktop(s: { id: string; hidden: boolean; hasDesktop: boolean; taskRunning?: boolean; approval: unknown; ghost: GhostState }, allHidden: boolean, nudgeHelperId: string | null | undefined): boolean {
+  return visibleOnDesktop({ hidden: s.hidden, hasDesktop: s.hasDesktop, asking: Boolean(s.approval), possessing: isPossessing(s.ghost), nudging: nudgeHelperId === s.id, working: s.taskRunning === true }, allHidden)
 }
 
 /** The ghost's box on the desktop: small enough to sit in a corner without covering much. */

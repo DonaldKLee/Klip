@@ -107,6 +107,16 @@ describe('renaming and hiding', () => {
       }),
     )
   })
+
+  it('a hidden agent holding the desktop stays visible for its whole task, between actions too', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), (hidden, all, possessing) => {
+        expect(visibleOnDesktop({ hidden, hasDesktop: true, asking: false, possessing, working: true }, all)).toBe(true)
+        // Not holding the desktop, working alone doesn't override hiding.
+        if (hidden || all) expect(visibleOnDesktop({ hidden, hasDesktop: false, asking: false, possessing: false, working: true }, all)).toBe(false)
+      }),
+    )
+  })
 })
 
 describe('changing color', () => {

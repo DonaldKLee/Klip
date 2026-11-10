@@ -105,6 +105,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setVoice: [obj],
   testVoice: [],
   hushVoice: [],
+  readAloud: [id, id],
   hideQuickBar: [],
   resizeQuickBar: [num],
   openPanel: [opt(orNull(id))],

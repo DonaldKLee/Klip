@@ -14,14 +14,14 @@
  * - Team up (crew, Labs): the helper leads, and may hand parts of the task to other helpers.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
 import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
 import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { CrewIcon, ExpandIcon, EyeIcon, MicIcon, SendIcon, StopIcon } from '../shared/icons'
+import { CloseIcon, CrewIcon, ExpandIcon, EyeIcon, MicIcon, PlusIcon, SendIcon, StopIcon, TimerIcon } from '../shared/icons'
 import { isReady } from '../shared/setup'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { AttachmentChips } from '../shared/AttachmentChips'
@@ -39,6 +39,16 @@ export function QuickBar() {
   const [draft, setDraft] = useState('')
   const [mode, setMode] = useState<Mode>('task')
   const [studySeconds, setStudySeconds] = useState<StudySeconds>(30)
+  // The + menu of other ways to ask. Closing it puts focus back on the +.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const plusRef = useRef<HTMLButtonElement>(null)
+  const closeMenu = () => {
+    setMenuOpen(false)
+    plusRef.current?.focus()
+  }
+  useEffect(() => {
+    if (menuOpen) requestAnimationFrame(() => document.querySelector<HTMLElement>('#qb-modes-menu [role="menuitemradio"]')?.focus())
+  }, [menuOpen])
   const [sent, setSent] = useState<{ id: string; at: number } | null>(null)
   const [sending, setSending] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -157,7 +167,8 @@ export function QuickBar() {
     const meta = e.metaKey && !e.altKey && !e.ctrlKey
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (dictation.listening) dictation.cancel()
+      if (menuOpen) closeMenu()
+      else if (dictation.listening) dictation.cancel()
       else window.kirogo.hideQuickBar()
     } else if (meta && /^[1-5]$/.test(e.key)) {
       e.preventDefault()
@@ -212,6 +223,13 @@ export function QuickBar() {
   const holder = snap.desktopHolderId ? sessions.find((s) => s.id === snap.desktopHolderId) : undefined
   // A question about "this" or "here" is probably about the screen: offer that mode.
   const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
+  // Other ways to ask, behind the +. Each says in a line how it differs.
+  const modes: { id: Exclude<Mode, 'task'>; name: string; help: string; Icon: () => ReactNode; key?: string; look?: boolean }[] = [
+    { id: 'glance', name: 'About my screen', help: 'Takes one look at your screen now and answers. It can’t click or type.', Icon: EyeIcon, key: '⌘G', look: true },
+    { id: 'study', name: 'Study this', help: `Watches your screen for 15 to 60 seconds while you show it something, then explains it. ${STUDY_LIMIT}`, Icon: TimerIcon, look: true },
+    ...(snap.labs.crew ? [{ id: 'crew' as const, name: 'Team up', help: 'This agent leads and can hand parts of the task to your other agents.', Icon: CrewIcon, key: '⌘E' }] : []),
+  ]
+  const active = modes.find((m) => m.id === mode) ?? null
 
   return (
     <div
@@ -300,7 +318,7 @@ export function QuickBar() {
               title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
               onClick={() => pick(s.id)}
             >
-              <Ghost look={s.look} status={s.ghost.status} costume={null} size={22} badge={false} />
+              <Ghost look={s.look} status={s.ghost.status} costume={null} size={26} badge={false} />
               <span className="qb__ghost-name">{s.name}</span>
               {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
             </button>
@@ -308,19 +326,76 @@ export function QuickBar() {
         </div>
         <div className="qb__modes" role="group" aria-label="Mode">
           {target && <RemoteToggle snap={snap} session={target} className="qb__mode qb__mode--remote" off={mode === 'glance' || mode === 'study'} onToggle={remote} />}
-          <button type="button" className="qb__mode qb__mode--glance" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
-            <EyeIcon /> About my screen
-          </button>
-          <button type="button" className="qb__mode qb__mode--glance" aria-pressed={mode === 'study'} title={`Watch the screen for a while and teach what it showed. ${STUDY_LIMIT}`} onClick={() => setMode((m) => (m === 'study' ? 'task' : 'study'))}>
-            <EyeIcon /> Study this
-          </button>
-          {snap?.labs.crew && (
-            <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Team up: this agent leads and can hand parts to your other agents (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
-              <CrewIcon /> Team up
+          {/* The mode in use shows as a chip; click it to go back to a plain message. */}
+          {active && (
+            <button type="button" className={`qb__mode qb__mode--chip${active.look ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${active.name} is on. Click to turn it off.`} onClick={() => setMode('task')}>
+              <active.Icon /> {active.name}
+              <CloseIcon />
             </button>
           )}
+          <button
+            ref={plusRef}
+            type="button"
+            className="qb__plus"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls="qb-modes-menu"
+            aria-label="More ways to ask"
+            title="More ways to ask"
+            data-suggest={suggestScreen && !active ? true : undefined}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <PlusIcon />
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div
+          id="qb-modes-menu"
+          className="qb__menu"
+          role="menu"
+          aria-label="Ways to ask"
+          onKeyDown={(e) => {
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+            const i = items.indexOf(document.activeElement as HTMLElement)
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              closeMenu()
+            }
+          }}
+        >
+          {modes.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={mode === m.id}
+              className="qb__menu-item"
+              data-look={m.look || undefined}
+              onClick={() => {
+                setMode((cur) => (cur === m.id ? 'task' : m.id))
+                closeMenu()
+              }}
+            >
+              <span className="qb__menu-icon">
+                <m.Icon />
+              </span>
+              <span className="qb__menu-text">
+                <span className="qb__menu-name">
+                  {m.name}
+                  {m.key && <kbd>{m.key}</kbd>}
+                </span>
+                <span className="qb__menu-help">{m.help}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {mode === 'study' && (
         <div className="qb__study" role="group" aria-label="How long to watch">

@@ -21,7 +21,7 @@ import { WORKING, type GhostState } from '@shared/ghost-state'
 import { DESKTOP_GHOST_SIZE, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, onDesktop, peekTuck, type PeekEdge } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
-import { MicIcon } from '../shared/icons'
+import { MicIcon, SpeakerIcon } from '../shared/icons'
 import { Ghost } from '../ghost/Ghost'
 import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
@@ -87,17 +87,34 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
   const state = useRef<{ pos: Pos | null; tween: Tween | null; lean: number; lastPos: Pos | null }>({ pos: null, tween: null, lean: 0, lastPos: null })
   const dragRef = useRef(dragging)
   dragRef.current = dragging
+  // Whether the ghost is where it is meant to be: not being dragged and not on its way.
+  const [arrived, setArrived] = useState(true)
+  const arrivedRef = useRef(true)
+  const markArrived = (v: boolean) => {
+    if (arrivedRef.current === v) return
+    arrivedRef.current = v
+    setArrived(v)
+  }
 
-  // Retarget from wherever the ghost is right now, so a new destination never jumps.
-  const key = `${Math.round(dest.to.x)},${Math.round(dest.to.y)}`
+  // Retarget from wherever the ghost is right now, so a new destination never jumps. Letting
+  // go of a drag always restarts the trip, even when the destination is the same spot as before.
+  const key = `${Math.round(dest.to.x)},${Math.round(dest.to.y)},${dragging ? 'drag' : ''}`
   useEffect(() => {
     const s = state.current
+    if (dragRef.current) return
     if (!s.pos || reducedMotion()) {
       s.pos = dest.to
       s.tween = null
+      markArrived(true)
+      return
+    }
+    if (Math.hypot(s.pos.x - dest.to.x, s.pos.y - dest.to.y) < 0.5) {
+      s.tween = null
+      markArrived(true)
       return
     }
     s.tween = makeTween(s.pos, dest.to, performance.now(), dest.ms ?? travelMs(s.pos, dest.to))
+    markArrived(false)
     // Only a new destination restarts the trip; ms rides along with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
@@ -109,10 +126,14 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
       if (dragRef.current) {
         s.pos = dragRef.current
         s.tween = null
+        markArrived(false)
       } else if (s.tween) {
         const { pos, done } = sample(s.tween, now)
         s.pos = pos
-        if (done) s.tween = null
+        if (done) {
+          s.tween = null
+          markArrived(true)
+        }
       }
       if (s.pos) {
         const vx = s.lastPos ? s.pos.x - s.lastPos.x : 0
@@ -127,7 +148,7 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  return { outer, lean, current: () => state.current.pos }
+  return { outer, lean, arrived, current: () => state.current.pos }
 }
 
 type Effect = { id: string; kind: 'ripple' | 'keys'; at: Pos; label?: string }
@@ -235,15 +256,6 @@ function VoicePill({ voice, session }: { voice: VoiceView; session: SessionView 
   )
 }
 
-function SpeakerIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" />
-      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
-    </svg>
-  )
-}
-
 /** Klip has the mouse and keyboard: a faint tint at the edges, and how to stop it or add to it. */
 function ControlTint({ session, quickKey }: { session: SessionView; quickKey: string | null }) {
   const next = session.queued[0]
@@ -315,12 +327,15 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   // At rest: no work, question, tip or drag. A resting agent tucks into its edge.
   const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
   const dest = destination(ghost, session.home, resting)
-  // Peek mode: an agent with nothing to say or do tucks into its edge, head first. Anything
-  // real (work, a question, a tip, a drag) brings it fully out and upright.
-  const tucked = resting
+  const motion = useGhostMotion(dest, drag)
+  // An agent with nothing to say or do tucks into its edge, head first, but only once it is
+  // actually there: anywhere else (dropped mid-screen, on its way home) its whole body shows.
+  // Anything real (work, a question, a tip, a drag) brings it fully out and upright.
+  const tucked = resting && motion.arrived
+  // Dragged or still on its way: no dangling feet and no shadow until it lands.
+  const inFlight = Boolean(drag) || !motion.arrived
   const tuckState = tucked ? (hovered ? 'peek' : 'in') : undefined
   const tuckStyle = { '--tuck': `${peekTuck(PEEK_SHOWN)}px`, '--tuck-hover': `${peekTuck(PEEK_HOVER_SHOWN)}px`, '--tuck-scale': PEEK_SCALE } as CSSProperties
-  const motion = useGhostMotion(dest, drag)
   const { effects, remove } = useEffects(ghost)
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -386,7 +401,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
           </span>
         ))}
 
-      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-tucked={tucked ? peekEdge : undefined} data-edge={nearEdge} data-low={low || undefined}>
+      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-tucked={tucked ? peekEdge : undefined} data-flight={inFlight || undefined} data-edge={nearEdge} data-low={low || undefined}>
         {session.unread && !working && <span className="overlay__unread" aria-label="unread reply" />}
         {cue && !nudge && !approval && <span className="overlay__cue" role="status" title={cue} aria-label={cue} />}
 
@@ -416,7 +431,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={inFlight ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
           </div>
           </div>

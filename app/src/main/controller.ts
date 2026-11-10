@@ -1779,6 +1779,14 @@ export class Controller {
     this.voice.hush()
   }
 
+  /** Read aloud: one finished reply from an agent, looked up here so the renderer never chooses the text. */
+  readAloud(sessionId: unknown, messageId: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    const m = s && typeof messageId === 'string' ? s.messages.find((x) => x.id === messageId) : undefined
+    if (!s || !m || m.role !== 'ghost' || m.streaming || !m.text.trim()) return
+    this.voice.read(s.id, m.id, m.text)
+  }
+
   setOverlayInteractive(webContentsId: number, v: unknown): void {
     this.windows.setInteractive(webContentsId, v === true)
   }

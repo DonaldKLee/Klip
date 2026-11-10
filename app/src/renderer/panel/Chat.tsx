@@ -10,7 +10,7 @@ import { Ghost } from '../ghost/Ghost'
 import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { AttachmentChips } from '../shared/AttachmentChips'
-import { BoltIcon, CheckIcon, CopyIcon, CrewIcon, CursorIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
+import { BoltIcon, CheckIcon, CopyIcon, CrewIcon, CursorIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, SpeakerIcon, StopIcon } from '../shared/icons'
 import { useAttachments } from '../shared/useAttachments'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
@@ -256,7 +256,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                     <div className="message__prose" data-streaming={m.streaming || undefined}>
                       <Markdown text={m.text} />
                     </div>
-                    {!m.streaming && m.text.trim() !== '' && <CopyReply text={m.text} />}
+                    {!m.streaming && m.text.trim() !== '' && (
+                      <div className="message__actions">
+                        <CopyReply text={m.text} />
+                        <ReadAloud sessionId={session.id} messageId={m.id} reading={snap.voice.reading === m.id} />
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -563,6 +568,20 @@ function ApprovalCard({ approval, session, who, composerEmpty }: { approval: App
   )
 }
 
+/**
+ * Reads a reply out loud with the Mac's own voice (Settings → Voice picks which). It works
+ * whether or not Klip's voice conversation is on, never listens afterwards, and the same
+ * button stops it. Main finds the text from the message id, so only an id crosses over.
+ */
+function ReadAloud({ sessionId, messageId, reading }: { sessionId: string; messageId: string; reading: boolean }) {
+  return (
+    <button type="button" className="message__copy message__read" data-copied={reading || undefined} aria-pressed={reading} onClick={() => void window.kirogo.readAloud(sessionId, messageId)} aria-label={reading ? 'Stop reading aloud' : 'Read reply aloud'}>
+      {reading ? <StopIcon /> : <SpeakerIcon />}
+      {reading ? 'Stop' : 'Read aloud'}
+    </button>
+  )
+}
+
 /** Copies a reply's text (its Markdown, which reads fine as plain text) and says so for two seconds. */
 function CopyReply({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
@@ -580,7 +599,7 @@ function CopyReply({ text }: { text: string }) {
     }
   }
   return (
-    <button type="button" className="message__copy" onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy reply'}>
+    <button type="button" className="message__copy" data-copied={copied || undefined} onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy reply'}>
       {copied ? <CheckIcon /> : <CopyIcon />}
       {copied ? 'Copied' : 'Copy'}
     </button>

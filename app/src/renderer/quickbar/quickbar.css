@@ -177,9 +177,10 @@ body,
 
 .qb__tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
 }
@@ -192,12 +193,23 @@ body,
   min-width: 0;
 }
 
+/* The agents give way first: the modes keep to the right and never sit on top of them. */
+.qb__ghosts {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.qb__modes {
+  flex: none;
+  margin-left: auto;
+}
+
 .qb__ghost,
 .qb__mode {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 34px;
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -251,8 +263,158 @@ body,
 }
 
 .qb__mode svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
+}
+
+/* The mode in use, with an × to turn it off. */
+.qb__mode--chip svg:last-child {
+  width: 13px;
+  height: 13px;
+  margin-left: 2px;
+  opacity: 0.7;
+}
+
+/* + opens the other ways to ask. */
+.qb__plus {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    rotate var(--dur) var(--ease-out);
+}
+
+.qb__plus svg {
+  width: 18px;
+  height: 18px;
+}
+
+.qb__plus:hover,
+.qb__plus[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  color: var(--text-1);
+}
+
+.qb__plus[aria-expanded='true'] {
+  rotate: 45deg;
+}
+
+.qb__plus[data-suggest] {
+  border-color: color-mix(in srgb, var(--hue-observe) 55%, transparent);
+  color: var(--observe-text);
+}
+
+/* In the flow, not floating: the window is exactly as tall as its content. */
+.qb__menu {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  animation: qb-menu-in var(--dur) var(--ease-out);
+}
+
+@keyframes qb-menu-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+.qb__menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qb__menu-item:hover,
+.qb__menu-item:focus-visible {
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+}
+
+.qb__menu-item[aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+}
+
+.qb__menu-item[data-look][aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--hue-observe) 45%, transparent);
+  background: color-mix(in srgb, var(--hue-observe) 16%, transparent);
+}
+
+.qb__menu-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  color: var(--text-2);
+}
+
+.qb__menu-item[data-look] .qb__menu-icon {
+  color: var(--observe-text);
+}
+
+.qb__menu-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.qb__menu-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qb__menu-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.qb__menu-name kbd {
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+}
+
+.qb__menu-help {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  line-height: var(--leading-tight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qb__menu,
+  .qb__plus {
+    animation: none;
+    transition: none;
+  }
 }
 
 .qb__mode[aria-pressed='true'] {

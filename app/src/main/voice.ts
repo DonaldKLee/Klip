@@ -9,7 +9,7 @@
  */
 
 import type { DictationEvent, NudgeView, VoiceView } from '@shared/ipc'
-import { EMPTY_WATCH, parseAnswer, parseVoiceSettings, voiceCues, type Cue, type VoiceOption, type VoiceSettings, type VoiceWatch, type WatchedSession } from '@shared/voice'
+import { EMPTY_WATCH, parseAnswer, parseVoiceSettings, spokenSummary, voiceCues, type Cue, type VoiceOption, type VoiceSettings, type VoiceWatch, type WatchedSession } from '@shared/voice'
 import type { ListenOptions } from './dictation'
 
 export interface Speaker {
@@ -40,6 +40,9 @@ export interface VoiceActions {
 const PRIORITY: Record<Exclude<Cue['kind'], 'resolved'>, number> = { approval: 0, nudge: 1, reply: 2 }
 type SpokenCue = Exclude<Cue, { kind: 'resolved' }>
 
+/** How much of a reply Read aloud says: `say` takes at most this much in one go. */
+export const READ_ALOUD_MAX = 2000
+
 export const TEST_LINE = 'Hi, I’m Klip. Ask me something, or answer me with yes or no.'
 
 export class VoiceHost {
@@ -53,6 +56,8 @@ export class VoiceHost {
   private level = 0
   private problem: string | null = null
   private voices: VoiceOption[] = []
+  /** Read aloud on request: whose reply, and which one. */
+  private reading: { sessionId: string; messageId: string } | null = null
 
   constructor(
     saved: unknown,
@@ -70,12 +75,13 @@ export class VoiceHost {
     return {
       settings: this.settings,
       state: c ? c.phase : 'idle',
-      sessionId: c?.cue ? (c.cue.kind === 'nudge' ? c.cue.helperId : c.cue.sessionId) : null,
+      sessionId: c?.cue ? (c.cue.kind === 'nudge' ? c.cue.helperId : c.cue.sessionId) : (this.reading?.sessionId ?? null),
       line: this.line,
       heard: this.heard,
       level: this.level,
       voices: this.voices,
       problem: this.problem,
+      reading: this.reading?.messageId ?? null,
     }
   }
 
@@ -118,9 +124,31 @@ export class VoiceHost {
     })
   }
 
+  /**
+   * Read one reply aloud because the user asked, whether or not voice is on. It never
+   * listens afterwards. Asking again for the same reply stops it.
+   */
+  read(sessionId: string, messageId: string, markdown: string): void {
+    const again = this.reading?.messageId === messageId
+    this.hush()
+    if (again) return
+    const line = spokenSummary(markdown, READ_ALOUD_MAX)
+    if (!line) return
+    const token = ++this.token
+    this.current = { cue: null, phase: 'speaking', token }
+    this.reading = { sessionId, messageId }
+    this.line = line
+    this.problem = null
+    this.onChange()
+    void this.speaker.say(line, this.settings.voice, this.settings.rate).finally(() => {
+      if (this.current?.token === token) this.done()
+    })
+  }
+
   /** Stop talking and listening, and forget what was waiting to be said. */
   hush(): void {
     this.queue = []
+    this.reading = null
     const c = this.current
     this.current = null
     this.token++
@@ -179,6 +207,8 @@ export class VoiceHost {
     const c = this.current?.cue
     // Something more important cuts in. What it cut off stays readable in the chat.
     if (c && PRIORITY[cue.kind] < PRIORITY[c.kind]) this.interrupt()
+    // A reply read aloud on request gives way to a question or a tip; a new reply waits for it.
+    else if (this.reading && cue.kind !== 'reply' && this.settings.on) this.interrupt()
     const at = this.queue.findIndex((q) => PRIORITY[q.kind] > PRIORITY[cue.kind])
     this.queue.splice(at < 0 ? this.queue.length : at, 0, cue)
     // Only the newest reply per helper is worth saying.
@@ -190,6 +220,7 @@ export class VoiceHost {
     const c = this.current
     if (!c) return
     this.current = null
+    this.reading = null
     this.token++
     if (c.phase === 'speaking') this.speaker.stop()
     if (c.phase === 'listening') this.listener.cancel()
@@ -224,6 +255,7 @@ export class VoiceHost {
 
   private done(): void {
     this.current = null
+    this.reading = null
     this.level = 0
     this.onChange()
     this.next()

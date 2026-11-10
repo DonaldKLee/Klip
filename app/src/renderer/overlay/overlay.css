@@ -98,6 +98,15 @@
   translate: var(--tuck-hover) 0;
 }
 
+/* Dragged or on its way to its edge: no shadow until it lands. */
+.overlay__ghost .ghost__sprite {
+  transition: filter 240ms var(--ease-out);
+}
+
+.overlay__ghost[data-flight] .ghost__sprite {
+  filter: none;
+}
+
 /* The dots sit on the part of the ghost that shows, whichever way it is turned. */
 .overlay__ghost[data-tucked='top'] :is(.overlay__unread, .overlay__cue) {
   top: auto;

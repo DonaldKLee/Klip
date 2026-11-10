@@ -112,6 +112,8 @@ export interface VoiceView {
   /** The English voices macOS has, for the picker. */
   voices: VoiceOption[]
   problem: string | null
+  /** The reply being read aloud on request (Read aloud), by message id. */
+  reading: string | null
 }
 
 export interface Point {
@@ -493,6 +495,8 @@ export interface KiroGoApi {
   testVoice(): Promise<void>
   /** Stop talking and listening now (the pill's Stop, Esc). */
   hushVoice(): Promise<void>
+  /** Read one of an agent's replies aloud, or stop if that one is being read. Works with voice off. */
+  readAloud(sessionId: string, messageId: string): Promise<void>
   // Quick bar only
   hideQuickBar(): void
   resizeQuickBar(height: number): void

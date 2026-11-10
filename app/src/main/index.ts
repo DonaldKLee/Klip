@@ -133,6 +133,7 @@ app.whenReady().then(async () => {
   handle('setVoice', (_e, patch) => c.setVoice(patch))
   handle('testVoice', () => c.testVoice())
   handle('hushVoice', () => c.hushVoice())
+  handle('readAloud', (_e, sessionId, messageId) => c.readAloud(sessionId, messageId))
   handle('openPanel', (_e, id) => c.openPanel(id))
   on('hideQuickBar', () => c.hideQuickBar())
   on('resizeQuickBar', (_e, h) => c.resizeQuickBar(h as number))

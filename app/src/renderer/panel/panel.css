@@ -494,12 +494,23 @@
   }
 }
 
-/* A reply's Copy button: quiet until the reply is hovered or focused. */
+/*
+ * A reply's Copy button: hidden until the reply is hovered, or reached with the keyboard.
+ * It keeps its space, so nothing shifts when it appears, and stays up while it says Copied.
+ */
+/* Copy and Read aloud sit side by side under a reply. */
+.message__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0 28px;
+}
+
 .message__copy {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin: var(--space-1) 0 0 28px;
+  margin: 0;
   padding: 2px var(--space-2);
   border: 0;
   border-radius: var(--radius-full);
@@ -508,12 +519,21 @@
   font: inherit;
   font-size: var(--text-caption);
   cursor: pointer;
-  opacity: 0.7;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .message:hover .message__copy,
-.message__copy:focus-visible {
+.message__copy:focus-visible,
+.message__copy[data-copied],
+.message__copy[aria-pressed='true'] {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message__copy {
+    transition: none;
+  }
 }
 
 .message__copy svg {

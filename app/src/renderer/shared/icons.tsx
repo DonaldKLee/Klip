@@ -78,6 +78,22 @@ export const CursorIcon = () => (
   </svg>
 )
 
+/** Read aloud / Klip is talking. */
+export const SpeakerIcon = () => (
+  <svg {...base}>
+    <path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" />
+    <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+  </svg>
+)
+
+/** Study: watching for a while. */
+export const TimerIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="13.5" r="7" />
+    <path d="M12 10v3.5l2.5 1.5M10 3.5h4" />
+  </svg>
+)
+
 export const PlusIcon = () => (
   <svg {...base}>
     <path d="M12 5.5v13M5.5 12h13" />
