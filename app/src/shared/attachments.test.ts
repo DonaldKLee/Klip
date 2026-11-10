@@ -26,6 +26,26 @@ describe('safeFileName', () => {
     )
   })
 
+  it('never leaves two dots in a row, even inside a name or where a long name is cut', () => {
+    // Found by the property above, which failed about once in a hundred runs on "SW0ez$..ar".
+    expect(safeFileName('SW0ez$..ar', 5)).toBe('6-SW0ez_.ar')
+    expect(safeFileName('a....b.pdf', 0)).toBe('1-a.b.pdf')
+    // A cut that lands just before a dot must not glue two dots together.
+    const cutOnDot = `${'a'.repeat(69)}.${'b'.repeat(30)}.pdf`
+    expect(safeFileName(cutOnDot, 0).includes('..')).toBe(false)
+    expect(safeFileName(`x.${'e'.repeat(250)}`, 0).length).toBeLessThanOrEqual(90)
+  })
+
+  it('never contains two dots in a row, for any name built from dots and a few other characters', () => {
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom('.', '.', 'a', '_', '-', '$', ' ', '/'), { maxLength: 200 }).map((c) => c.join('')), fc.nat({ max: 20 }), (raw, i) => {
+        const name = safeFileName(raw, i)
+        expect(name.includes('..')).toBe(false)
+        expect(name.length).toBeLessThanOrEqual(90)
+      }),
+    )
+  })
+
   it('strips paths and keeps a readable name and extension', () => {
     expect(safeFileName('/Users/katie/Downloads/My Résumé.pdf', 0)).toBe('1-My_R_sum_.pdf')
     expect(safeFileName('../../etc/passwd', 2)).toBe('3-passwd')

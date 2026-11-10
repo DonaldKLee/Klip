@@ -481,3 +481,38 @@ def test_observe_notes_an_active_app_with_no_window_here():
 def test_observe_has_no_note_when_the_active_app_is_in_view():
     act, _, _ = make()
     assert "note" not in act.observe().summary
+
+
+@pytest.mark.parametrize("text", ["x\r", "x\r\n", "x\u2028", "x\u0085", "x\v", "x\f", "x\u2029", "x\n"])
+def test_every_kind_of_line_break_is_reported_to_the_policy(text):
+    act, _, bridge = make(focused=text_field("Amount", 10, 10))
+    act.type_text(text)
+    assert bridge.requests[-1]["hasNewline"] is True
+
+
+def test_text_without_a_line_break_is_reported_as_such():
+    act, _, bridge = make(focused=text_field("Amount", 10, 10))
+    act.type_text("42.10")
+    assert bridge.requests[-1]["hasNewline"] is False
+
+
+def test_keys_stop_if_focus_turns_out_to_be_a_password_field():
+    # Same race as the terminal case: the app was behind another when Klip decided, so a
+    # password field only shows up as focus once it is in front. Security rule 4.
+    act, desktop, bridge = make(focused=None)
+    seen = iter([None, text_field("Password", 10, 10, secure=True)])
+    desktop.focused_element = lambda pid=None: (next(seen), BROWSER)
+    with pytest.raises(ToolError) as err:
+        act.press_keys("a")
+    assert err.value.code == ErrorCode.SECURE_FIELD
+    assert desktop.synthesized == []
+
+
+@pytest.mark.parametrize("keys", ["a", "return", "tab", "cmd+v", "space"])
+def test_no_key_reaches_a_password_field_that_took_focus_late(keys):
+    act, desktop, _ = make(focused=None)
+    seen = iter([None, text_field("Password", 10, 10, secure=True)])
+    desktop.focused_element = lambda pid=None: (next(seen), BROWSER)
+    with pytest.raises(ToolError):
+        act.press_keys(keys)
+    assert desktop.synthesized == []

@@ -1,0 +1,19 @@
+{
+  "name": "policy-auditor",
+  "description": "Read-only security reviewer for Klip. Checks the policy engine, bridge and ghost-hands actuator against .kiro/steering/security.md and reports violations with file and line. Never edits.",
+  "prompt": "file://./prompts/policy-auditor.md",
+  "tools": ["read"],
+  "resources": [
+    "file://.kiro/steering/security.md",
+    "file://.kiro/steering/product.md",
+    "file://docs/02-high-level-design.md"
+  ],
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "match": ["**"], "effect": "allow" },
+      { "capability": "fs_write", "match": ["**"], "effect": "deny" },
+      { "capability": "shell", "match": ["**"], "effect": "deny" }
+    ]
+  },
+  "welcomeMessage": "Policy auditor ready. Read-only: I report, I never edit."
+}

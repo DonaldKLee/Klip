@@ -120,8 +120,8 @@ Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-
 ## Tests
 
 ```sh
-cd ghost-hands && uv run python -m pytest   # 166 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
-cd app && npm test                          # 523 tests (60 files): policy, protocol, ghost state machine, tips, recipes, backend parsers, skills
+cd ghost-hands && uv run python -m pytest   # 202 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
+cd app && npm test                          # 576 tests (64 files): policy, protocol, ghost state machine, tips, recipes, backend parsers, skills
 cd app && npm run typecheck
 ```
 
@@ -135,7 +135,7 @@ Property-based tests use Hypothesis and fast-check. No test moves the real mouse
 | `app/src/shared` | Pure, tested logic: protocol schemas, policy engine, ghost state machine, achievements, helper templates |
 | `app/src/renderer` | Overlay (the ghosts) and panel (chat, Tasks, Style, Settings, New helper) |
 | `ghost-hands/src/ghost_hands` | MCP server; `core/` is pure logic, `macos/` is the only code that touches macOS |
-| `.kiro/` | Steering docs and hooks used to build this with Kiro |
+| `.kiro/` | Specs, steering docs, hooks and custom agents (`policy-auditor`, `spec-auditor`, `test-smith`) used to build this with Kiro |
 | `docs/assets/ghost-sticker-sheet.png` | Source art for every ghost and status icon |
 
 ## License

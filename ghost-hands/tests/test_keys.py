@@ -42,3 +42,20 @@ def test_unknown_keys_are_rejected(word):
 def test_needs_exactly_one_main_key(text):
     with pytest.raises(ToolError):
         parse_combo(text)
+
+
+# Security rule 1: the policy engine must hear about every character that can submit a form.
+# `type_char` presses Return for "\n" only; any other line break goes out as a Unicode string,
+# which many apps treat as Return too. Found by the policy-auditor agent.
+from ghost_hands.core.keys import LINE_BREAKS, has_line_break  # noqa: E402
+
+
+@given(st.text(), st.sampled_from(sorted(LINE_BREAKS)), st.integers(min_value=0, max_value=50))
+def test_any_line_break_anywhere_is_reported(text, brk, at):
+    at = min(at, len(text))
+    assert has_line_break(text[:at] + brk + text[at:])
+
+
+@given(st.text().filter(lambda t: not any(c in LINE_BREAKS for c in t)))
+def test_text_without_a_line_break_is_not_reported(text):
+    assert not has_line_break(text)

@@ -1,0 +1,66 @@
+{
+  "name": "test-smith",
+  "description": "Writes property-based and unit tests for Klip's pure logic (fast-check in app/src/shared, Hypothesis in ghost-hands/tests). Can edit test files only and run only the test commands. Cannot touch the policy engine, bridge or actuator.",
+  "prompt": "file://./prompts/test-smith.md",
+  "tools": [
+    "read",
+    "write",
+    "shell"
+  ],
+  "resources": [
+    "file://.kiro/steering/testing.md",
+    "file://.kiro/steering/tech.md",
+    "file://.kiro/steering/security.md"
+  ],
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_read",
+        "match": [
+          "**"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "app/src/**/*.test.ts",
+          "app/src/**/*.test.tsx",
+          "ghost-hands/tests/**"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "match": [
+          "app/src/shared/policy.ts",
+          "app/src/shared/protocol.ts",
+          "app/src/main/bridge-server.ts",
+          "ghost-hands/src/ghost_hands/bridge.py",
+          "ghost-hands/src/ghost_hands/actions.py"
+        ],
+        "effect": "deny"
+      },
+      {
+        "capability": "shell",
+        "match": [
+          "npm --prefix app exec -- vitest --root app --run*",
+          "npm --prefix app run -s typecheck",
+          "uv run --directory ghost-hands python -m pytest*"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "shell",
+        "match": [
+          "rm *",
+          "sudo *",
+          "git push*",
+          "git commit*"
+        ],
+        "effect": "deny"
+      }
+    ]
+  },
+  "welcomeMessage": "Test smith ready. I write tests; I do not change safety code."
+}

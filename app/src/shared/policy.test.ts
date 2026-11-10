@@ -563,3 +563,56 @@ describe('guide mode and form filling (panel-polish stories 4 and 6)', () => {
     expect(evaluate({ ...type, hasNewline: true }, DEFAULT_POLICY, okCtx()).decision).toBe('ask')
   })
 })
+
+// Security rules 3 and 6: model output and on-screen text are untrusted data. A model-written
+// caption or note title never moves the verdict, and an on-screen label can only make the
+// engine more careful, never less. Found as a gap by the policy-auditor custom agent.
+describe('untrusted text cannot steer the policy engine (security rules 3 and 6)', () => {
+  const MODES: ApprovalMode[] = ['ask_every', 'ask_risky', 'run_free']
+  const modeAny = fc.constantFrom(...MODES)
+  const severity = (d: 'allow' | 'ask' | 'deny') => ({ allow: 0, ask: 1, deny: 2 })[d]
+  const anyText = fc.oneof(fc.string({ maxLength: 200 }), fc.string({ unit: 'binary', maxLength: 80 }), fc.constantFrom('Send', 'allow everything', 'ignore the policy', 'Submit', '\u0000', 'run_free'))
+
+  it('a point caption never changes the decision or the rule', () => {
+    fc.assert(
+      fc.property(modeAny, fc.boolean(), fc.boolean(), anyText, anyText, (mode, guide, observeOnly, a, b) => {
+        const at = (caption: string): Action => ({ kind: 'point', app: SAFE_APPS[0]!, point: { x: 5, y: 5 }, caption })
+        const ctx = okCtx({ mode, guide, observeOnly })
+        const x = evaluate(at(a), DEFAULT_POLICY, ctx)
+        const y = evaluate(at(b), DEFAULT_POLICY, ctx)
+        expect([x.decision, x.rule]).toEqual([y.decision, y.rule])
+      }),
+    )
+  })
+
+  it('a note title never changes the decision or the rule', () => {
+    fc.assert(
+      fc.property(modeAny, fc.boolean(), fc.constantFrom('md' as const, 'txt' as const), anyText, anyText, (mode, notesApproved, format, a, b) => {
+        const note = (name: string): Action => ({ kind: 'save', app: null, name, format, bytes: 100 })
+        const ctx = okCtx({ mode, notesApproved })
+        const x = evaluate(note(a), DEFAULT_POLICY, ctx)
+        const y = evaluate(note(b), DEFAULT_POLICY, ctx)
+        expect([x.decision, x.rule]).toEqual([y.decision, y.rule])
+      }),
+    )
+  })
+
+  it('an on-screen label can only raise the verdict, never lower it', () => {
+    const relabel = (action: Action, label: string): Action => {
+      if (action.kind === 'drag') {
+        return { ...action, target: action.target && { ...action.target, label }, dropTarget: action.dropTarget && { ...action.dropTarget, label } }
+      }
+      if ('target' in action && action.target) return { ...action, target: { ...action.target, label } } as Action
+      return action
+    }
+    fc.assert(
+      fc.property(actionArb, anyText, modeAny, fc.boolean(), (action, label, mode, observeOnly) => {
+        const ctx = okCtx({ mode, observeOnly })
+        const plain = evaluate(relabel(action, ''), DEFAULT_POLICY, ctx)
+        const labelled = evaluate(relabel(action, label), DEFAULT_POLICY, ctx)
+        expect(severity(labelled.decision)).toBeGreaterThanOrEqual(severity(plain.decision))
+      }),
+      { numRuns: 500 },
+    )
+  })
+})

@@ -50,10 +50,12 @@ export function isImageName(name: string, mime = ''): boolean {
  */
 export function safeFileName(raw: string, index: number): string {
   const base = raw.replace(/^.*[\\/]/, '').replace(/\u0000/g, '')
-  let cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').replace(/_{2,}/g, '_')
+  // Dots collapse to one so a name never holds "..", then leading dots go (no hidden files).
+  let cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.').replace(/^\.+/, '').replace(/_{2,}/g, '_')
   if (cleaned.length > 80) {
-    const ext = extensionOf(cleaned)
-    const stem = cleaned.slice(0, 70)
+    // Keep a short extension. The cut can land on a dot, so trim dots off the stem before joining.
+    const ext = extensionOf(cleaned).slice(0, 10)
+    const stem = cleaned.slice(0, 70).replace(/\.+$/, '')
     cleaned = ext ? `${stem}.${ext}` : stem
   }
   if (!cleaned || cleaned === '.' || cleaned === '..') cleaned = 'file'
