@@ -24,7 +24,8 @@ export type Trigger =
   | { on: 'state'; state: Exclude<ActivityState, 'unknown'>; forMin?: number; from?: ActivityState[] }
   | { on: 'app'; bundleId: string }
   | { on: 'title'; bundleId: string; contains: string }
-  | { on: 'agent'; agent: AgentName; event: 'stop' | 'waiting' }
+  /** `afterMin`: only once an agent has been waiting this long (a `waiting` event). Without it, the trigger fires the moment the event arrives. */
+  | { on: 'agent'; agent: AgentName; event: 'stop' | 'waiting'; afterMin?: number }
   | { on: 'time'; at: string; days: Weekday[] }
   | { on: 'calendar'; minutesBefore: number }
   | { on: 'meeting'; edge: 'start' | 'end' }
@@ -159,8 +160,14 @@ function trigger(v: unknown): Trigger {
       const contains = text(o, 'contains', 64, 2).toLowerCase()
       return { on: 'title', bundleId: bundle(o, 'bundleId', true), contains }
     }
-    case 'agent':
-      return { on: 'agent', agent: oneOf(o.agent, 'agent', ['claude', 'codex', 'helper', 'any'] as const), event: oneOf(o.event, 'event', ['stop', 'waiting'] as const) }
+    case 'agent': {
+      const t: Trigger = { on: 'agent', agent: oneOf(o.agent, 'agent', ['claude', 'codex', 'helper', 'any'] as const), event: oneOf(o.event, 'event', ['stop', 'waiting'] as const) }
+      if (o.afterMin !== undefined) {
+        if (t.event !== 'waiting') throw new Invalid('afterMin only goes with the waiting event')
+        t.afterMin = int(o, 'afterMin', 1, 60)
+      }
+      return t
+    }
     case 'time':
       return { on: 'time', at: time(o, 'at'), days: days(o.days, 'days') }
     case 'calendar':
@@ -334,7 +341,8 @@ export type TriggerEvent =
   | { type: 'state'; state: ActivityState; prev: ActivityState; forMin: number }
   | { type: 'app'; bundleId: string }
   | { type: 'title'; recipeIds: readonly string[] }
-  | { type: 'agent'; agent: 'claude' | 'codex' | 'helper'; event: 'stop' | 'waiting' }
+  /** `waitedMin`: whole minutes an agent has waited (0 = it just started). `count`: how many agents wait, when several are combined into this one event. */
+  | { type: 'agent'; agent: 'claude' | 'codex' | 'helper'; event: 'stop' | 'waiting'; waitedMin?: number; count?: number }
   | { type: 'time'; hhmm: string; day: Weekday }
   | { type: 'calendar'; minutesBefore: number }
   | { type: 'meeting'; edge: 'start' | 'end' }
@@ -359,7 +367,7 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
     case 'title':
       return e.type === 'title' && e.recipeIds.includes(id)
     case 'agent':
-      return e.type === 'agent' && e.event === t.event && (t.agent === 'any' || t.agent === e.agent)
+      return e.type === 'agent' && e.event === t.event && (t.agent === 'any' || t.agent === e.agent) && (t.afterMin ?? 0) === (e.waitedMin ?? 0)
     case 'time':
       return e.type === 'time' && e.hhmm === t.at && t.days.includes(e.day)
     case 'calendar':
@@ -454,7 +462,7 @@ export function describeTrigger(t: Trigger): string {
     case 'title':
       return `When ${appWord(t.bundleId)} shows a page with “${t.contains}” in its title`
     case 'agent':
-      return `When ${AGENT_WORDS[t.agent]} ${t.event === 'stop' ? 'finishes' : 'is waiting for you'}`
+      return `When ${AGENT_WORDS[t.agent]} ${t.event === 'stop' ? 'finishes' : t.afterMin ? `has been waiting for you for ${t.afterMin} minute${t.afterMin === 1 ? '' : 's'}` : 'is waiting for you'}`
     case 'time':
       return `At ${t.at} ${dayList(t.days)}`
     case 'calendar':
@@ -549,7 +557,8 @@ export interface SayVars {
   minutes?: number
   /** "3 minutes", from the calendar; never the event's title. */
   nextEventIn?: string
-  agent?: 'Claude Code' | 'Codex' | 'Your agent' | 'Your agent'
+  /** An agent's name, or "3 agents" when several wait at once. */
+  agent?: string
   /** A copy loop's apps and how many rounds it took. */
   from?: string
   to?: string

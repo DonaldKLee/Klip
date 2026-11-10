@@ -91,6 +91,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   stopAll: [],
   refreshUsage: [opt(id)],
   setAllHidden: [bool],
+  setPeekEdge: [id],
   createGhost: [opt(id)],
   closeGhost: [id],
   selectGhost: [id],

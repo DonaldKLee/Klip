@@ -3,7 +3,8 @@
  * section on the right as plain rows (what it is, one line on what it does, the control).
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { PEEK_EDGES, type PeekEdge } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES } from '@shared/policy'
 import { capitalizeLabel, describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
@@ -15,7 +16,7 @@ import { Proactive } from './Proactive'
 import { Profile } from './Profile'
 import { Routines } from './Routines'
 import { VoicePage } from './VoicePage'
-import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = FACTS.blockedApps
@@ -24,8 +25,8 @@ const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 export type SettingsPage = 'agent' | 'app' | 'approvals' | 'proactive' | 'voice' | 'mac' | 'labs'
 
 const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
-  agent: { title: 'Agent', about: 'Name, color, role and how each agent works. Pick one to edit it.', Icon: PencilIcon },
-  app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with, and how much of its limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
+  agent: { title: 'Agent', about: 'Two parts: one agent’s own profile, then switches that apply to every agent.', Icon: GearIcon },
+  app: { title: 'AI app', about: 'The default AI app your agents think with, and how much of each app’s limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   proactive: { title: 'Tips', about: 'Klip offers a hand when it can help: once, at a good moment, and less often each time you say no.', Icon: SparkleIcon },
   voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
@@ -99,6 +100,10 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
     case 'agent':
       return (
         <>
+          <h3 className="ihead ihead--scope">{session ? `Just ${session.name}` : 'This agent'}</h3>
+          <p className="scope-note">
+            Name, color, role and how this one agent works. Other agents keep their own{snap.sessions.length > 1 ? '. Pick one to edit it.' : '.'}
+          </p>
           {snap.sessions.length > 1 && (
             <div className="prefs__agents" role="radiogroup" aria-label="Agent to edit">
               {snap.sessions.map((s) => (
@@ -110,6 +115,8 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
             </div>
           )}
           <Profile snap={snap} session={session} />
+          <h3 className="ihead ihead--section ihead--scope">All agents</h3>
+          <p className="scope-note">These switches apply to every agent{snap.sessions.length > 1 ? `, not only ${session?.name ?? 'the one above'}` : ''}.</p>
           <ul className="ilist">
             <li className="irow">
               <span className="irow__text">
@@ -121,6 +128,7 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
               </button>
             </li>
             <SkillsRow snap={snap} />
+            <PeekRow edge={snap.peekEdge} />
             <li>
               <label className="irow irow--switch">
                 <span className="irow__text">
@@ -146,7 +154,8 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
       return (
         <>
           <AppPage snap={snap} />
-          <h3 className="ihead ihead--section">Usage</h3>
+          <h3 className="ihead ihead--section ihead--scope">Usage</h3>
+          <p className="scope-note">What’s left on each app you’re signed in to, whichever one is the default.</p>
           <UsagePage snap={snap} />
         </>
       )
@@ -179,6 +188,29 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
         </ul>
       )
   }
+}
+
+const PEEK_WORDS: Record<PeekEdge, string> = { bottom: 'Bottom', left: 'Left', right: 'Right', top: 'Top' }
+
+/** Resting agents tuck into a screen edge with just their head showing; this picks the edge. */
+function PeekRow({ edge }: { edge: PeekEdge }) {
+  const label = useId()
+  return (
+    <li className="irow irow--stack">
+      <span className="irow__label" id={label}>
+        Where agents rest
+      </span>
+      <fieldset className="segmented" aria-labelledby={label}>
+        {PEEK_EDGES.map((id) => (
+          <label key={id} className="segmented__opt">
+            <input type="radio" name="peek-edge" checked={edge === id} onChange={() => void window.kirogo.setPeekEdge(id)} />
+            <span>{PEEK_WORDS[id]}</span>
+          </label>
+        ))}
+      </fieldset>
+      <span className="irow__help">They peek out of this edge of the screen and come fully out for work, a question or a tip. Hover to see more, or drag one to another edge.</span>
+    </li>
+  )
 }
 
 /**
@@ -255,15 +287,27 @@ function TipsPage({ snap }: { snap: AppSnapshot }) {
   )
 }
 
+/** "Gregory", "Gregory and Katie", "Gregory, Katie and David". */
+function listNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
 function AppPage({ snap }: { snap: AppSnapshot }) {
   const s = snap.setup
   const [rechecking, setRechecking] = useState(false)
   const checking = s.checking || rechecking
   const busy = snap.sessions.some((g) => g.taskRunning)
+  const own = snap.sessions.filter((g) => g.backend !== null).map((g) => g.name)
   return (
     <>
+      <h3 className="ihead ihead--scope">Default for all agents</h3>
+      <p className="scope-note">
+        {own.length === 0
+          ? 'Every agent uses this one. To give one agent a different app, pick it in that agent’s profile.'
+          : `Agents set to Default use this one. ${listNames(own)} ${own.length === 1 ? 'has' : 'have'} its own pick in ${own.length === 1 ? 'its' : 'their'} profile.`}
+      </p>
       <fieldset className="ilist" disabled={busy}>
-        <legend className="sr-only">The AI app agents use</legend>
+        <legend className="sr-only">Default AI app for all agents</legend>
         {s.backends.length === 0 && <span className="skeleton skeleton--block" />}
         {s.backends.map((b) => (
           <label key={b.id} className="irow irow--radio">
@@ -278,7 +322,7 @@ function AppPage({ snap }: { snap: AppSnapshot }) {
         ))}
       </fieldset>
       <div className="pagefoot">
-        <p className="pagefoot__note">{busy ? 'You can switch once your agents finish their tasks.' : 'Each agent can use a different one in its profile. Your other MCP servers stay off during agent tasks.'}</p>
+        <p className="pagefoot__note">{busy ? 'You can switch once your agents finish their tasks.' : 'Your other MCP servers stay off during agent tasks.'}</p>
         <button
           type="button"
           className="btn btn--secondary btn--small"

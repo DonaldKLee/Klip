@@ -75,6 +75,7 @@ const api: KiroGoApi = {
   deleteChat: (id, chatId) => ipcRenderer.invoke(CH.deleteChat, id, chatId),
   setGhostHidden: (id, hidden) => ipcRenderer.invoke(CH.setGhostHidden, id, hidden),
   setAllHidden: (hidden) => ipcRenderer.invoke(CH.setAllHidden, hidden),
+  setPeekEdge: (edge) => ipcRenderer.invoke(CH.setPeekEdge, edge),
   openGhost: (id) => ipcRenderer.invoke(CH.openGhost, id),
   startDictation: () => ipcRenderer.invoke(CH.startDictation),
   stopDictation: () => ipcRenderer.invoke(CH.stopDictation),

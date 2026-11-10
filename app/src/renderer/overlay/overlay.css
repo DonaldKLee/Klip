@@ -27,6 +27,108 @@
 }
 
 /*
+ * Peek mode. The ghost's box sits flush against a screen edge. The clip (on the lean wrapper, which
+ * does not slide) hides what slides
+ * past that edge (the other sides stay open for the bob, the hover lift and the shadow).
+ * At rest it turns head-first into the screen and slides most of the way out of view;
+ * hovering brings more of it out, and any real work or question brings it fully out, upright.
+ */
+.overlay__edge {
+  width: 100%;
+  height: 100%;
+  transition:
+    translate 380ms var(--ease-out),
+    rotate 380ms var(--ease-out),
+    scale 380ms var(--ease-out);
+}
+
+/* Tucked, it is drawn larger, so the part that shows still reads as Klip. */
+.overlay__edge[data-tuck] {
+  scale: var(--tuck-scale);
+}
+
+.overlay__lean[data-rest='bottom'] {
+  clip-path: inset(-32px -32px 0 -32px);
+}
+
+.overlay__lean[data-rest='top'] {
+  clip-path: inset(0 -32px -32px -32px);
+}
+
+.overlay__lean[data-rest='left'] {
+  clip-path: inset(-32px -32px -32px 0);
+}
+
+.overlay__lean[data-rest='right'] {
+  clip-path: inset(-32px 0 -32px -32px);
+}
+
+.overlay__edge[data-rest='bottom'][data-tuck] {
+  translate: 0 var(--tuck);
+}
+
+.overlay__edge[data-rest='bottom'][data-tuck='peek'] {
+  translate: 0 var(--tuck-hover);
+}
+
+.overlay__edge[data-rest='top'][data-tuck] {
+  rotate: 180deg;
+  translate: 0 calc(var(--tuck) * -1);
+}
+
+.overlay__edge[data-rest='top'][data-tuck='peek'] {
+  translate: 0 calc(var(--tuck-hover) * -1);
+}
+
+.overlay__edge[data-rest='left'][data-tuck] {
+  rotate: 90deg;
+  translate: calc(var(--tuck) * -1) 0;
+}
+
+.overlay__edge[data-rest='left'][data-tuck='peek'] {
+  translate: calc(var(--tuck-hover) * -1) 0;
+}
+
+.overlay__edge[data-rest='right'][data-tuck] {
+  rotate: -90deg;
+  translate: var(--tuck) 0;
+}
+
+.overlay__edge[data-rest='right'][data-tuck='peek'] {
+  translate: var(--tuck-hover) 0;
+}
+
+/* The dots sit on the part of the ghost that shows, whichever way it is turned. */
+.overlay__ghost[data-tucked='top'] :is(.overlay__unread, .overlay__cue) {
+  top: auto;
+  bottom: 2px;
+}
+
+.overlay__ghost[data-tucked='left'] :is(.overlay__unread, .overlay__cue) {
+  top: 14px;
+}
+
+.overlay__ghost[data-tucked='right'] :is(.overlay__unread, .overlay__cue) {
+  top: 14px;
+}
+
+.overlay__ghost[data-tucked='right'] .overlay__unread {
+  right: auto;
+  left: 2px;
+}
+
+.overlay__ghost[data-tucked='right'] .overlay__cue {
+  left: auto;
+  right: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay__edge {
+    transition: none;
+  }
+}
+
+/*
  * Floating. Two animations on separate properties (translate, rotate) compose, so the
  * ghost can bob and sway at once. Each status gets its own rhythm:
  * barely moving when ready, a curious sway while looking, a quick bob while typing.

@@ -938,3 +938,95 @@ describe('sentinel (PNFR-2)', () => {
     }
   })
 })
+
+// Phase 2, watching agents (.kiro/specs/proactive-mode, requirement 7).
+describe('watching agents', () => {
+  const waiting = (h: ReturnType<typeof harness>, pid: number, agent: 'claude' | 'codex' = 'claude') => h.service.onSignal({ agent, event: 'waiting', pid, at: 0 })
+
+  it('shows a dot, not a bubble, the moment an agent waits (7.1)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    expect(h.service.view().cue?.text).toBe('Claude Code needs you.')
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('shows a bubble naming the agent after two minutes, with you in another app (7.2)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    h.work(1.5, { app: CHROME })
+    expect(h.service.view().nudge).toBeNull()
+    h.untilNudge(1, { app: CHROME })
+    expect(h.service.view().nudge?.text).toBe('Waiting on you: Claude Code.')
+  })
+
+  it('combines several waiting agents into one bubble, not one each (7.4)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    waiting(h, 42, 'codex')
+    waiting(h, 43)
+    h.untilNudge(3, { app: CHROME })
+    expect(h.service.view().nudge?.text).toBe('Waiting on you: 3 agents.')
+    // One bubble for the lot: once it has gone, the same wait never brings another.
+    h.work(10, { app: CHROME })
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('says nothing if the agent got going again before the two minutes were up', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    h.work(1, { app: CHROME })
+    h.service.onSignal({ agent: 'claude', event: 'working', pid: 41, at: 0 })
+    h.work(5, { app: CHROME })
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('says nothing for a session that ended or stopped', () => {
+    for (const event of ['session_end', 'stop'] as const) {
+      const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+      h.turnOn()
+      h.work(1, { app: CHROME })
+      waiting(h, 41)
+      h.service.onSignal({ agent: 'claude', event, pid: 41, at: 0 })
+      h.work(5, { app: CHROME })
+      expect(h.service.view().nudge?.text ?? '').not.toContain('Waiting on you')
+    }
+  })
+
+  it('holds the bubble while you are in an editor or terminal, then shows it when you leave (7.2)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    h.work(4, { app: VSCODE })
+    expect(h.service.view().nudge).toBeNull()
+    h.untilNudge(1, { app: CHROME })
+    expect(h.service.view().nudge?.text).toBe('Waiting on you: Claude Code.')
+  })
+
+  it('forgets who was waiting when the memory is wiped', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    waiting(h, 41)
+    h.service.wipe('lock')
+    h.service.acceptPact()
+    h.work(5, { app: CHROME })
+    expect(h.service.view().nudge?.text ?? '').not.toContain('Waiting on you')
+  })
+
+  it('does nothing when tips are off', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    waiting(h, 41)
+    h.work(5, { app: CHROME })
+    expect(h.service.view().nudge).toBeNull()
+    expect(h.service.view().cue).toBeNull()
+  })
+})

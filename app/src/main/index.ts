@@ -126,6 +126,7 @@ app.whenReady().then(async () => {
   handle('deleteChat', (_e, id, chatId) => c.deleteChat(id, chatId))
   handle('setGhostHidden', (_e, id, hidden) => c.setGhostHidden(id, hidden))
   handle('setAllHidden', (_e, hidden) => c.setAllHidden(hidden))
+  handle('setPeekEdge', (_e, edge) => c.setPeekEdge(edge))
   handle('startDictation', () => c.startDictation())
   handle('stopDictation', () => c.stopDictation())
   handle('cancelDictation', () => c.cancelDictation())

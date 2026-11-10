@@ -63,17 +63,17 @@ Work top to bottom. Each phase ships on its own, and Phase 1 alone makes proacti
 ## Phase 2: Watching agents
 
 - [ ] 6. Add agent watching
-  - [ ] 6.1 Add "Agent needs you", with `waitingSince` in memory and a bubble after 2 minutes
+  - [x] 6.1 Add "Agent needs you", with `waitingSince` in memory and a bubble after 2 minutes
     - _Requirements: 7.1, 7.2_
   - [ ] 6.2 Make "Agent finished" ambient first, with a bubble on return
     - _Requirements: 7.3_
-  - [ ] 6.3 Combine several waiting agents into one nudge
+  - [x] 6.3 Combine several waiting agents into one nudge
     - _Requirements: 7.4_
   - [ ] 6.4 Add the limit projection to `app/src/shared/usage.ts`, and its routine
     - _Requirements: 7.5_
-  - [ ] 6.5 State what each CLI reports where agents are connected
+  - [x] 6.5 State what each CLI reports where agents are connected
     - _Requirements: 7.6_
-  - [ ] 6.6 Add a test that signals carry no prompts, replies or tool input
+  - [x] 6.6 Add a test that signals carry no prompts, replies or tool input
     - _Requirements: 7.7_
 
 ## Phase 3: Structured read
@@ -97,10 +97,10 @@ Work top to bottom. Each phase ships on its own, and Phase 1 alone makes proacti
 
 ## Phase 4: Stuck, forms and study mode
 
-- [ ] 9. Add study mode
-  - [ ] 9.1 Add the switch, end time and terms list, checked first in `allowNudge`
+- [x] 9. Add study mode
+  - [x] 9.1 Add the switch, end time and terms list, checked first in `allowNudge` (in the Tips panel; the menu bar and quick bar entries are not added yet)
     - _Requirements: 4.5, 4.6, 4.7_
-  - [ ] 9.2 Write property 3
+  - [x] 9.2 Write property 3
     - _Requirements: 4.5_
 - [ ] 10. Rebuild Stuck
   - [ ] 10.1 Trigger on input without typing, and treat no input as away
@@ -140,3 +140,12 @@ Work top to bottom. Each phase ships on its own, and Phase 1 alone makes proacti
     - _Requirements: 16.1, 16.2_
   - [ ] 13.2 Dogfood for a week, and cut any routine that misses the targets
     - _Requirements: 15.3, 15.4_
+
+## Status
+
+Checked against the code on 2026-11-10. Phase 1 and parts of Phases 2 and 4 are built; the rest is open, and most of it needs a real Mac.
+
+- **Built.** Phase 1 (quiet by default). From Phase 2: agent watching, which is an ambient cue the moment an agent waits, then one bubble after 2 minutes for every waiting agent together (held while you're in an editor or terminal, wiped with the rest of the memory); the Settings line saying Codex has no waiting signal; and a property test that signals carry no prompt, reply or tool input. From Phase 4: study mode, with a switch, an end time and a title-terms list, checked right after off and paused in `allowNudge`, plus property 3.
+- **Open, can be built here.** 6.2 (Agent finished ambient first), 6.4 (limit projection), 10 (rebuild Stuck on input without typing), the menu bar and quick bar entries for study mode, and 13.1 (docs and decisions).
+- **Open, needs a real Mac first.** Spikes 0.1 to 0.3, checkpoints 5 and 8, Phase 3 (structured reads: SP-2 decides whether it's worth it, and it changes `protocol.ts` and ghost-hands, which are safety-critical), and 11 (form help depends on SP-1).
+- **Open, needs a decision.** Phase 5 edits the user's shell configuration, so it's opt-in work to plan with care, not to rush. 13.2 is a week of dogfooding.

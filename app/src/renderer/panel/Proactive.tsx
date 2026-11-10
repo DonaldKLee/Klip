@@ -10,7 +10,7 @@ import { BROWSERS } from '@shared/activity'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf, type GroupId, type GroupSwitches } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
-import { WANDER_LEVELS, type ProactiveSettings, type Wander } from '@shared/nudge'
+import type { ProactiveSettings } from '@shared/nudge'
 import { WIPE_WORDS } from '@shared/privacy'
 import { ChevronIcon, CircleCheckIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
 
@@ -36,12 +36,6 @@ const FREQUENCY: { label: string; perDay: number }[] = [
   { label: 'Sometimes', perDay: 3 },
   { label: 'Often', perDay: 5 },
 ]
-
-const WANDER_WORDS: Record<Wander, { label: string; help: string }> = {
-  off: { label: 'Off', help: 'Your agents stay at their spot until they have work.' },
-  occasionally: { label: 'Occasionally', help: 'A short, slow stroll every few minutes, only when nothing else is going on.' },
-  playful: { label: 'Playful', help: 'A stroll every minute or two, and visits between agents. Same rules: never while you type or present.' },
-}
 
 export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenRoutines: () => void }) {
   const p = snap.proactive
@@ -71,6 +65,7 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
     if (await set({ on: true, helperId, groups: picks })) setPact(false)
   }
   const paused = s.pausedUntil !== null && s.pausedUntil > Date.now()
+  const studying = s.studyUntil !== null && s.studyUntil > Date.now()
   const custom = p.recipes.filter((r) => groupOf(r.recipe.id) === null)
   const customOn = custom.filter((r) => r.recipe.enabled).length
   const attention = p.recipes.filter((r) => r.recipe.enabled && r.problem).length
@@ -102,6 +97,29 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
               </button>
             )}
             <input type="checkbox" role="switch" checked={s.on} onChange={(e) => toggle(e.target.checked)} />
+          </label>
+        </li>
+        <li>
+          <label className="irow irow--switch">
+            <span className="irow__text">
+              <span className="irow__label">Study mode</span>
+              <span className="irow__help">
+                {studying
+                  ? s.studyUntil === Number.MAX_SAFE_INTEGER
+                    ? 'On until you turn it off. No tips of any kind, and Klip takes no look at your screen.'
+                    : `On until ${new Date(s.studyUntil!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. No tips of any kind, and Klip takes no look at your screen.`
+                  : `For tests and exams. Also on by itself while a window title says ${s.studyTerms.map((t) => `“${t}”`).join(', ')}.`}
+              </span>
+            </span>
+            {!studying && (
+              <button type="button" className="btn btn--secondary btn--small" onClick={(e) => {
+                  e.preventDefault()
+                  void set({ studyUntil: Date.now() + 60 * 60_000 })
+                }}>
+                For an hour
+              </button>
+            )}
+            <input type="checkbox" role="switch" aria-label="Study mode" checked={studying} onChange={(e) => void set({ studyUntil: e.target.checked ? Number.MAX_SAFE_INTEGER : null })} />
           </label>
         </li>
       </ul>
@@ -305,7 +323,10 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
             <li key={a} className="irow">
               <span className="irow__text">
                 <span className="irow__label">{a === 'claude' ? 'Claude Code' : 'Codex'} sessions</span>
-                <span className="irow__help">{p.hooks[a] === 'installed' ? 'Connected: “An AI app finishes” works for your own sessions.' : 'So “An AI app finishes” works for sessions you run yourself.'}</span>
+                <span className="irow__help">
+                  {p.hooks[a] === 'installed' ? 'Connected: “An AI app finishes” works for your own sessions.' : 'So “An AI app finishes” works for sessions you run yourself.'}{' '}
+                  {a === 'claude' ? 'Klip also hears when it is waiting for you.' : 'Codex only reports working and done, so Klip can’t tell when it is waiting for you.'}
+                </span>
               </span>
               {p.hooks[a] === 'installed' ? (
                 <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.removeAgentHooks(a)}>
@@ -457,12 +478,11 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
   )
 }
 
-/** What people rarely touch: who nudges, login, wander, and what Klip remembers. */
+/** What people rarely touch: who nudges, login, and what Klip remembers. */
 function Advanced({ snap, set }: { snap: AppSnapshot; set: (patch: Partial<ProactiveSettings>) => Promise<boolean> }) {
   const p = snap.proactive
   const s = p.settings
   const helperId = s.helperId ?? snap.selectedId ?? snap.sessions[0]?.id ?? null
-  const wander = useId()
   return (
     <>
       <ul className="ilist">
@@ -486,20 +506,6 @@ function Advanced({ snap, set }: { snap: AppSnapshot; set: (patch: Partial<Proac
             </span>
             <input type="checkbox" role="switch" checked={snap.login.on} onChange={(e) => void window.kirogo.setOpenAtLogin(e.target.checked)} />
           </label>
-        </li>
-        <li className="irow irow--stack">
-          <span className="irow__label" id={`${wander}-l`}>
-            Stroll when idle
-          </span>
-          <fieldset className="segmented" aria-labelledby={`${wander}-l`}>
-            {WANDER_LEVELS.map((w) => (
-              <label key={w} className="segmented__opt">
-                <input type="radio" name={wander} checked={s.wander === w} onChange={() => void set({ wander: w })} />
-                <span>{WANDER_WORDS[w].label}</span>
-              </label>
-            ))}
-          </fieldset>
-          <span className="irow__help">{WANDER_WORDS[s.wander].help}</span>
         </li>
       </ul>
 

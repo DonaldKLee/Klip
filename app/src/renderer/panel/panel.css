@@ -4553,3 +4553,23 @@
 .switch__also {
   color: var(--text-3);
 }
+
+/* Scope of a group of settings on the Agent page: one agent, or all of them. */
+.ihead--scope {
+  margin-bottom: 0;
+  color: var(--text-1);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+/* Sits right under its heading: the page's own gap is for between groups. */
+.scope-note {
+  margin: calc(var(--space-4) * -1 + var(--space-1)) 0 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* In Settings the profile lines up with the page's own headings and rows. */
+.prefs__page .profile {
+  padding: 0 0 var(--space-2);
+}

@@ -3,7 +3,7 @@
 import type { Progress } from './achievements'
 import type { CostumeId, HairId, ItemId } from './achievements'
 import type { GhostState } from './ghost-state'
-import type { LookId } from './ghosts'
+import type { LookId, PeekEdge } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
 import type { ApprovalMode, HelperAsk } from './policy'
 import type { ActivityState } from './activity'
@@ -249,6 +249,8 @@ export interface AppSnapshot {
   displays: { x: number; y: number; width: number; height: number }[]
   /** Every ghost hidden from the desktop at once. */
   allHidden: boolean
+  /** The screen edge resting agents tuck into, head first. */
+  peekEdge: PeekEdge
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
   shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null }
@@ -478,6 +480,8 @@ export interface KiroGoApi {
   setGhostLook(sessionId: string, look: LookId): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>
+  /** The screen edge resting agents tuck into. */
+  setPeekEdge(edge: PeekEdge): Promise<void>
   /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */
   startDictation(): Promise<void>
   stopDictation(): Promise<void>

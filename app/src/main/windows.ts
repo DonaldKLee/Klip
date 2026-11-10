@@ -13,7 +13,7 @@
 
 import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
-import { dockHome, dockSideAt, type Dock } from '@shared/ghosts'
+import { dockHome, dockSideAt, peekArea, peekEdgeAt, peekHome, type Dock, type Peek } from '@shared/ghosts'
 import type { AppSnapshot } from '@shared/ipc'
 import type { WindowKind } from '@shared/project'
 
@@ -94,6 +94,18 @@ export class Windows {
   dockSpot(dock: Dock, slot: number): { x: number; y: number } {
     const d = screen.getAllDisplays().find((x) => x.id === dock.displayId) ?? screen.getPrimaryDisplay()
     return dockHome(d.workArea, dock.side, slot)
+  }
+
+  /** The nth agent's spot against its screen edge in peek mode, in global points. */
+  peekSpot(peek: Peek, slot: number): { x: number; y: number } {
+    const d = screen.getAllDisplays().find((x) => x.id === peek.displayId) ?? screen.getPrimaryDisplay()
+    return peekHome(peekArea(d.bounds, d.workArea, peek.edge), peek.edge, slot)
+  }
+
+  /** The edge nearest to a point, for an agent dropped there in peek mode. */
+  peekAt(x: number, y: number): Peek {
+    const d = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
+    return { edge: peekEdgeAt(d.workArea, x, y), displayId: d.id }
   }
 
   /** The dock nearest to a point, for a ghost dropped there. */

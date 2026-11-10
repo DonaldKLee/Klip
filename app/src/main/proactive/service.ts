@@ -26,7 +26,7 @@ import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, loca
 import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
 import type { ChatMessage, CueView, DetailsRequest, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
-import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
 import { formatAccelerator } from '@shared/accelerator'
@@ -108,6 +108,8 @@ const MEETING_SOON = 'builtin-meeting-soon'
 export const DETAILS_MS = 120_000
 const MAX_DETAILS_CHARS = 1000
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' } as const
+/** An agent that has waited this long, with the user in another app, earns a bubble (requirement 7.2). */
+export const WAITING_BUBBLE_MS = 2 * 60_000
 
 export class ProactiveService {
   private settings: ProactiveSettings
@@ -129,6 +131,8 @@ export class ProactiveService {
   private nudge: NudgeView | null = null
   private nudgeChoices: Offer[] = []
   private nudgeTimer: unknown = null
+  /** Agents waiting on the user, by process id. Memory only: no prompts, replies or tool input, just who and since when. */
+  private waiting = new Map<number, { agent: 'claude' | 'codex'; since: number; bubbled: boolean }>()
   /** A bubble waiting for a pause, and what fired it. */
   private held: { recipe: Recipe; event: TriggerEvent; at: number } | null = null
   /** A tip the user accepted, waiting for their direction. Memory only. */
@@ -413,6 +417,7 @@ export class ProactiveService {
     // Klip took the bubble away, so that says nothing about whether the user wanted it.
     if (this.nudge && (state === 'meeting' || this.helperBusy())) this.closeNudge('ignored', undefined, false)
     for (const e of events) this.fire(e)
+    this.escalateWaiting(now)
     this.releaseHeld()
     this.deps.emit()
   }
@@ -427,8 +432,27 @@ export class ProactiveService {
   /** A signal from the user's own Claude Code or Codex session (phase C). */
   onSignal(s: AgentSignal): void {
     if (!this.active()) return
+    // Only a session that is waiting right now counts. Anything else it does (working, stopping, ending) means it isn't.
+    if (s.event === 'waiting') {
+      if (!this.waiting.has(s.pid)) this.waiting.set(s.pid, { agent: s.agent, since: this.deps.now(), bubbled: false })
+    } else this.waiting.delete(s.pid)
     if (s.event === 'stop' || s.event === 'waiting') this.fire({ type: 'agent', agent: s.agent, event: s.event })
     this.deps.emit()
+  }
+
+  /**
+   * Two minutes on, with the user in another app: one bubble for every agent that waits, not
+   * one each (requirement 7.2 and 7.4). In a terminal or editor the user may be looking at the
+   * agent already, so the bubble waits.
+   */
+  private escalateWaiting(now: number): void {
+    const due = [...this.waiting.values()].some((w) => !w.bubbled && now - w.since >= WAITING_BUBBLE_MS)
+    if (!due) return
+    const front = this.last?.app?.bundleId
+    if (front && (DEFAULT_POLICY.editorApps.includes(front) || DEFAULT_POLICY.blockedApps.includes(front))) return
+    const all = [...this.waiting.values()]
+    for (const w of all) w.bubbled = true
+    this.fire({ type: 'agent', agent: all[0]!.agent, event: 'waiting', waitedMin: 2, count: all.length })
   }
 
   private agentsWorking(): number {
@@ -478,6 +502,7 @@ export class ProactiveService {
       inCall: this.inCall === true,
       graceUntil: this.graceUntil,
       focusActive: this.focus !== null,
+      studyTitle: studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, now, this.last?.title ?? null),
     }).ok
   }
 
@@ -541,7 +566,8 @@ export class ProactiveService {
     for (const step of now) this.runStep(step)
     if (blocked) this.outcome(r.id, 'blocked')
     const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
-    const vars = { agent: e.type === 'agent' ? AGENT_NAMES[e.agent] : undefined, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, ...loop }
+    const agentName = e.type === 'agent' ? (e.count !== undefined && e.count > 1 ? `${e.count} agents` : AGENT_NAMES[e.agent]) : undefined
+    const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, ...loop }
     const text = say ? renderSay(say.text, vars) : r.name
     if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3))
     else if (!blocked) {
@@ -795,6 +821,7 @@ export class ProactiveService {
       this.dropDetails(true)
       this.endFocus(false)
       this.held = null
+      this.waiting = new Map()
       this.cue = null
       this.cueTimer = null
       this.recent = []

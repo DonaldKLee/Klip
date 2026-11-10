@@ -62,6 +62,7 @@ export const CH = {
   stopAll: 'kirogo:stop-all',
   refreshUsage: 'kirogo:refresh-usage',
   setAllHidden: 'kirogo:set-all-hidden',
+  setPeekEdge: 'kirogo:set-peek-edge',
   createGhost: 'kirogo:create-ghost',
   closeGhost: 'kirogo:close-ghost',
   selectGhost: 'kirogo:select-ghost',

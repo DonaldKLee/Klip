@@ -17,7 +17,7 @@ import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
-import { MAX_GHOSTS, changeLook, isDock, isLook, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type RememberedLooks } from '@shared/ghosts'
+import { MAX_GHOSTS, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
@@ -134,6 +134,8 @@ export class Controller {
   private allHidden: boolean
   /** The corner the ghosts rest in. */
   private dock: Dock = { side: 'right', displayId: null }
+  /** The screen edge resting agents tuck into, head first. */
+  private peek: Peek = { edge: 'bottom', displayId: null }
   /** After sending the user to System Settings: keep checking until this time, or until allowed. */
   private watchPermissionsUntil = 0
   /** The first-run practice task: its files, which ghost runs it, and whether it waits for macOS permissions. */
@@ -194,6 +196,8 @@ export class Controller {
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
+    const savedPeek = this.store.get<unknown>('peek', null)
+    if (isPeek(savedPeek)) this.peek = savedPeek
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
     this.labs = { crew: savedLabs.crew === true }
     this.useSkills = this.store.get<boolean>('useSkills', true) !== false
@@ -623,20 +627,17 @@ export class Controller {
       const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
       const lead = job ? this.sessions.get(job.leadId) : undefined
       const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
-      const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.dockSpot(this.dock, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+      const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.peekSpot(this.peek, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
       if (!s.task) return view
       const live = liveSteps(this.activity.filter((a) => a.taskId === s.task!.id))
       return { ...view, steps: live.steps, stepsMore: live.more }
     })
-    // Whoever is on the desktop lines up from the corner, so nobody sits on anybody. A hidden
-    // helper out only for a nudge pops up in the bottom-right corner of the main display.
+    // Whoever is on the desktop lines up along the edge, so nobody sits on anybody. A hidden
+    // helper out only for a nudge pops out of the same edge.
     let slot = 0
-    const peekDock = { side: 'right' as const, displayId: null }
     const sessions = views.map((v) => {
       if (!onDesktop(v, this.allHidden, proactive.nudge?.helperId)) return v
-      const peeking = proactive.nudge?.helperId === v.id && (v.hidden || this.allHidden) && !v.approval && !isPossessing(v.ghost)
-      // Sharing the right corner with ghosts already out, it lines up after them.
-      return { ...v, home: peeking ? this.windows.dockSpot(peekDock, this.dock.side === 'right' ? slot++ : 0) : this.windows.dockSpot(this.dock, slot++) }
+      return { ...v, home: this.windows.peekSpot(this.peek, slot++) }
     })
     return {
       sessions,
@@ -648,6 +649,7 @@ export class Controller {
       approvalMode: this.approvalMode,
       maxGhosts: MAX_GHOSTS,
       displays: this.windows.displays(),
+      peekEdge: this.peek.edge,
       allHidden: this.allHidden,
       labs: this.labs,
       login: this.login,
@@ -1691,11 +1693,19 @@ export class Controller {
     this.emit()
   }
 
-  /** A ghost was dropped: they all dock in the nearer bottom corner of that display. */
+  /** A ghost was dropped: they all tuck into the screen edge nearest to it. */
   dockGhosts(x: unknown, y: unknown): void {
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
-    this.dock = this.windows.dockAt(x, y)
-    this.store.set('dock', this.dock)
+    this.peek = this.windows.peekAt(x, y)
+    this.store.set('peek', this.peek)
+    this.emit()
+  }
+
+  /** Settings: the screen edge resting agents tuck into. */
+  setPeekEdge(edge: unknown): void {
+    if (!isPeekEdge(edge)) return
+    this.peek = { edge, displayId: this.peek.displayId }
+    this.store.set('peek', this.peek)
     this.emit()
   }
 

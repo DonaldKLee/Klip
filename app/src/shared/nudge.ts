@@ -31,12 +31,31 @@ export interface ProactiveSettings {
   wander: Wander
   /** Helping hand: go straight to the task on "Take over", without the details box. */
   skipDetails: boolean
+  /**
+   * Study mode (requirement 4.5 to 4.7): no nudge of any kind, and no proactive look at the
+   * screen. On until this time, or until turned off (Number.MAX_SAFE_INTEGER). Null: off.
+   */
+  studyUntil: number | null
+  /** A front window whose title holds one of these counts as study mode on, while it's in front. */
+  studyTerms: string[]
+}
+
+/** Starter terms for study mode. Titles won't catch everything; the switch is the guarantee. */
+export const DEFAULT_STUDY_TERMS: readonly string[] = ['quiz', 'exam', 'midterm', 'final', 'test']
+const MAX_STUDY_TERMS = 20
+
+/** Whether study mode holds now: the switch is on and not past its end, or the front title names a study term. */
+export function studyActive(s: Pick<ProactiveSettings, 'studyUntil' | 'studyTerms'>, now: number, title: string | null): boolean {
+  if (s.studyUntil !== null && s.studyUntil > now) return true
+  if (!title) return false
+  const t = title.toLowerCase()
+  return s.studyTerms.some((term) => term.length > 0 && t.includes(term))
 }
 
 export const WANDER_LEVELS = ['off', 'occasionally', 'playful'] as const
 export type Wander = (typeof WANDER_LEVELS)[number]
 
-export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false, groups: DEFAULT_GROUPS, wander: 'occasionally', skipDetails: false }
+export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false, groups: DEFAULT_GROUPS, wander: 'occasionally', skipDetails: false, studyUntil: null, studyTerms: [...DEFAULT_STUDY_TERMS] }
 
 /**
  * The pact's wording. Raise it whenever the pact starts listing something new that proactive
@@ -65,6 +84,10 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
   if (o.groups && typeof o.groups === 'object') out.groups = parseGroups(o.groups, base.groups)
   if (typeof o.wander === 'string' && (WANDER_LEVELS as readonly string[]).includes(o.wander)) out.wander = o.wander as Wander
   if (typeof o.skipDetails === 'boolean') out.skipDetails = o.skipDetails
+  if (o.studyUntil === null || (typeof o.studyUntil === 'number' && Number.isFinite(o.studyUntil))) out.studyUntil = o.studyUntil as number | null
+  if (Array.isArray(o.studyTerms) && o.studyTerms.length <= MAX_STUDY_TERMS && o.studyTerms.every((t) => typeof t === 'string' && t.trim().length >= 2 && t.length <= 32)) {
+    out.studyTerms = [...new Set(o.studyTerms.map((t) => (t as string).trim().toLowerCase()))]
+  }
   if (o.pactAcceptedAt === null || (typeof o.pactAcceptedAt === 'number' && Number.isFinite(o.pactAcceptedAt))) out.pactAcceptedAt = o.pactAcceptedAt as number | null
   if (typeof o.pactVersion === 'number' && Number.isInteger(o.pactVersion) && o.pactVersion >= 0) out.pactVersion = o.pactVersion
   if (Array.isArray(o.rules)) {
@@ -136,6 +159,8 @@ export interface NudgeContext {
   graceUntil: number
   /** A focus session is running. */
   focusActive?: boolean
+  /** The front window's title names a study term. */
+  studyTitle?: boolean
 }
 
 /** Shown today, if the counters belong to today. */
@@ -161,6 +186,8 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   const bubble = loud && attention === 'bubble'
   if (!s.on || s.helperId === null) return { ok: false, why: 'off' }
   if (s.pausedUntil !== null && s.pausedUntil > ctx.now) return { ok: false, why: 'paused' }
+  // Study mode wins over everything after off and paused, ambient cues included (requirement 4.5).
+  if ((s.studyUntil !== null && s.studyUntil > ctx.now) || ctx.studyTitle) return { ok: false, why: 'study' }
   // A focus session holds every bubble but its own; the drift comment exists only during one.
   if (r.id === FOCUS_DRIFT_ID ? !ctx.focusActive : ctx.focusActive && bubble && groupOf(r.id) !== 'focus') return { ok: false, why: ctx.focusActive ? 'focus_session' : 'no_session' }
   if (r.id !== FOCUS_DRIFT_ID && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }

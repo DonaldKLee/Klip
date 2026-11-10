@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_RECIPES, attentionOf, signalOf } from './builtin-recipes'
-import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, HOLD_MS, allowNudge, parseCounters, pauseGate, recordOutcome, shownToday, signalRank, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
+import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, HOLD_MS, allowNudge, parseCounters, parseProactiveSettings, pauseGate, studyActive, recordOutcome, shownToday, signalRank, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
 import { parseSignal } from './signals'
 import { isWipeEvent, wipeReasonFor, type SystemEvent } from './privacy'
 import { EMPTY_PREFS, recordReaction } from './prefs-memory'
@@ -290,5 +290,52 @@ describe('memory stays flat (.kiro/specs/snapshot-performance, requirement 4)', 
     expect(ledger.at(-1)!.at).toBe(9_999)
     // The newest are the ones kept.
     expect(ledger[0]!.at).toBe(9_500)
+  })
+})
+
+// Property 3 (.kiro/specs/proactive-mode, requirement 4.5 to 4.7): study mode wins.
+describe('study mode', () => {
+  const on: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1' }
+  const anyRecipe = fc.constantFrom(...BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true })))
+
+  it('with study mode on, allowNudge never allows anything, in any context', () => {
+    fc.assert(
+      fc.property(anyRecipe, ctxArb, fc.integer({ min: 1, max: 10 ** 9 }), (r, ctx, ahead) => {
+        const s = { ...on, studyUntil: ctx.now + ahead }
+        expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, s, ctx)).toEqual({ ok: false, why: 'study' })
+      }),
+    )
+  })
+
+  it('a study term in the front title counts as study mode, for every routine', () => {
+    fc.assert(
+      fc.property(anyRecipe, ctxArb, (r, ctx) => {
+        expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, on, { ...ctx, studyTitle: true }).ok).toBe(false)
+      }),
+    )
+  })
+
+  it('never allows what study mode off would deny: turning it on only takes things away', () => {
+    fc.assert(
+      fc.property(anyRecipe, ctxArb, fc.option(fc.integer({ min: -1000, max: 1000 }), { nil: null }), (r, ctx, offset) => {
+        const plain = allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, on, ctx)
+        const studied = allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...on, studyUntil: offset === null ? null : ctx.now + offset }, ctx)
+        if (studied.ok) expect(plain.ok).toBe(true)
+      }),
+    )
+  })
+
+  it('ends at its end time, and the title match ignores case', () => {
+    expect(studyActive({ studyUntil: 100, studyTerms: [] }, 99, null)).toBe(true)
+    expect(studyActive({ studyUntil: 100, studyTerms: [] }, 100, null)).toBe(false)
+    expect(studyActive({ studyUntil: null, studyTerms: ['midterm'] }, 0, 'CHEM 101 MIDTERM – Canvas')).toBe(true)
+    expect(studyActive({ studyUntil: null, studyTerms: ['midterm'] }, 0, 'Inbox')).toBe(false)
+  })
+
+  it('reads its settings defensively', () => {
+    expect(parseProactiveSettings({ studyTerms: ['  Quiz ', 'quiz', 'Lab report'] }).studyTerms).toEqual(['quiz', 'lab report'])
+    expect(parseProactiveSettings({ studyTerms: ['x'] }).studyTerms).toEqual(DEFAULT_PROACTIVE.studyTerms)
+    expect(parseProactiveSettings({ studyUntil: 'soon' }).studyUntil).toBeNull()
+    expect(DEFAULT_PROACTIVE.studyUntil).toBeNull()
   })
 })

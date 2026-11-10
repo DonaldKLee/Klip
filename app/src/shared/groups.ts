@@ -37,6 +37,8 @@ export const GROUP_OF: Readonly<Record<string, GroupId>> = {
   'builtin-stuck': 'hand',
   'builtin-explain-error': 'hand',
   'builtin-agent-finished': 'productivity',
+  'builtin-agent-needs-you': 'productivity',
+  'builtin-agent-waiting-long': 'productivity',
   'builtin-meeting-soon': 'productivity',
   'builtin-doomscroll': 'focus',
   'builtin-agent-still-going': 'focus',
@@ -51,7 +53,7 @@ export const GROUP_OF: Readonly<Record<string, GroupId>> = {
 /** What turning a group on enables when none of its tips is on yet. */
 export const STARTER_TIPS: Readonly<Record<GroupId, readonly string[]>> = {
   hand: ['builtin-copy-loop', 'builtin-stuck', 'builtin-inbox'],
-  productivity: ['builtin-agent-finished'],
+  productivity: ['builtin-agent-finished', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'],
   focus: ['builtin-doomscroll', 'builtin-meeting-quiet'],
   health: ['builtin-focus-streak', 'builtin-wind-down'],
   shortcuts: ['builtin-tip-panel', 'builtin-tip-hide', 'builtin-tip-stop'],

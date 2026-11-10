@@ -1,6 +1,7 @@
 # 👻 Klip: The Desktop Assistant, Back From the Dead (and It Finally Does the Work)
 
 > **Category:** Resurrection
+> **Why Resurrection:** the dead technology is the Office Assistant (Clippy, 1997 to 2003), a proactive helper that died because it interrupted, never learned from a "no", and could only point at help text. Klip brings it back with what was missing: an agent that does the work, and rules in code that keep it polite and in check.
 > **One line:** Klip brings back the paperclip from 1997, and this time it actually helps. Little agents notice what you're working on, offer once, then click and type in your real Mac apps while you watch. Anything risky waits for your OK, and Esc takes control back instantly.
 > **Site:** https://donaldlee.xyz/Klip/
 
@@ -18,18 +19,16 @@ We wanted the assistant we were promised in the 90s: a character on the desktop 
 
 ## 📎 Clippy, in review: what it was meant to do, and where it fell short
 
-Clippy's real name was Clippit. It was the default **Office Assistant**, introduced with Office 97 and designed by Kevan Atteberry. The Office Assistant was meant to be a friendly face on Office's help system. It watched for moments when a wizard, a help search or a better feature might help, and it offered tips and keyboard shortcuts. The best known example is typing "Dear" at the top of a page, which brought up "It looks like you're writing a letter. Would you like help?" Its advice came from Bayesian algorithms, on technology that began in Microsoft Bob.
+**The dead technology is the Office Assistant** (Clippy, "Clippit"), the proactive helper that shipped with Office 97. It watched for moments a wizard or shortcut might help and spoke up: type "Dear" and it said, "It looks like you're writing a letter. Would you like help?" The idea was sound. It came from research showing that people treat computers as social actors, so Microsoft gave the help system a face.
 
-The idea behind it was reasonable. Alan Cooper, the "father of Visual Basic", traced it to a "tragic misunderstanding" of Stanford research by Clifford Nass and Byron Reeves, which showed that people treat computers as social actors. Microsoft reasoned that a face would make software friendlier. Instead it became an interloper that got in the way of what people were doing.
+It died for four reasons:
 
-What went wrong, and what Microsoft did about it:
+- **It interrupted.** It popped up mid-sentence, and its advice didn't fit the situation.
+- **It never learned.** It guessed from a keyword and forgot that you had waved it away.
+- **It could only point.** It linked to help text, and you still did the work.
+- **It was on by default.** Office XP turned it off by default in 2001, Office 2003 was the last version to include it, and Office 2007 removed it.
 
-- It interrupted. It popped up while people were working, and its advice wasn't adapted to the situation.
-- It guessed from surface cues like a keyword, and it never remembered that you had waved it away.
-- It could only point you at help text. The user still did the work.
-- It was on by default. Microsoft turned it off by default in Office XP in 2001, and marketed that change with a mock "laid-off Clippit" campaign. Office 2003 was the last version to include it, and Office 2007 removed it completely.
-
-It lives on as a joke (Time put it on a list of the 50 worst inventions), but the question it asked is still the right one: what if your computer noticed you were stuck and helped? Thirty years later, AI agents can finally answer it. That's the **resurrection**.
+The question it asked is still the right one: what if your computer noticed you were stuck and helped? Thirty years later, AI agents can finally answer it. That's the **resurrection**.
 
 ### Where Klip is better
 
@@ -222,6 +221,22 @@ The engine is a pure function in `app/src/shared/policy.ts`. It reads only struc
 
 We used Kiro the way a product team uses a design process: **idea → PR/FAQ → high-level design → low-level design → spec → implementation**, with every step written down and each one feeding the next. Kiro helped write every document, and then built from them. The documents are in the repo, so you can follow the chain.
 
+### At a glance: how we used Kiro
+
+| Kiro feature | What we did with it | What it changed | Details |
+|---|---|---|---|
+| **Kiro IDE** | Built the project: PR/FAQ, HLD, LLD, all 11 specs, steering and hooks, then every feature task by task | One written chain from idea to code, so each new session knew why a rule existed | Sections 1 to 7 and 11 |
+| **Kiro CLI** | Klip's first backend (`kiro-cli acp`), and the runner for our custom agents on the V3 engine | Kiro is both how we built Klip and the engine inside it | Sections 8 and 10 |
+| **Kiro Crew** | One audit-and-fix session: ran the agents, fixed what they found, repaired the specs | Two real security gaps closed and 24 stale checkboxes corrected in a day | Sections 5, 8 and 9 |
+| **Kiro Web** | Not used | | |
+| **Specs** | 11, each with requirements, design and tasks. Every task names the requirement it closes | Checkable progress. A drift-audit caught checklists that had fallen behind the code | Section 5 |
+| **Steering** | 4 always-on files: product tenets and terminology, tech conventions, 8 security rules, testing rules | Kiro never added a "development bypass" to the bridge. Weakening a rule needs a recorded decision | Section 6 |
+| **Hooks** | 3: a pre-write security reminder on 5 safety-critical files, and test-on-save for TypeScript and Python | Red tests show up seconds after an edit. We tested the hook by hand and say it only reminds | Section 7 |
+| **Custom agents** | 3 with least-privilege permissions: a read-only security auditor, a read-only spec auditor, and a test writer that cannot edit safety code | Found 2 real input-path bugs; wrote 12 real-socket bridge tests; corrected the spec checklists | Section 8 |
+| **Property-based testing** | 778 tests; fast-check in 48 files and Hypothesis in 8, aimed at the safety rules | Caught a flaky `safeFileName` bug and the hidden line-break gap that example tests missed | Section 9 |
+| **MCP** | `ghost-hands` is a FastMCP server that gives any agent CLI eyes and hands | The product itself: Kiro, Claude Code and Codex all drive the same hands. We added no dev-time MCP servers | Sections 10 and 11 |
+| **Powers** | Not used | | Section 11 |
+
 ```mermaid
 flowchart LR
     A["💬 Vibe session<br/>brainstorm · risks"] --> B["📰 PR/FAQ<br/>docs/01"]
@@ -268,7 +283,7 @@ Then the LLD became a Kiro spec. Each one has three files in `.kiro/specs/<name>
 - `design.md`: how each requirement is met, with files and types.
 - `tasks.md`: an ordered checklist. Each task links back to the requirement numbers it satisfies, and every phase ends in a checkpoint that runs typecheck and tests.
 
-We have eleven specs. The first one, **proactive-mode**, turns the HLD and LLD above into phases. Phase 1 (quiet by default: signal classes, a pause gate, back-off memory, rewritten wording) is built. The later phases (agent watching, structured reads instead of screenshots, study mode, developer signals) are specified and left unchecked on purpose. Six more came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
+We have eleven specs. The first one, **proactive-mode**, turns the HLD and LLD above into phases. Phase 1 (quiet by default: signal classes, a pause gate, back-off memory, rewritten wording) is built. So are agent watching (a quiet cue when your own Claude Code session stops to ask you something, then one bubble after two minutes for all waiting agents together) and study mode (no tips at all, by switch or by a window title such as "midterm"). Structured reads instead of screenshots, form help and developer signals are specified and left unchecked on purpose: each one starts with a spike that needs a real Mac. Six more came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
 
 | Spec | What it closes |
 |---|---|
@@ -367,9 +382,8 @@ Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** 
 - **Kiro CLI** is Klip's first backend, and it ran our custom agents headless on its V3 engine.
 - **Kiro Crew** ran the audit-and-fix session on day ten: the agents above, the failing-test-first fixes, and the spec clean-up all happened there.
 - **Kiro IDE** is where the project was built. We wrote all eleven specs in `.kiro/specs/` in the IDE, wrote the PR/FAQ, the high-level design and the low-level designs there, and then built every feature from those specs, task by task. The steering files and hooks are the IDE's own formats. The last round (panel polish) is walked through below as a worked example.
-- **Specs, steering, hooks and the document chain** live in `.kiro/`.
-
-<!-- TODO(you): one honest line on Kiro Web, if you used it. Delete this comment if you did not. -->
+- **Kiro Web** was not used. Everything ran on a Mac, which Klip needs for the screen, the accessibility tree and the mouse, so a cloud sandbox would not have helped.
+- **Specs, steering, hooks, custom agents and the document chain** live in `.kiro/` and `docs/`.
 
 #### Kiro IDE, in practice: the panel-polish round
 

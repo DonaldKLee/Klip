@@ -204,6 +204,32 @@ const RAW: Recipe[] = [
     origin: 'builtin',
     createdAt: at + 12,
   },
+  {
+    id: 'builtin-agent-needs-you',
+    name: 'Agent needs you',
+    enabled: true,
+    // A dot on the helper the moment an agent stops to ask something. No bubble: it may be on your screen already.
+    when: { on: 'agent', agent: 'any', event: 'waiting' },
+    conditions: [],
+    steps: [{ do: 'say', text: '{agent} needs you.' }],
+    cooldownMin: 5,
+    auto: false,
+    origin: 'builtin',
+    createdAt: at + 13,
+  },
+  {
+    id: 'builtin-agent-waiting-long',
+    name: 'Agent still waiting',
+    enabled: true,
+    // Two minutes on, with you in another app: one bubble for every agent that waits, never one each.
+    when: { on: 'agent', agent: 'any', event: 'waiting', afterMin: 2 },
+    conditions: [],
+    steps: [{ do: 'say', text: 'Waiting on you: {agent}.' }],
+    cooldownMin: 10,
+    auto: false,
+    origin: 'builtin',
+    createdAt: at + 14,
+  },
 ]
 
 /**
@@ -234,6 +260,8 @@ export const BUILTIN_RECIPES: readonly Recipe[] = RAW.map((r) => parseRecipe(r))
  */
 const TRAITS: Readonly<Record<string, { signal: SignalClass; attention: Attention }>> = {
   'builtin-agent-finished': { signal: 'fact', attention: 'bubble' },
+  'builtin-agent-needs-you': { signal: 'fact', attention: 'ambient' },
+  'builtin-agent-waiting-long': { signal: 'fact', attention: 'bubble' },
   'builtin-meeting-soon': { signal: 'fact', attention: 'bubble' },
   'builtin-meeting-quiet': { signal: 'fact', attention: 'silent' },
   'builtin-copy-loop': { signal: 'inference', attention: 'bubble' },

@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { COSTUMES } from './achievements'
-import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, DESKTOP_GHOST_SIZE, changeLook, dockHome, dockSideAt, isDock, moveItem, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
+import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, DESKTOP_GHOST_SIZE, changeLook, dockHome, dockSideAt, isDock, isPeek, isPeekEdge, moveItem, PEEK_EDGES, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, peekArea, peekEdgeAt, peekHome, peekTuck, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
 
 type Ghost = { name: string; look: LookId; costume: string | null }
 const roll = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true })
@@ -166,6 +166,84 @@ describe('docking', () => {
     expect(isDock({ side: 'left', displayId: null })).toBe(true)
     expect(isDock({ side: 'up', displayId: null })).toBe(false)
     expect(isDock(null)).toBe(false)
+  })
+})
+
+describe('peek mode', () => {
+  const edge = fc.constantFrom(...PEEK_EDGES)
+  const areaArb = fc.record({ x: fc.integer({ min: -2000, max: 2000 }), y: fc.integer({ min: 0, max: 200 }), width: fc.integer({ min: 400, max: 3000 }), height: fc.integer({ min: 400, max: 2000 }) })
+
+  it('keeps every agent inside the work area, flush with its edge', () => {
+    fc.assert(
+      fc.property(areaArb, edge, fc.integer({ min: 0, max: 4 }), (area, e, slot) => {
+        const p = peekHome(area, e, slot)
+        expect(p.x).toBeGreaterThanOrEqual(area.x)
+        expect(p.y).toBeGreaterThanOrEqual(area.y)
+        expect(p.x + DESKTOP_GHOST_SIZE).toBeLessThanOrEqual(area.x + area.width)
+        expect(p.y + DESKTOP_GHOST_SIZE).toBeLessThanOrEqual(area.y + area.height)
+        if (e === 'bottom') expect(p.y + DESKTOP_GHOST_SIZE).toBe(area.y + area.height)
+        if (e === 'top') expect(p.y).toBe(area.y)
+        if (e === 'left') expect(p.x).toBe(area.x)
+        if (e === 'right') expect(p.x + DESKTOP_GHOST_SIZE).toBe(area.x + area.width)
+      }),
+    )
+  })
+
+  it('does not stack agents on each other', () => {
+    const area = { x: 0, y: 25, width: 1440, height: 875 }
+    for (const e of PEEK_EDGES) {
+      const spots = [0, 1, 2].map((i) => peekHome(area, e, i))
+      const along = (p: { x: number; y: number }) => (e === 'bottom' || e === 'top' ? p.x : p.y)
+      expect(Math.abs(along(spots[0]!) - along(spots[1]!))).toBeGreaterThanOrEqual(DESKTOP_GHOST_SIZE)
+      expect(Math.abs(along(spots[1]!) - along(spots[2]!))).toBeGreaterThanOrEqual(DESKTOP_GHOST_SIZE)
+    }
+  })
+
+  it('picks the edge a drop is nearest to, and a ghost placed at an edge picks that edge back', () => {
+    fc.assert(
+      fc.property(areaArb, edge, (area, e) => {
+        // Keep the area roomy enough that the nearest edge is unambiguous.
+        const p = peekHome(area, e, 0)
+        const picked = peekEdgeAt(area, p.x, p.y)
+        const along = e === 'bottom' || e === 'top' ? area.width : area.height
+        fc.pre(along > 600)
+        expect(picked).toBe(e)
+      }),
+    )
+  })
+
+  it('tucks right against the glass, but above a visible Dock', () => {
+    const bounds = { x: 0, y: 0, width: 1440, height: 900 }
+    // Menu bar on top, a hidden Dock's 4-point sliver at the bottom: both ignored.
+    const hiddenDock = { x: 0, y: 25, width: 1440, height: 871 }
+    expect(peekArea(bounds, hiddenDock, 'top')).toEqual(bounds)
+    expect(peekArea(bounds, hiddenDock, 'bottom')).toEqual(bounds)
+    // A visible Dock at the bottom: the agent peeks above it.
+    const shownDock = { x: 0, y: 25, width: 1440, height: 795 }
+    expect(peekArea(bounds, shownDock, 'bottom').height).toBe(820)
+    expect(peekArea(bounds, shownDock, 'left')).toEqual(bounds)
+    // A visible Dock on the right.
+    const rightDock = { x: 0, y: 25, width: 1370, height: 875 }
+    expect(peekArea(bounds, rightDock, 'right').width).toBe(1370)
+  })
+
+  it('always leaves some of a tucked agent on screen, and more on hover', () => {
+    expect(peekTuck(PEEK_SHOWN)).toBeGreaterThan(peekTuck(PEEK_HOVER_SHOWN))
+    expect(peekTuck(PEEK_HOVER_SHOWN)).toBeGreaterThanOrEqual(0)
+    expect(PEEK_HOVER_SHOWN).toBeLessThanOrEqual((DESKTOP_GHOST_SIZE * (1 + PEEK_SCALE)) / 2)
+  })
+
+  it('turns each agent so its head points into the screen', () => {
+    expect(PEEK_ROTATION).toEqual({ bottom: 0, right: -90, top: 180, left: 90 })
+  })
+
+  it('accepts only a real peek', () => {
+    expect(isPeek({ edge: 'top', displayId: 3 })).toBe(true)
+    expect(isPeek({ edge: 'middle', displayId: null })).toBe(false)
+    expect(isPeek({ edge: 'left', displayId: 'x' })).toBe(false)
+    expect(isPeek(null)).toBe(false)
+    expect(isPeekEdge('bottom')).toBe(true)
+    expect(isPeekEdge(7)).toBe(false)
   })
 })
 

@@ -169,3 +169,99 @@ export function moveItem<T>(items: readonly T[], item: T, to: number): T[] {
   rest.splice(Math.max(0, Math.min(to, rest.length)), 0, item)
   return rest
 }
+
+/*
+ * Peek mode: instead of standing in a bottom corner, resting agents tuck into a screen edge
+ * with only their head showing, turned so they look into the screen. Hovering slides one out
+ * a little; anything real (work, a question, a tip) brings it fully out.
+ */
+
+export const PEEK_EDGES = ['bottom', 'left', 'right', 'top'] as const
+export type PeekEdge = (typeof PEEK_EDGES)[number]
+
+export function isPeekEdge(v: unknown): v is PeekEdge {
+  return typeof v === 'string' && (PEEK_EDGES as readonly string[]).includes(v)
+}
+
+export interface Peek {
+  edge: PeekEdge
+  /** The display it is on; null or a display that is gone means the primary one. */
+  displayId: number | null
+}
+
+export function isPeek(v: unknown): v is Peek {
+  const p = v as Peek | null
+  return Boolean(p) && typeof p === 'object' && isPeekEdge(p!.edge) && (p!.displayId === null || typeof p!.displayId === 'number')
+}
+
+/** A tucked agent is drawn this much larger, so the part that shows still reads as Klip. */
+export const PEEK_SCALE = 1.25
+/** How much of a resting agent shows past the edge, and how much once the pointer is on it (points, at PEEK_SCALE). */
+export const PEEK_SHOWN = 62
+export const PEEK_HOVER_SHOWN = 86
+
+/** How far to slide an agent past its edge so `shown` points of it stay on screen. */
+export function peekTuck(shown: number): number {
+  return Math.max(0, (DESKTOP_GHOST_SIZE * (1 + PEEK_SCALE)) / 2 - shown)
+}
+
+/**
+ * The area a peeking agent tucks into: the whole display, so it sits right against the
+ * glass, not against the menu bar's or a hidden Dock's reserved strip. A visible Dock
+ * (an inset of more than a few points) is respected, so the agent peeks above it, not under it.
+ */
+export function peekArea(bounds: Area, workArea: Area, edge: PeekEdge): Area {
+  const SLIVER = 12
+  const a = { ...bounds }
+  if (edge === 'bottom' && bounds.y + bounds.height - (workArea.y + workArea.height) > SLIVER) a.height = workArea.y + workArea.height - a.y
+  if (edge === 'left' && workArea.x - bounds.x > SLIVER) {
+    a.width -= workArea.x - bounds.x
+    a.x = workArea.x
+  }
+  if (edge === 'right' && bounds.x + bounds.width - (workArea.x + workArea.width) > SLIVER) a.width = workArea.x + workArea.width - a.x
+  return a
+}
+/** Clear of the corner (and the window resize grips), then the gap between neighbours. */
+const PEEK_INSET = 120
+const PEEK_GAP = 12
+
+/** Degrees the agent turns so its head points into the screen. */
+export const PEEK_ROTATION: Record<PeekEdge, number> = { bottom: 0, right: -90, top: 180, left: 90 }
+
+type Area = { x: number; y: number; width: number; height: number }
+
+/**
+ * The nth agent's spot against an edge of a work area: its box flush with the edge, so the
+ * overlay can slide it past. Along the bottom and top they line up from the right; along the
+ * sides, upward from lower down. Always inside the area.
+ */
+export function peekHome(area: Area, edge: PeekEdge, slot: number): { x: number; y: number } {
+  const S = DESKTOP_GHOST_SIZE
+  const step = slot * (S + PEEK_GAP)
+  const within = (v: number, lo: number, len: number) => Math.min(Math.max(v, lo), Math.max(lo, lo + len - S))
+  const alongX = within(area.x + area.width - S - PEEK_INSET - step, area.x, area.width)
+  const alongY = within(area.y + area.height - S - PEEK_INSET - step, area.y, area.height)
+  switch (edge) {
+    case 'bottom':
+      return { x: alongX, y: area.y + area.height - S }
+    case 'top':
+      return { x: alongX, y: area.y }
+    case 'left':
+      return { x: area.x, y: alongY }
+    case 'right':
+      return { x: area.x + area.width - S, y: alongY }
+  }
+}
+
+/** The edge nearest to where an agent was dropped (its center). A tie goes to the bottom. */
+export function peekEdgeAt(area: Area, x: number, y: number): PeekEdge {
+  const cx = x + DESKTOP_GHOST_SIZE / 2
+  const cy = y + DESKTOP_GHOST_SIZE / 2
+  const gaps: [PeekEdge, number][] = [
+    ['bottom', area.y + area.height - cy],
+    ['left', cx - area.x],
+    ['right', area.x + area.width - cx],
+    ['top', cy - area.y],
+  ]
+  return gaps.reduce((best, g) => (g[1] < best[1] ? g : best))[0]
+}

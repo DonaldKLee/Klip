@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { WORKING, type GhostState } from '@shared/ghost-state'
-import { DESKTOP_GHOST_SIZE, onDesktop } from '@shared/ghosts'
+import { DESKTOP_GHOST_SIZE, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, onDesktop, peekTuck, type PeekEdge } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
 import { MicIcon } from '../shared/icons'
@@ -27,7 +27,6 @@ import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
 import type { Mood } from '@shared/usage'
 import type { NudgeView } from '@shared/ipc'
-import type { Wander } from '@shared/nudge'
 import type { ProactiveMood } from '@shared/recipes'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { ApprovalPreview } from '../shared/ApprovalPreview'
@@ -35,7 +34,6 @@ import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
 import { narration, readingMs } from './narration'
-import { useStroll } from './wander'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 
 const SIZE = DESKTOP_GHOST_SIZE
@@ -67,7 +65,7 @@ function clamp(p: Pos): Pos {
 }
 
 /** Where the ghost should be, and how long the trip there should take. */
-function destination(ghost: GhostState, home: Pos): { to: Pos; ms: number | null } {
+function destination(ghost: GhostState, home: Pos, flush: boolean): { to: Pos; ms: number | null } {
   const following = ghost.target && (ghost.status === 'moving' || ghost.status === 'acting' || ghost.status === 'asking')
   if (following) {
     const to = clamp({ x: ghost.target!.x + TARGET_OFFSET.x, y: ghost.target!.y + TARGET_OFFSET.y })
@@ -77,7 +75,9 @@ function destination(ghost: GhostState, home: Pos): { to: Pos; ms: number | null
   // Between actions the ghost stays with its work. It only goes home once there is no perch:
   // before the first action, and after the result line has been shown.
   if (ghost.perch) return { to: clamp({ x: ghost.perch.x + TARGET_OFFSET.x, y: ghost.perch.y + TARGET_OFFSET.y }), ms: null }
-  return { to: clamp(home), ms: null }
+  // Tucked in peek mode, the home spot is flush against the screen edge. Out of its edge
+  // (a tip, a reply, a finished task) it keeps the usual margin, so its legs show.
+  return { to: flush ? clampTo(home, SIZE, areas(), 0, 0) : clamp(home), ms: null }
 }
 
 /** Drives one ghost's position and lean with requestAnimationFrame, writing to the DOM directly. */
@@ -199,8 +199,7 @@ export function Overlay() {
             nudgeMood={snap.proactive.settings.helperId === s.id ? snap.proactive.mood : null}
             focusEndsAt={snap.proactive.settings.helperId === s.id ? (snap.proactive.focus?.endsAt ?? null) : null}
             now={now}
-            strolling={Boolean(snap.ambient?.allowed) && snap.ambient.level !== 'off'}
-            strollLevel={snap.ambient?.level ?? 'off'}
+            peekEdge={snap.peekEdge}
             onDragging={(d) => {
               dragging.current = d
             }}
@@ -307,20 +306,21 @@ function useLinger(working: boolean, text: string | null, hovered: boolean): str
   return shown?.text ?? null
 }
 
-function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, nudgeMood, strolling, strollLevel, focusEndsAt, now, chatOpen, onTouch, onDragging }: { session: SessionView; peeking: boolean; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; strolling: boolean; strollLevel: Wander; focusEndsAt: number | null; now: number; chatOpen: string | null; onTouch: () => void; onDragging: (d: boolean) => void }) {
+function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine, nudge, nudgeMood, focusEndsAt, now, chatOpen, onTouch, onDragging }: { session: SessionView; peeking: boolean; peekEdge: PeekEdge; tip: { shown: number; perDay: number } | null; cue: string | null; mode: ApprovalMode; mood: Mood; moodLine: string; nudge: NudgeView | null; nudgeMood: ProactiveMood | null; focusEndsAt: number | null; now: number; chatOpen: string | null; onTouch: () => void; onDragging: (d: boolean) => void }) {
   const ghost = session.ghost
   const [drag, setDrag] = useState<Pos | null>(null)
   const [hovered, setHovered] = useState(false)
   const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
 
-  const placeRef = useRef<() => Pos | null>(() => null)
-  // An idle ghost may take a slow stroll when main says everything is calm; any work, tip or question ends it.
+  // At rest: no work, question, tip or drag. A resting agent tucks into its edge.
   const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
-  const leg = useStroll(strolling && resting && !reducedMotion(), strollLevel, session.home, SIZE, (p) => areaFor(p, SIZE, areas()), () => placeRef.current())
-  const dest = leg && resting ? { to: clamp(leg.to), ms: leg.ms } : destination(ghost, session.home)
-  const walking = Boolean(leg && resting)
+  const dest = destination(ghost, session.home, resting)
+  // Peek mode: an agent with nothing to say or do tucks into its edge, head first. Anything
+  // real (work, a question, a tip, a drag) brings it fully out and upright.
+  const tucked = resting
+  const tuckState = tucked ? (hovered ? 'peek' : 'in') : undefined
+  const tuckStyle = { '--tuck': `${peekTuck(PEEK_SHOWN)}px`, '--tuck-hover': `${peekTuck(PEEK_HOVER_SHOWN)}px`, '--tuck-scale': PEEK_SCALE } as CSSProperties
   const motion = useGhostMotion(dest, drag)
-  placeRef.current = motion.current
   const { effects, remove } = useEffects(ghost)
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -386,11 +386,13 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
           </span>
         ))}
 
-      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-edge={nearEdge} data-low={low || undefined}>
+      <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-tucked={tucked ? peekEdge : undefined} data-edge={nearEdge} data-low={low || undefined}>
         {session.unread && !working && <span className="overlay__unread" aria-label="unread reply" />}
         {cue && !nudge && !approval && <span className="overlay__cue" role="status" title={cue} aria-label={cue} />}
 
-        <div ref={motion.lean} className="overlay__lean">
+        {/* Clipped at the screen edge only while tucked: out of its edge, the whole agent shows. */}
+        <div ref={motion.lean} className="overlay__lean" data-rest={tucked ? peekEdge : undefined}>
+          <div className="overlay__edge" data-rest={peekEdge} data-tuck={tuckState} data-rot={tucked ? PEEK_ROTATION[peekEdge] : undefined} style={tuckStyle}>
           <div className="overlay__float" data-status={ghost.status} data-kind={ghost.actionKind ?? undefined} data-pmood={idleMood ?? undefined}>
             <button
               type="button"
@@ -414,8 +416,9 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
+          </div>
           </div>
         </div>
 
