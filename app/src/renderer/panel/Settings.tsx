@@ -546,7 +546,7 @@ function SafetyPage({ abortMs }: { abortMs: number[] }) {
     ['Important steps', `Send, Submit, Pay, Delete, pressing Return, ⌘Q and ⌘W, and anything in ${ASK_APPS.join(', ')}.`],
     ['Limits per task', `${FACTS.limits.actions} steps, ${FACTS.limits.minutes} minutes, ${FACTS.limits.failuresInARow} failures in a row, or ${FACTS.limits.sends} sends.`],
     ['One at a time', `Up to ${spell(FACTS.maxGhosts)} agents can chat. Only one uses your mouse and keyboard at a time.`],
-    ['Take back control', 'Press Esc or move the mouse. ⌥⌘. stops every agent.'],
+    ['Take back control', 'Press Esc or Stop in the top right corner. ⌥⌘. stops every agent. Moving the mouse does not stop one, so you can approve a card.'],
   ]
   return (
     <ul className="ilist">

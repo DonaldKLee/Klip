@@ -4,7 +4,7 @@ The order for each action is fixed:
   1. validate arguments and resolve the target (app, element, point)
   2. ask the bridge for a decision      -> deny or no bridge: stop, nothing happened
   3. report progress (the ghost glides to the target)
-  4. execute, checking for abort and user mouse movement between every step
+  4. execute, checking for abort (Esc, Stop, Quit) between every step
   5. report the result
 No code path synthesizes input without an `allow` from step 2.
 """
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .bridge import Bridge, Decision
-from .core.coords import distance_to_path, drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
+from .core.coords import drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import has_line_break, parse_combo
 from .core.page import RawPage, build_page, is_browser
@@ -28,8 +28,6 @@ from .core.placement import note as placement_note
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
 from .macos.interface import Desktop
 
-# If the cursor is this far from the route we drew, the user moved the mouse.
-USER_MOVE_THRESHOLD_PT = 10.0
 # Before taking the cursor, wait until the user's hand is still: STILL_SAMPLES readings
 # HANDS_OFF_POLL_S apart, each within STILL_PT of the last, for at most HANDS_OFF_MAX_S.
 # Right after the user clicks Approve, a trackpad still drifts for a moment.
@@ -123,23 +121,17 @@ class Actuator:
                 self.bridge.check_abort()
             raise ToolError(ErrorCode.POLICY_DENIED, decision.reason or "Klip did not allow this action")
 
-    def _check_user(self, expected) -> None:
-        """Abort if the user pressed Stop or moved the mouse away from where we put it.
-
-        `expected` is one point or a few recent points: the cursor position can lag one
-        posted event behind, so being near any recent point counts as not moved."""
+    def _check_user(self, expected=None) -> None:
+        """Stop if the user pressed Esc, Stop or Quit. Moving the mouse does not stop a
+        task (D49), so `expected`, where the cursor was put, is no longer compared."""
         self.bridge.check_abort()
-        if expected is None:
-            return
-        points = [expected] if isinstance(expected, tuple) else list(expected)
-        cursor = self.desktop.cursor()
-        if min(math.dist(cursor, p) for p in points) > USER_MOVE_THRESHOLD_PT:
-            self.bridge.report_abort("user_mouse")
-            self.bridge.check_abort()
 
     def _wait_for_hands_off(self) -> tuple[float, float]:
-        """Wait until the cursor is still, then return where it rests. Abort if the user
-        keeps moving it: that means they are using the mouse."""
+        """Give the cursor a moment to settle, then return where it rests.
+
+        Right after the user clicks Approve their hand is still on the mouse. Waiting for
+        it to stop keeps the glide from starting mid-drift, but it never ends the task: moving
+        the mouse no longer takes control back (D49). Esc, Stop and the corner button do."""
         last = self.desktop.cursor()
         still = 1
         for _ in range(round(HANDS_OFF_MAX_S / HANDS_OFF_POLL_S)):
@@ -150,10 +142,6 @@ class Actuator:
             now = self.desktop.cursor()
             still = still + 1 if math.dist(now, last) <= STILL_PT else 1
             last = now
-        if still >= STILL_SAMPLES:
-            return last
-        self.bridge.report_abort("user_mouse")
-        self.bridge.check_abort()
         return last
 
     def _ensure_frontmost(self, app: AppInfo | None) -> None:
@@ -187,10 +175,9 @@ class Actuator:
         self._check_route(drawn[-2:])
 
     def _check_route(self, drawn: list[tuple[float, float]]) -> None:
+        # Only Esc, Stop and Quit end a task. The user's own mouse movement is ignored (D49):
+        # each step puts the cursor back on the route.
         self.bridge.check_abort()
-        if distance_to_path(self.desktop.cursor(), drawn[-6:]) > USER_MOVE_THRESHOLD_PT:
-            self.bridge.report_abort("user_mouse")
-            self.bridge.check_abort()
 
     def _input_target(self):
         """The focused element and app for keys and text. Reads the work app's focus
@@ -275,6 +262,7 @@ class Actuator:
             **({"note": away} if away else {}),
             "screenshot_size": [image.width_px, image.height_px],
             "coordinates": "All boxes and x/y values are pixels in this screenshot. box is [x, y, width, height].",
+            "more": "Only what is visible is listed. To reach the rest, scroll (give scroll a snapshot_id and an element_id), or press_keys pagedown, space or escape; the instructions list more ways.",
             "elements": [e.to_model() for e in elements],
         }
         return Observation(summary=summary, jpeg=jpeg)
@@ -334,7 +322,7 @@ class Actuator:
 
         Frames are JPEG bytes held in memory and returned; nothing is written to disk (security
         rule 8). Klip's own windows are left out, as for observe_screen. The user ends it with
-        Esc, Stop or by moving the mouse, and the frames taken so far come back."""
+        Esc or Stop, and the frames taken so far come back."""
         self.bridge.ensure_connected()
         if isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= WATCH_GUARD_FRAMES:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, "frames must be a whole number of at least 2")
@@ -658,23 +646,61 @@ class Actuator:
         self.snapshots.invalidate()
         return result
 
-    def scroll(self, direction: str, amount: int = 3) -> str:
+    def scroll(
+        self,
+        direction: str,
+        amount: int = 3,
+        snapshot_id: str | None = None,
+        element_id: str | None = None,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> str:
+        """Scroll where the mouse is, or, given a target, move the mouse there first.
+
+        Scrolling happens under the pointer, so "where the mouse happens to be" is often the
+        wrong pane. With `element_id` (or `x`, `y` in the screenshot) the ghost glides to that
+        spot, in view of the user, and scrolls there. The policy is asked about that spot and
+        the app under it, exactly as for a click."""
         self.bridge.ensure_connected()
         if direction not in ("up", "down", "left", "right"):
             raise ToolError(ErrorCode.INVALID_ARGUMENT, "direction must be up, down, left or right")
-        if not isinstance(amount, int) or not 1 <= amount <= MAX_SCROLL:
+        if not isinstance(amount, int) or isinstance(amount, bool) or not 1 <= amount <= MAX_SCROLL:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, f"amount must be an integer from 1 to {MAX_SCROLL}")
+        aimed = element_id is not None or x is not None or y is not None
+        target: tuple[float, float] | None = None
+        snap_app: AppInfo | None = None
+        if aimed:
+            if snapshot_id is None:
+                raise ToolError(ErrorCode.INVALID_ARGUMENT, "give snapshot_id from the latest observe_screen with element_id, or with x and y")
+            snap = self.snapshots.require(snapshot_id, self.desktop.display())
+            snap_app = snap.app
+            if element_id is not None:
+                element = snap.elements.get(element_id)
+                if element is None:
+                    raise ToolError(ErrorCode.UNKNOWN_ELEMENT, f"{element_id} is not in snapshot {snapshot_id}")
+                target = element.frame_pt.center
+            elif x is not None and y is not None:
+                target = image_to_point(x, y, snap.display, snap.image)
+            else:
+                raise ToolError(ErrorCode.INVALID_ARGUMENT, "give both x and y, or an element_id")
         self._require_permission("accessibility")
-        cursor = self.desktop.cursor()
-        hit, app = self.desktop.element_at(*cursor)
-        rid = self._decide({"kind": "scroll", "app": app.to_dict() if app else None, "point": _pt(cursor), "direction": direction, "amount": amount})
+        point = target if target is not None else self.desktop.cursor()
+        hit, app = self.desktop.element_at(*point)
+        app = app or snap_app
+        rid = self._decide({"kind": "scroll", "app": app.to_dict() if app else None, "point": _pt(point), "direction": direction, "amount": amount})
         dx, dy = {"up": (0, amount), "down": (0, -amount), "left": (amount, 0), "right": (-amount, 0)}[direction]
+        bounds = self.desktop.display()
 
         def work() -> None:
-            anchor = self._wait_for_hands_off()
-            self._check_user(cursor)
             self._ensure_frontmost(app)
-            self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
+            if target is not None:
+                self._glide(rid, target, bounds)
+                self.bridge.progress(rid, "acting", {"at": _pt(target)})
+                self._check_route([target])
+            else:
+                anchor = self._wait_for_hands_off()
+                self._check_user(point)
+                self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             self.desktop.scroll(dx, dy)
 
         result = self._run(rid, work, f"scrolled {direction} by {amount}")

@@ -186,12 +186,76 @@ def test_password_field_values_are_never_listed():
     assert "hunter2" not in str(obs.summary)
 
 
-def test_user_moving_the_mouse_aborts_the_glide():
+def test_scroll_with_an_element_glides_there_first_and_tells_the_policy_where():
+    act, desktop, bridge = make(raw=[button("Messages", 400, 300)])
+    sid, eid = observe_and_get(act, "Messages")
+    act.scroll("down", 5, sid, eid)
+    kinds = [e[0] for e in desktop.inputs]
+    assert kinds[-1] == "scroll" and set(kinds[:-1]) == {"move"}
+    assert desktop.inputs[-1][1:] == (0, -5)
+    action = bridge.requests[-1]
+    assert action["kind"] == "scroll" and action["point"] == {"x": desktop.pos[0], "y": desktop.pos[1]}
+
+
+def test_scroll_with_coordinates_aims_in_screenshot_pixels():
+    act, desktop, bridge = make(raw=[button("Save", 100, 100)])
+    sid = observe_id(act)
+    act.scroll("up", 2, sid, x=300, y=200)
+    assert [e[0] for e in desktop.inputs][-1] == "scroll"
+    assert bridge.requests[-1]["point"] != {"x": 0, "y": 0}
+
+
+def test_scroll_without_a_target_keeps_scrolling_under_the_pointer():
+    act, desktop, _ = make(raw=[button("Save", 100, 100)])
+    act.scroll("down", 2)
+    assert [e[0] for e in desktop.inputs] == ["scroll"]
+
+
+def test_scroll_aim_needs_a_snapshot_and_a_real_element():
+    act, desktop, _ = make(raw=[button("Save", 100, 100)])
+    with pytest.raises(ToolError) as err:
+        act.scroll("down", 2, element_id="e1")
+    assert err.value.code == ErrorCode.INVALID_ARGUMENT
+    sid = observe_id(act)
+    with pytest.raises(ToolError) as err:
+        act.scroll("down", 2, sid, "e999")
+    assert err.value.code == ErrorCode.UNKNOWN_ELEMENT
+    with pytest.raises(ToolError) as err:
+        act.scroll("down", 2, sid, x=10)
+    assert err.value.code == ErrorCode.INVALID_ARGUMENT
+    assert desktop.inputs == []
+
+
+def test_a_denied_aimed_scroll_never_moves_the_mouse():
+    act, desktop, bridge = make(raw=[button("Messages", 400, 300)])
+    sid, eid = observe_and_get(act, "Messages")
+    bridge.decision = "deny"
+    with pytest.raises(ToolError) as err:
+        act.scroll("down", 5, sid, eid)
+    assert err.value.code == ErrorCode.POLICY_DENIED
+    assert desktop.inputs == []
+
+
+def test_user_moving_the_mouse_does_not_end_the_task():
+    """D49: approving a card takes a click, so moving the mouse must not read as taking over."""
+
     def grab(desktop):
         if len(desktop.inputs) == 3:
             desktop.pos = (900.0, 900.0)  # the user yanks the mouse away
 
-    act, desktop, _ = make(raw=[button("Save", 600, 600)], on_move=grab)
+    act, desktop, bridge = make(raw=[button("Save", 600, 600)], on_move=grab)
+    sid, eid = observe_and_get(act, "Save")
+    act.click_element(sid, eid)
+    assert any(e[0] == "click" for e in desktop.inputs)
+    assert not bridge._abort.is_set()
+
+
+def test_stop_still_ends_the_glide():
+    def stop(desktop):
+        if len(desktop.inputs) == 3:
+            bridge.report_abort("stop_button")
+
+    act, desktop, bridge = make(raw=[button("Save", 600, 600)], on_move=stop)
     sid, eid = observe_and_get(act, "Save")
     with pytest.raises(ToolError) as err:
         act.click_element(sid, eid)
@@ -252,17 +316,16 @@ def test_click_waits_for_a_drifting_cursor_to_settle():
     assert desktop.inputs[-1][0] == "click"
 
 
-def test_a_hand_that_keeps_moving_aborts_before_any_input():
+def test_a_hand_that_keeps_moving_is_waited_for_then_ignored():
     def busy(desktop):
         desktop.pos = (desktop.pos[0] + 5, desktop.pos[1] + 3)
 
-    act, desktop, _ = make(raw=[button("Save", 600, 600)])
+    act, desktop, bridge = make(raw=[button("Save", 600, 600)])
     sid, eid = observe_and_get(act, "Save")
     desktop.on_cursor = busy
-    with pytest.raises(ToolError) as err:
-        act.click_element(sid, eid)
-    assert err.value.code == ErrorCode.ABORTED
-    assert desktop.synthesized == []
+    act.click_element(sid, eid)
+    assert any(e[0] == "click" for e in desktop.inputs)
+    assert not bridge._abort.is_set()
 
 
 def test_screenshots_leave_out_kirogo_windows():
@@ -353,19 +416,31 @@ def test_drag_needs_the_latest_snapshot_and_invalidates_it():
     assert err.value.code == ErrorCode.UNKNOWN_SNAPSHOT
 
 
-def test_user_grabbing_the_mouse_mid_drag_aborts_and_releases_the_button():
+def test_user_moving_the_mouse_mid_drag_does_not_end_it():
     def grab(desktop):
         if sum(1 for e in desktop.inputs if e[0] == "drag") == 3:
-            desktop.pos = (900.0, 900.0)  # the user yanks the mouse away while it is held
+            desktop.pos = (900.0, 900.0)  # the user moves the mouse while it is held
 
-    act, desktop, _ = make(on_move=grab)
+    act, desktop, bridge = make(on_move=grab)
+    sid = observe_id(act)
+    act.drag(sid, 10, 10, 600, 400, duration_ms=500)
+    kinds = [e[0] for e in desktop.inputs]
+    assert kinds[-1] == "up" and kinds.count("down") == 1
+    assert not bridge._abort.is_set()
+
+
+def test_stop_mid_drag_releases_the_button_where_the_ghost_had_it():
+    def stop(desktop):
+        if sum(1 for e in desktop.inputs if e[0] == "drag") == 3:
+            bridge.report_abort("stop_button")
+
+    act, desktop, bridge = make(on_move=stop)
     sid = observe_id(act)
     with pytest.raises(ToolError) as err:
         act.drag(sid, 10, 10, 600, 400, duration_ms=500)
     assert err.value.code == ErrorCode.ABORTED
     kinds = [e[0] for e in desktop.inputs]
     assert kinds[-1] == "up" and kinds.count("down") == 1
-    # Released where the ghost last had it, not where the user's hand went.
     last_drag = [e for e in desktop.inputs if e[0] == "drag"][-1]
     assert desktop.inputs[-1][1:] == last_drag[1:]
 

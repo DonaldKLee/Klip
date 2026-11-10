@@ -29,7 +29,7 @@ const FAQ: [string, React.ReactNode][] = [
   ['Does Klip have its own AI?', 'No. It drives the agent app you already use (Kiro CLI, Claude Code or Codex) and gives it hands through ghost-hands, an open-source tool server that ships inside the app. Your agent’s own plan and limits apply.'],
   ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
   ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
-  ['How do I stop it?', 'Press Esc or move the mouse and it lets go within a second. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
+  ['How do I stop it?', 'Press Esc, or Stop in the top right corner, and it lets go within a second. Moving your mouse does not end a task, so you can approve a card. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
   ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
   ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
   ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],

@@ -21,7 +21,7 @@ import { WORKING, type GhostState } from '@shared/ghost-state'
 import { DESKTOP_GHOST_SIZE, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, onDesktop, peekTuck, type PeekEdge } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
-import { MicIcon, SpeakerIcon } from '../shared/icons'
+import { MicIcon, SpeakerIcon, StopIcon } from '../shared/icons'
 import { Ghost } from '../ghost/Ghost'
 import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
@@ -261,8 +261,13 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
   const next = session.queued[0]
   const more = session.queued.length - 1
   return (
-    <div className="control" data-look={session.look} aria-hidden="true">
-      <div className="control__pill">
+    <div className="control" data-look={session.look}>
+      {/* Always in reach, top right, and not tied to where the mouse is: the mouse is yours to use. */}
+      <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.stop(session.id)} aria-label={`Stop ${session.name}. Esc does the same.`}>
+        <StopIcon />
+        Stop {session.name}
+      </button>
+      <div className="control__pill" aria-hidden="true">
         <p className="control__line">
           <span className="control__dot" />
           <span className="control__who">{session.name} is using your Mac</span>

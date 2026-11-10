@@ -183,7 +183,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             <h2 className="empty__title">What should {session.name} do?</h2>
             <p className="empty__text">
               {tpl?.asksFor ? `${session.name} works best when it knows ${tpl.asksFor}. Say so in your first message. ` : 'Ask a question, or give it a task in your apps. '}
-              {session.lookOnly ? `${session.name} only looks at the screen.` : 'Press Esc or move the mouse to take over at any time.'}
+              {session.lookOnly ? `${session.name} only looks at the screen.` : 'Press Esc, or Stop in the top right corner, to take over at any time.'}
             </p>
             {snap?.setup.practice === 'offered' && !session.lookOnly && (
               <div className="practice" role="group" aria-labelledby="practice-title">
@@ -419,7 +419,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
       </form>
       {/* Only what matters right now: how to stop a running task, or the length limit. Every shortcut is on ⌘/. */}
       {(running && session.hasDesktop) || draft.length > 3500 ? (
-        <p className="composer__hint">{running ? `Press Esc or move the mouse to stop ${session.name}.` : <span className="composer__count">{4000 - draft.length} characters left</span>}</p>
+        <p className="composer__hint">{running ? `Press Esc, or Stop in the top right corner, to stop ${session.name}. You can still use your mouse.` : <span className="composer__count">{4000 - draft.length} characters left</span>}</p>
       ) : null}
     </div>
   )

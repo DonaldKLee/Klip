@@ -26,7 +26,7 @@ The ghost sits at a screen edge over whatever the user is doing, including full-
 ## Capabilities and Constraints
 - Observes via screenshots and the macOS accessibility (AX) tree; acts via synthesized mouse and keyboard input.
 - Every action passes the policy engine: allow, ask (60-second approval card), or deny.
-- Esc or mouse movement during possession aborts within one second.
+- Esc, the Stop button or Quit during possession aborts within one second. Moving the mouse does not (D49).
 - Never reads or types into password fields.
 - Costumes and hairstyles bought with the tokens ghosts use (cosmetic, local; see docs/05-ghost-identity-and-roster.md).
 - Seeing and using the screen requires macOS Accessibility and Screen Recording permissions; chat works without them.
