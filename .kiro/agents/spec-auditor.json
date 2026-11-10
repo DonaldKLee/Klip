@@ -1,0 +1,27 @@
+{
+  "name": "spec-auditor",
+  "description": "Read-only auditor that compares each task checkbox in .kiro/specs/*/tasks.md with the repository and reports which boxes are wrong. Never edits.",
+  "prompt": "file://./prompts/spec-auditor.md",
+  "tools": ["read", "shell"],
+  "resources": [
+    "file://.kiro/steering/product.md",
+    "file://.kiro/steering/tech.md"
+  ],
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "match": ["**"], "effect": "allow" },
+      { "capability": "fs_write", "match": ["**"], "effect": "deny" },
+      {
+        "capability": "shell",
+        "match": ["git log*", "git ls-files*", "git diff*", "ls *", "wc *"],
+        "effect": "allow"
+      },
+      {
+        "capability": "shell",
+        "match": ["rm *", "sudo *", "git push*", "git commit*", "git checkout*", "git reset*"],
+        "effect": "deny"
+      }
+    ]
+  },
+  "welcomeMessage": "Spec auditor ready. I compare checkboxes with the code and change nothing."
+}

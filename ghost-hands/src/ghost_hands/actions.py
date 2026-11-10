@@ -22,7 +22,7 @@ from typing import Any
 from .bridge import Bridge, Decision
 from .core.coords import distance_to_path, drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
-from .core.keys import parse_combo
+from .core.keys import has_line_break, parse_combo
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
@@ -593,7 +593,7 @@ class Actuator:
         if focused is not None and focused.secure:
             raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; Klip never types into it")
         target_info = {"role": focused.role, "label": focused.label, "secure": False, "terminal": focused.terminal} if focused else None
-        rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text}, preview=text)
+        rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": has_line_break(text)}, preview=text)
 
         def work() -> None:
             anchor = self._wait_for_hands_off()
@@ -647,7 +647,11 @@ class Actuator:
             self._ensure_frontmost(app)
             self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             self._check_user(anchor)
-            self._refuse_terminal(app, settle=True)
+            now = self._refuse_terminal(app, settle=True)
+            # Same race as the terminal check: the decision came while the app was behind another,
+            # so a password field only shows up as focus once the app is in front (security rule 4).
+            if now is not None and now.secure:
+                raise ToolError(ErrorCode.SECURE_FIELD, "focus is in a password field; stopped")
             self.desktop.press(combo)
 
         result = self._run(rid, work, f"pressed {combo.format()}")

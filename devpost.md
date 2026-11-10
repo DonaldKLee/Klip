@@ -225,7 +225,7 @@ We used Kiro the way a product team uses a design process: **idea → PR/FAQ →
 ```mermaid
 flowchart LR
     A["💬 Vibe session<br/>brainstorm · risks"] --> B["📰 PR/FAQ<br/>docs/01"]
-    B --> C["🏛️ HLD<br/>docs/02 · tenets<br/>threat model · D1–D45"]
+    B --> C["🏛️ HLD<br/>docs/02 · tenets<br/>threat model · D1–D46"]
     C --> D["🔩 LLD<br/>file map · schemas<br/>spikes · tests"]
     D --> E["📋 Kiro spec<br/>requirements → design → tasks"]
     E --> F["⌨️ Implementation<br/>task by task, tests first"]
@@ -247,7 +247,7 @@ It also produced six **tenets** in priority order. The first is *Visible over ma
 
 Next, Kiro helped write [`docs/02-high-level-design.md`](docs/02-high-level-design.md): requirements, the container diagram, sequence diagrams for click, approval and abort flows, a **STRIDE threat model**, Electron hardening, failure modes, and an *Alternatives Considered* table. Kiro researched the trade-offs for that table. For example, it found that nut.js's prebuilt packages had moved to a paid license and robotjs is unmaintained, which is why desktop control is written in Python.
 
-The HLD stayed alive for the whole build. Every design change was recorded in the same change as a numbered decision, now **D1 to D45**, each with the reason behind it and whether it's easy to reverse. A few examples:
+The HLD stayed alive for the whole build. Every design change was recorded in the same change as a numbered decision, now **D1 to D46**, each with the reason behind it and whether it's easy to reverse. A few examples:
 
 - **D1:** ghost tasks connect *only* ghost-hands, because any other MCP tool would act outside the policy engine.
 - **D6:** the overlay never takes focus. We found this in the audit log, after an approved Return keypress landed in Klip instead of the target app.
@@ -268,7 +268,7 @@ Then the LLD became a Kiro spec. Each one has three files in `.kiro/specs/<name>
 - `design.md`: how each requirement is met, with files and types.
 - `tasks.md`: an ordered checklist. Each task links back to the requirement numbers it satisfies, and every phase ends in a checkpoint that runs typecheck and tests.
 
-We have eleven specs. The first one, **proactive-mode**, carried out the HLD and LLD above in phases (quiet by default, then agent watching, then structured reads instead of screenshots). Six more came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
+We have eleven specs. The first one, **proactive-mode**, turns the HLD and LLD above into phases. Phase 1 (quiet by default: signal classes, a pause gate, back-off memory, rewritten wording) is built. The later phases (agent watching, structured reads instead of screenshots, study mode, developer signals) are specified and left unchecked on purpose. Six more came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
 
 | Spec | What it closes |
 |---|---|
@@ -281,6 +281,8 @@ We have eleven specs. The first one, **proactive-mode**, carried out the HLD and
 | `approval-preview`, `study-tools`, `task-notes`, `panel-polish` | The newest four, from user stories: typed text shown on the approval card, reading a page and watching the screen, saving a note, and panel fixes with a guide mode |
 
 Kiro then worked each `tasks.md` from top to bottom: write the code, write the tests, tick the box, and run the checkpoint. Because each task named its requirement, we could check at the end that every requirement was covered by a test. Tasks we couldn't finish without a real Mac or an Apple account stayed unchecked, with a Status section saying so, instead of being quietly dropped.
+
+**The checklists drifted, and an agent caught it.** By day ten several `tasks.md` files had fallen behind the code: `backend-reliability-and-ci` had a working CI workflow and about a dozen finished tasks, with every box still empty. We built a read-only **spec-auditor** agent (below) that compares each box with the repository and cites the file. It found 11 under-ticked boxes in `first-run-and-release`, 13 in `backend-reliability-and-ci`, and two parent boxes ticked too early. We spot-checked its evidence before changing anything, and added a Status section to both files. A spec that disagrees with the code is worse than no spec.
 
 **Docs checked against code.** The `docs-single-source` spec exists because spec-driven work only helps if the specs stay true. A test now reads the numbers in the README and the docs and fails if the code disagrees. We proved it works by changing `maxActionsPerTask` and watching it fail.
 
@@ -307,9 +309,31 @@ Four steering files sit in `.kiro/steering/` and are always in context:
 
 The pre-write security hook is our favorite. It puts a security review in front of every edit to the files where a mistake could let the AI click something it shouldn't.
 
-### 8. 🧪 Property-based testing
+Two honest notes. First, the security hook only reminds; it does not block, and the matching-test rule is enforced by `security.md` and review, not by the hook. Second, we checked the hook's command by hand, piping a tool-call payload into it: it prints the reminder for `actions.py`, `policy.ts` and `bridge-server.ts`, and stays silent for `controller.ts` and `core/keys.py`. The two save hooks are why a red test shows up seconds after an edit instead of at the end of a day.
 
-Kiro wrote **689 passing tests (523 Vitest and 166 pytest)**. The pure logic is covered by property tests: 45 test files use **fast-check** and 7 use **Hypothesis**. They cover the parts that must not fail:
+### 8. 🕵️ Custom agents
+
+Three agents live in `.kiro/agents/`. Each one's `permissions.rules` match its job, so a mistake in the prompt can't turn into a mistake on disk. A `deny` always beats an `allow`.
+
+| Agent | Can | Cannot |
+|---|---|---|
+| **policy-auditor** | Read the whole repo and the security steering | Write any file or run any command |
+| **spec-auditor** | Read the repo; run `git log`, `git ls-files`, `ls`, `wc` | Write any file, commit, push, reset |
+| **test-smith** | Write test files; run only Vitest, pytest and the typecheck | Edit `policy.ts`, `protocol.ts`, `bridge-server.ts`, `bridge.py` or `actions.py`; commit; push |
+
+The idea is separation of duties. The reviewer can't "fix" what it reviews, and the test writer can't weaken the code under test to turn a red test green.
+
+We wrote them late, on day ten, once the codebase was big enough to need a second pair of eyes. We ran them headless on Kiro CLI's V3 engine (`kiro-cli chat --agent-engine v3 --agent policy-auditor --no-interactive …`). What they did:
+
+- **policy-auditor** read the eight rules in `security.md` against the code and gave each one a verdict with file and line. It found two real gaps. `type_text` told the policy engine about a Return only for `"\n"`, but Klip sends `\r`, `\u2028` and other line breaks to the app as Unicode, which many apps treat as Return, so those skipped the approval. And `press_keys` checked focus before the app came to the front, not after, so a password field that took focus late could receive a key. We confirmed both in the code, wrote failing tests first, fixed them, and recorded the change as decision **D46**. It also listed rules that held but had no test to catch a regression. We pinned three as properties: a note title or caption never changes a verdict, and an on-screen label can only make the engine more careful.
+- **spec-auditor** found the stale checklists described under *Kiro specs*.
+- **test-smith** took the last gap the auditor found, security rule 7, and wrote `app/src/main/bridge-server.test.ts`: 12 tests against the real `BridgeServer` on a real Unix socket. They check the 0700 directory and 0600 socket, that any wrong token string is dropped with its request never decided, that revoking a session destroys its peers and kills its token, and that one session never receives another's decisions. It found no bug in `bridge-server.ts`, which is a result worth having for a rule nothing tested. It also made two mistakes: it said the typecheck was clean when four lines weren't, and the test command we gave it didn't load the project config. We fixed both by hand.
+
+The auditors are not oracles. The first spec-audit stopped halfway when a repo-wide search hung, so we reran it one spec at a time, and we spot-checked every claim before editing a file.
+
+### 9. 🧪 Property-based testing
+
+Kiro wrote **778 passing tests (576 Vitest and 202 pytest)**. The pure logic is covered by property tests: 48 test files use **fast-check** and 8 use **Hypothesis**. They cover the parts that must not fail:
 
 - **Policy:** secure targets and blocked apps are never `allow`. Exceeding a limit is always `deny`. No approval mode allows anything *Ask when risky* denies. A Klip without the desktop lease is denied in every mode.
 - **Bridge protocol:** any message that fails the schema is rejected, never partially applied.
@@ -320,9 +344,48 @@ Kiro wrote **689 passing tests (523 Vitest and 166 pytest)**. The pure logic is 
 
 No test moves the real mouse or captures the real screen. All macOS calls go through a fake `Desktop`.
 
-### 9. 🤖 Kiro CLI is the product's first backend
+**What properties caught that examples didn't.**
+
+- **A file-name rule that was almost always true.** `safeFileName` promises that an attachment name never contains `..`. The property for it failed about one run in a hundred, on inputs like `SW0ez$..ar`, and passed the rest of the time, so a hand-written example set would have missed it. Re-running the property 200,000 times found the counterexample, and a second property built from dots and a few other characters failed on `" .."`. The fix collapses dots, and a cut in a long name can no longer glue two together. Nothing could escape the folder, since there was no `/`, but the documented contract was false.
+- **Hidden line breaks.** The new Hypothesis property "any line break anywhere in the text is reported to the policy engine" fails against the old `"\n" in text` check, and passes against the fix. The example tests all used `\n`.
+- **Rules that held but weren't pinned.** The policy-auditor listed invariants with no test. They now run as fast-check properties: a note title or caption never changes the decision, and a label can only raise a verdict.
+
+One more property test, in the proactive service, failed once in a full run on a busy machine and has passed in every run since, alone and together. We haven't found the cause, so it is not claimed as a catch.
+
+### 10. 🤖 Kiro CLI is the product's first backend
 
 Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** Klip starts `kiro-cli acp`, passes ghost-hands in `session/new`, grants permission requests only for ghost-hands and read-only tools, and resumes each chat with ACP `session/load`.
+
+### 11. 🔌 MCP, Powers and which Kiro we used
+
+**MCP is the spine of the product, not a dev-time add-on.** ghost-hands is a Python FastMCP server that gives an agent CLI eyes and hands: `observe_screen`, `click_element`, `type_text`, `press_keys`, `point_at`, `crew_delegate` and more. Kiro CLI is the MCP client. The interesting part is what MCP made *hard*. The agent CLI owns the stdio channel, so Klip can't see tool calls on it. We added a second authenticated channel (the bridge) so a decision happens before every action, and we locked each CLI down so no other MCP server can act around the policy engine (D1, D2). Without MCP we would have written a separate integration for every agent CLI. With it, Kiro, Claude Code and Codex all drive the same hands.
+
+**We did not add dev-time MCP servers to Kiro itself, and we did not use Powers.** We would rather say so than pad this section. A docs-lookup MCP server for the macOS accessibility APIs is the first one we would add.
+
+**Which Kiro, and for what.**
+
+- **Kiro CLI** is Klip's first backend, and it ran our custom agents headless on its V3 engine.
+- **Kiro Crew** ran the audit-and-fix session on day ten: the agents above, the failing-test-first fixes, and the spec clean-up all happened there.
+- **Kiro IDE** is where the project was built. We wrote all eleven specs in `.kiro/specs/` in the IDE, wrote the PR/FAQ, the high-level design and the low-level designs there, and then built every feature from those specs, task by task. The steering files and hooks are the IDE's own formats. The last round (panel polish) is walked through below as a worked example.
+- **Specs, steering, hooks and the document chain** live in `.kiro/`.
+
+<!-- TODO(you): one honest line on Kiro Web, if you used it. Delete this comment if you did not. -->
+
+#### Kiro IDE, in practice: the panel-polish round
+
+Every feature in Klip followed the same loop in Kiro IDE: write the design docs, turn them into a spec, then build the spec's tasks one at a time with tests. The most recent run of that loop is the clearest to show: the last round of work on Klip's panel (`.kiro/specs/panel-polish/`). It started as a 21-item brief: six real bugs, nine ways to make the panel calmer, and six small polish items, with rules attached (UI only, don't commit, don't touch the files other work was using).
+
+- **Brief to spec first.** We asked Kiro IDE for a spec before any code. The brief became numbered requirements with acceptance criteria, a design, and a `tasks.md` in three groups, each ending in a typecheck-and-test checkpoint. Every task names the requirement it closes, so "is item 12 done?" has a checkable answer.
+- **Read the steering before touching anything.** The four steering files were in context, so the rules held without being repeated: pure logic in `src/shared` with tests, no new dependency without asking, and no edits to `protocol.ts`, `policy.ts`, `bridge-server.ts` or `ghost-hands/`.
+- **Audit before building.** Earlier work had already put part of this in the uncommitted tree. Before writing code, Kiro read the diff and sorted the 21 items into done, partly done and not started. Six were already done (scroll sticking, approval focus, the copy button, the close-confirm text, the low-battery text and the "one word for agent" check), so they were left alone, and the rest were built. That avoided redoing work and overwriting someone else's edits.
+- **Two sessions, one tree, clear borders.** The approval-preview and study-tools work was being built in the same repository at the same time. The spec's constraints, and the steering, kept the panel work out of those files, and the shared files it did touch got small additive changes only.
+- **Pure rules, thin components.** Where a change had logic in it, the logic went into `src/shared` with a test: when a chat should stick to the bottom, how a routine becomes a one-line summary (with a property test that no `{placeholder}` ever reaches the screen), how a line break gets a gap before a bold label, and how usage labels are capitalized. The markdown change did not touch the parser's safety rules, and the existing safety tests ran unchanged.
+- **Tests as the gate.** Typecheck and the full Vitest run after each group. The final run of that round was 61 test files and 528 tests passing (the suite is larger now, see the testing section), plus a test that reads every user-visible string in the renderer and fails on "helper" or "ghost".
+- **The dev build.** Kiro started `npm run dev` in a background process, read its log, and confirmed that the Electron app came up.
+
+What the IDE did not do, and we say so: it cannot click through the app for us. A packaged Klip was holding the single-instance lock, so the UI checks (the composer menu, the Full access styling, the Style grid) stayed a manual pass, and the spec's final verification task is left unticked until that is done. We also caught Kiro making a mistake in the spec: it ticked every task box at once, including the verification task, and the box had to be put back by hand. The same lesson as the spec-auditor story above applies: a checklist is only worth reading if the boxes are true.
+
+**What we'd tell the next team.** Custom agents need their permissions spelled out. Our first `test-smith` could not even read a file when run headless, because we gave it write and shell rules but no read rule, and a headless run can't ask. Name every capability the agent needs.
 
 ---
 
@@ -345,7 +408,7 @@ Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** 
 - **The Klip never pretends.** Its motion comes from real bridge events, so you always know where it's about to click.
 - **Control back in under a second** through Esc, mouse movement, Stop or Quit.
 - **Three agent CLIs behind one adapter**, with Kiro CLI first.
-- **A document chain you can read:** a PR/FAQ, two HLDs (one with 45 numbered decisions), an LLD, eleven Kiro specs, and 689 passing tests over about 38,000 lines of TypeScript, Python and CSS.
+- **A document chain you can read:** a PR/FAQ, two HLDs (one with 46 numbered decisions), an LLD, eleven Kiro specs, three custom agents, and 778 passing tests over about 38,000 lines of TypeScript, Python and CSS.
 - **A character people want to keep around.** Klip, its costumes, hairstyles, moods and idle walks make the 90s assistant fun again, without it ever getting in your way.
 
 ---
@@ -354,7 +417,8 @@ Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** 
 
 - **Write it down before you build it.** Starting with a PR/FAQ, then an HLD, an LLD and a spec felt slow on day one. It paid off by day three, because Kiro always knew *why* a rule existed and not just *what* it was.
 - **Each layer answers a different question.** The PR/FAQ says why, the HLD says what must be true, the LLD says where it lives, and the spec says in what order to build it. When we skipped a layer, we ended up redoing work.
-- **A decision log is context for the AI.** Recording D1 to D38 in the HLD meant a new Kiro session could pick up exactly where the last one stopped, including bugs we'd already fixed and the reasons behind each fix.
+- **Give the reviewer no pen.** The agent that audited our safety code could not edit it, and that is why we trusted its report. It found two real input-path gaps that more than 700 passing tests had missed, and the fixes came from us with a failing test first.
+- **A decision log is context for the AI.** Recording D1 to D46 in the HLD meant a new Kiro session could pick up exactly where the last one stopped, including bugs we'd already fixed and the reasons behind each fix.
 - **Specs need an audit.** A spec is only as good as its match to the code. Asking Kiro to read the code and list where it disagreed with the docs produced our best specs.
 - **Prompts are not enforcement.** Anything the model *shouldn't* do had to be impossible in code, not merely discouraged in the system prompt. Look-only is look-only because the policy engine says so, not because the prompt asks nicely.
 - **Property tests fit safety rules.** A rule like "no mode ever allows what Ask-when-risky denies" is a statement about every possible input, so we test it on generated inputs instead of a few examples we picked ourselves.

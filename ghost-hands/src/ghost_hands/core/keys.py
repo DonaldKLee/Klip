@@ -57,6 +57,15 @@ KEY_ALIASES = {
 
 assert all(k in KEY_CODES for k in string.ascii_lowercase + string.digits)
 
+# Every character that can end a line. `type_char` presses Return for "\n" only; the rest go out
+# as Unicode strings, which many apps also treat as Return. The policy engine asks before text
+# that can submit a form (`hasNewline`), so it has to hear about all of them (security rule 1).
+LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def has_line_break(text: str) -> bool:
+    return any(ch in LINE_BREAKS for ch in text)
+
 
 @dataclass(frozen=True)
 class KeyCombo:

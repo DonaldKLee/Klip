@@ -16,25 +16,25 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 ## Phase 1: Track A, guided first run
 
 - [x] 1. Practice kit
-  - [ ] 1.1 Add `app/src/main/practice.ts` with `createPracticeKit`, the hand-written PDF and `expense.html`
+  - [x] 1.1 Add `app/src/main/practice.ts` with `createPracticeKit`, the hand-written PDF and `expense.html`
     - _Requirements: 1.3_
-  - [ ] 1.2 Add `practice.test.ts` and the amounts-agree property
+  - [x] 1.2 Add `practice.test.ts` and the amounts-agree property
     - _Requirements: 1.3_
-  - [ ] 1.3 Remove `practice/` in `cleanup.ts` at start-up
+  - [x] 1.3 Remove `practice/` at start-up (shipped as `sweepPracticeKits` in `practice.ts`, called from `index.ts`)
     - _Requirements: 1.5_
-- [ ] 2. The offer and the run
-  - [ ] 2.1 Add `practice` to `Setup` and the `settings` table, with a validator
+- [x] 2. The offer and the run
+  - [x] 2.1 Add `practice` to `Setup` and the `settings` table, with a validator
     - _Requirements: 1.7_
-  - [ ] 2.2 Show the offer card in `app/src/renderer/panel/SetupSteps.tsx` or the empty chat when the checklist first completes
+  - [x] 2.2 Show the offer card in `app/src/renderer/panel/SetupSteps.tsx` or the empty chat when the checklist first completes
     - _Requirements: 1.1, 1.7_
-  - [ ] 2.3 Add `startPractice` in `controller.ts`: create or select an Errands ghost, create the kit, open the form, send the prompt
+  - [x] 2.3 Add `startPractice` in `controller.ts`: create or select an Errands ghost, create the kit, open the form, send the prompt
     - _Requirements: 1.2, 1.4, 1.6_
-  - [ ] 2.4 On task end, mark `done`, dispose the kit, and let `afterTask` count it
+  - [x] 2.4 On task end, mark `done`, dispose the kit, and let `afterTask` count it
     - _Requirements: 1.5, 1.8_
-  - [ ] 2.5 Add **Run the practice task again** in Settings → Agent
+  - [x] 2.5 Add **Run the practice task again** in Settings → Agent
     - _Requirements: 1.7_
 - [ ] 3. Permissions in one trip
-  - [ ] 3.1 Call `enableRemoteControl` from `startPractice`, add the one-line explanation, and extend `watchPermissionsUntil` to 5 minutes
+  - [x] 3.1 Call `enableRemoteControl` from `startPractice`, add the one-line explanation, and extend `watchPermissionsUntil` to 5 minutes
     - _Requirements: 2.1, 2.2, 2.4_
   - [ ] 3.2 Keep the task text in memory across a required restart, and say so
     - _Requirements: 2.3_
@@ -42,8 +42,8 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 
 ## Phase 2: Track B, self-contained app
 
-- [x] 5. Bundled `uv`
-  - [ ] 5.1 Add a build step that downloads the pinned `uv` for arm64, checks `app/build/uv.sha256`, and adds it to `extraResources`
+- [ ] 5. Bundled `uv`
+  - [x] 5.1 Add a build step that downloads the pinned `uv` for arm64, checks the checksum in `app/build/uv.json`, and adds it to `extraResources`
     - _Requirements: 3.1, 3.5_
   - [ ] 5.2 Change `locateUv` to the order bundled, PATH, problem, and test it with fakes
     - _Requirements: 3.1_
@@ -54,8 +54,8 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
     - _Requirements: 3.3_
   - [ ] 6.3 Show the pinned `uv` and Python versions in About
     - _Requirements: 3.5_
-- [x] 7. Package clean-up
-  - [ ] 7.1 Exclude `tests` from `extraResources` and add `NSScreenCaptureUsageDescription`
+- [ ] 7. Package clean-up
+  - [x] 7.1 Exclude `tests` from `extraResources` and add `NSScreenCaptureUsageDescription`
     - _Requirements: 5.1, 5.2_
   - [ ] 7.2 Check the built bundle for `tests/`, `.venv` and the capture strings
     - _Requirements: 5.1_
@@ -82,6 +82,8 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
 - [ ] 12. Final checkpoint: typecheck, `npm test`, `uv run pytest`, and mark section 13 of `docs/13-existing-features-review.md` as done
 
 ## Status
+
+Boxes checked against the repository by the `spec-auditor` custom agent (`.kiro/agents/spec-auditor.json`).
 
 Built: practice kit (PDF/HTML builders), offer card in the empty chat, `startPractice` flow, permissions auto-continue (5 min watch), bundled uv lookup plus `fetch-uv.mjs`, package clean-up, README Install section.
 
