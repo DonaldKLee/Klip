@@ -1,6 +1,6 @@
 /**
- * Claude Code backend: one `claude -p --output-format stream-json` process per turn,
- * resumed by session id.
+ * Claude Code backend: one `claude -p --output-format stream-json --include-partial-messages`
+ * process per turn, resumed by session id. Reply text streams in as it's written.
  *
  * Only ghost-hands is connected (--strict-mcp-config): tools from the user's other MCP
  * servers would bypass Klip's policy engine. Built-in tools are limited to read-only
@@ -33,6 +33,8 @@ export function claudeArgs(ctx: TurnContext, configPath: string, mcpName: string
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
+    // Text as the model writes it, not only once each message is done.
+    '--include-partial-messages',
     '--strict-mcp-config',
     `--mcp-config=${configPath}`,
     `--tools=${tools}`,

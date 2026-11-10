@@ -61,7 +61,7 @@ export function KlipArt({ look, eyes, className, feet = false }: { look: LookId;
         })}
       </g>
       {/* Rosy cheeks when it's happy. */}
-      {(eyes === 'happy' || eyes === 'half') && (
+      {eyes === 'happy' && (
         <g className="klip__blush" fill={look === 'rose' ? '#d83c78' : '#ff8fb8'} opacity={look === 'rose' ? 0.4 : 0.55}>
           <ellipse cx={EYE_X[0]! - 12} cy={EYE_Y + 30} rx="13" ry="7.5" />
           <ellipse cx={EYE_X[1]! + 12} cy={EYE_Y + 30} rx="13" ry="7.5" />

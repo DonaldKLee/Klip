@@ -7,7 +7,7 @@ const DIR = join(__dirname, '../__fixtures__/backends')
 
 export const fixtureLines = (name: string): string[] => readFileSync(join(DIR, name), 'utf8').split('\n').filter((l) => l.trim())
 export const expectedFor = (name: string): unknown => JSON.parse(readFileSync(join(DIR, name.replace(/\.jsonl$/, '.expected.json')), 'utf8'))
-export const fixtureNames = (prefix: string): string[] => ['text', 'tool', 'error', 'nopermission'].map((k) => `${prefix}-${k}.jsonl`).filter((n) => { try { readFileSync(join(DIR, n)); return true } catch { return false } })
+export const fixtureNames = (prefix: string): string[] => ['text', 'tool', 'error', 'nopermission', 'stream'].map((k) => `${prefix}-${k}.jsonl`).filter((n) => { try { readFileSync(join(DIR, n)); return true } catch { return false } })
 
 let n = 0
 const newId = () => `gen${n++}`

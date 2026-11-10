@@ -5,7 +5,10 @@
  * - energetic: sparkles by the head
  * - ok: nothing
  * - exhausted: drawn as ok (Ghost.tsx); a tired face is a downer, so low energy is text only
- * - bored: half-closed eyelids and a "…" thought
+ * - bored: half-closed eyelids
+ *
+ * The "…" thought bubble isn't a mood: it shows only while the agent is working on something
+ * and hasn't said anything yet (`busy`), so it always means "running".
  * - sleeping: closed eyes and sharp z's drifting up
  *
  * Eyelids are drawn only where the eyes were measured well (`eyes.lids`). Every mood is
@@ -108,8 +111,8 @@ function FaceDrop({ g }: { g: MascotGeometry }) {
 }
 
 /** Effects around the helper: over everything, and allowed outside the sprite box. */
-export function MoodEffects({ mood, g, leaving = false }: { mood: Mood | null | undefined; g: MascotGeometry; leaving?: boolean }) {
-  if (!mood || mood === 'ok') return null
+export function MoodEffects({ mood, g, leaving = false, busy = false }: { mood: Mood | null | undefined; g: MascotGeometry; leaving?: boolean; busy?: boolean }) {
+  if (!busy && (!mood || mood === 'ok' || mood === 'bored')) return null
   const { head, face } = g
   const right = head.x + head.w / 2
   const left = head.x - head.w / 2
@@ -125,7 +128,7 @@ export function MoodEffects({ mood, g, leaving = false }: { mood: Mood | null | 
         </>
       )}
       {mood === 'exhausted' && <FaceDrop g={g} />}
-      {mood === 'bored' && (
+      {busy && (
         <g className="mood__dots">
           {/* A thought bubble: … */}
           <rect x={right - unit * 0.25} y={head.top - unit * 0.12} width={unit * 1.05} height={unit * 0.5} rx={unit * 0.25} fill="#ffffff" stroke={LASH} strokeWidth={3} />

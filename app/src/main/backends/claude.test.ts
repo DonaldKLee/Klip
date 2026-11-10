@@ -26,6 +26,29 @@ describe('Claude Code stream replay', () => {
     )
   })
 
+  it('streams text into the same bubble that the whole message then replaces', () => {
+    const blocks = fc.array(fc.array(fc.string({ minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 6 }), { minLength: 1, maxLength: 3 })
+    fc.assert(
+      fc.property(blocks, (chunksPerBlock) => {
+        const id = 'msg_p'
+        const lines = chunksPerBlock.flatMap((chunks, index) =>
+          chunks.map((text) => JSON.stringify({ type: 'stream_event', api_message_id: id, parent_tool_use_id: null, event: { type: 'content_block_delta', index, delta: { type: 'text_delta', text } } })),
+        )
+        const content = chunksPerBlock.map((chunks) => ({ type: 'text', text: chunks.join('') }))
+        lines.push(JSON.stringify({ type: 'assistant', message: { id, content } }))
+        const texts = replayClaude(lines).filter((s): s is Extract<typeof s, { type: 'text' }> => s.type === 'text')
+        chunksPerBlock.forEach((chunks, index) => {
+          const mine = texts.filter((s) => s.id === `${id}-${index}`)
+          // Every delta appends, in order, to this block's bubble...
+          expect(mine.filter((s) => s.append).map((s) => s.text).join('')).toBe(chunks.join(''))
+          // ...and the whole message, if it has visible text, replaces it last.
+          const last = mine.at(-1)!
+          if (chunks.join('').trim()) expect(last).toEqual({ type: 'text', id: `${id}-${index}`, text: chunks.join('').trim(), append: false })
+        })
+      }),
+    )
+  })
+
   it('counts uncached input and output, not cache reads', () => {
     expect(claudeFreshTokens({ input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 1000, output_tokens: 7 })).toBe(22)
     expect(claudeFreshTokens(null)).toBe(0)

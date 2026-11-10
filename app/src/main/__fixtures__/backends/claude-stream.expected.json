@@ -1,0 +1,18 @@
+[
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "text", "id": "msg_3-0", "text": "Opening the ", "append": true },
+  { "type": "session", "id": "sess-3" },
+  { "type": "text", "id": "msg_3-0", "text": "receipt now. ", "append": true },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "session", "id": "sess-3" },
+  { "type": "text", "id": "msg_3-0", "text": "Opening the receipt now.", "append": false },
+  { "type": "session", "id": "sess-3" },
+  { "type": "usage", "tokens": 10 },
+  { "type": "end", "outcome": "ok" }
+]

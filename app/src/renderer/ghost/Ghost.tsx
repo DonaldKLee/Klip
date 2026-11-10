@@ -7,8 +7,8 @@
  * Klip is drawn in layers (KlipArt.tsx) from the shapes app/scripts/klip-sprites.py uses
  * for the sprites: it blinks, its eyes follow the pointer, and its tail waves when it's done.
  * On the desktop (`pet`), an idle, awake Klip also acts like a pet: it breathes, swishes its
- * tail, fidgets now and then (shared/pet.ts), and perks up with happy eyes and a fast wag
- * when the pointer is over it. All of it stops the moment it gets work (tenet 1).
+ * tail, fidgets now and then (shared/pet.ts), and perks up with a hop and a fast wag when
+ * the pointer is over it. All of it stops the moment it gets work (tenet 1).
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -85,6 +85,8 @@ interface GhostProps {
   pet?: boolean
   /** The pointer is over it (desktop only): it perks up. */
   hovered?: boolean
+  /** Its agent is running something and hasn't said anything yet: a "…" thought bubble. */
+  busy?: boolean
 }
 
 /**
@@ -99,7 +101,7 @@ function moodEyes(base: ArtEyes, status: GhostStatus, mood: Mood | null): ArtEye
   return base
 }
 
-/** How long waking takes: half-open eyes, one stretch, and the effects fading out. */
+/** How long waking takes: one stretch, and the effects fading out. */
 const WAKE_MS = 700
 
 function reducedMotion(): boolean {
@@ -133,7 +135,7 @@ function useFidget(on: boolean): Fidget | null {
   return fidget
 }
 
-export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false, pet = false, hovered = false }: GhostProps) {
+export function Ghost({ look, status, costume, hair = null, size, float = false, locked = false, badge = true, mood: moodProp = null, wave = false, pet = false, hovered = false, busy = false }: GhostProps) {
   // Exhausted looks like OK: no droopy lids, sweat drop or slump, and no sparkles.
   const mood = moodProp === 'exhausted' ? 'ok' : moodProp
   // Effects need room to read: tiny avatars get the motion and eyelids only.
@@ -142,8 +144,8 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
   const g = KLIP_GEOMETRY[look]
   // Bored or asleep, it sits on the ledge of the screen and lets its feet dangle.
   const sitting = status === 'idle' && (mood === 'bored' || mood === 'sleeping')
-  // Waking up is not a cut: for a moment it keeps the idle effects (fading) and half-open eyes,
-  // stretches once, then looks around. `wokeFrom` is the idle mood it just left.
+  // Waking up is not a cut: for a moment it keeps the idle effects (fading) and stretches
+  // once. The eyes open straight away. `wokeFrom` is the idle mood it just left.
   const [wokeFrom, setWokeFrom] = useState<Mood | null>(null)
   const last = useRef<Mood | null>(mood)
   useEffect(() => {
@@ -162,7 +164,8 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
   const playing = pet && status === 'idle' && !wokeFrom && mood !== 'bored' && mood !== 'sleeping'
   const perked = playing && hovered
   const fidget = useFidget(playing && !hovered)
-  const eyes = wokeFrom ? 'half' : perked ? 'happy' : moodEyes(eyesFor(status), status, mood)
+  // Hovering only wags the tail and hops: the eyes stay open and keep following the pointer.
+  const eyes = moodEyes(eyesFor(status), status, mood)
   const gaze = !locked && (eyes === 'open' || eyes === 'wide')
   // Every look at the same visual size, standing on the same baseline. The whole body
   // (sprite, hair, costume) scales together, so anchors stay put.
@@ -188,7 +191,7 @@ export function Ghost({ look, status, costume, hair = null, size, float = false,
         </span>
         {effects && (
           <span className="ghost__layer">
-            <MoodEffects mood={wokeFrom ?? mood} g={g} leaving={Boolean(wokeFrom)} />
+            <MoodEffects mood={wokeFrom ?? mood} g={g} leaving={Boolean(wokeFrom)} busy={busy} />
           </span>
         )}
         </span>

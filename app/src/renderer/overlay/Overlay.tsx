@@ -375,7 +375,7 @@ function GhostActor({ session, peeking, tip, cue, mode, mood, moodLine, nudge, n
                 setDrag(null)
               }}
             >
-              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
+              <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={walking ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
           </div>
         </div>

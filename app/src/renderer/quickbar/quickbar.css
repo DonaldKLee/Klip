@@ -537,3 +537,28 @@ body,
   flex: none;
   min-width: 64px;
 }
+
+/* Your own message, kept above the reply so you can see what you asked while it answers. */
+.qb__sent {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.qb__sent-label {
+  color: var(--accent-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.qb__sent-files {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}

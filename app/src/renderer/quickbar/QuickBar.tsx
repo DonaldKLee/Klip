@@ -354,10 +354,12 @@ export function QuickBar() {
   )
 }
 
-/** What the watched ghost is doing and saying, since the prompt sent from here. */
+/** What you sent, then what the watched ghost is doing and saying (streaming as it types). */
 function Feed({ session: s, since }: { session: SessionView; since: number | null }) {
   const listRef = useRef<HTMLDivElement>(null)
-  const items = since === null ? s.messages.filter((m) => m.role === 'ghost').slice(-1) : s.messages.filter((m) => m.at >= since && m.role !== 'user')
+  // After sending from here, your own message stays visible above the reply. Reopening the
+  // bar later shows only the last reply.
+  const items = since === null ? s.messages.filter((m) => m.role === 'ghost').slice(-1) : s.messages.filter((m) => m.at >= since)
   const last = items.at(-1)
   const working = s.taskRunning && !(last?.role === 'ghost' && last.streaming)
 
@@ -370,7 +372,13 @@ function Feed({ session: s, since }: { session: SessionView; since: number | nul
     <section className="qb__feed" aria-label={`${s.name}’s reply`} aria-live="polite">
       <div ref={listRef} className="qb__list">
         {items.map((m) =>
-          m.role === 'system' ? (
+          m.role === 'user' ? (
+            <p key={m.id} className="qb__sent">
+              <span className="qb__sent-label">You</span>
+              {m.text}
+              {m.files && m.files.length > 0 && <span className="qb__sent-files">📎 {m.files.join(', ')}</span>}
+            </p>
+          ) : m.role === 'system' ? (
             <p key={m.id} className="qb__note">
               {m.text}
             </p>

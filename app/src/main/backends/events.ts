@@ -33,7 +33,11 @@ export function parseJsonLine(line: string): Json | null {
   }
 }
 
-// ---- Claude Code (`claude -p --output-format stream-json`) ------------------------
+// ---- Claude Code (`claude -p --output-format stream-json --include-partial-messages`) ----
+//
+// Text arrives twice: as `stream_event` deltas while the model writes, then as the whole
+// `assistant` message. Both use the bubble id `<message id>-<block index>`, so the deltas
+// grow the bubble and the full message replaces it with the final text.
 
 /** Uncached input plus output: cache reads are the same context paid for again, not new work. */
 export function claudeFreshTokens(usage: unknown): number {
@@ -45,6 +49,15 @@ export function parseClaudeEvent(ev: Json, newId: () => string = randomId): Back
   const steps: BackendStep[] = []
   if (typeof ev.session_id === 'string') steps.push({ type: 'session', id: ev.session_id })
   switch (ev.type) {
+    case 'stream_event': {
+      // A subagent's text stays inside its tool call, as it does without partial messages.
+      if (ev.parent_tool_use_id != null || typeof ev.api_message_id !== 'string') break
+      const e: Json = ev.event ?? {}
+      if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta' && typeof e.delta.text === 'string' && e.delta.text && Number.isInteger(e.index)) {
+        steps.push({ type: 'text', id: `${ev.api_message_id}-${e.index}`, text: e.delta.text, append: true })
+      }
+      break
+    }
     case 'assistant': {
       const message: Json = ev.message ?? {}
       const blocks: unknown[] = Array.isArray(message.content) ? message.content : []
