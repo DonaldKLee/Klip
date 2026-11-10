@@ -22,6 +22,15 @@ function links(blocks: Block[]): string[] {
   return out
 }
 
+describe('line breaks before labels', () => {
+  const brs = (src: string) => (parseBlocks(src)[0] as { children: Array<{ type: string; gap?: true }> }).children.filter((n) => n.type === 'br')
+  it('adds a gap before a bold run or a Label: line, not before plain text', () => {
+    expect(brs('Intro\n**Method:** x')).toEqual([{ type: 'br', gap: true }])
+    expect(brs('Intro\nQ5: what?')).toEqual([{ type: 'br', gap: true }])
+    expect(brs('one\ntwo')).toEqual([{ type: 'br' }])
+  })
+})
+
 const markdownish = fc.stringMatching(/^[a-z *_~`#>|\-\n[\]():/.0-9]{0,200}$/)
 
 describe('markdown properties', () => {

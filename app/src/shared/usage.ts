@@ -311,6 +311,49 @@ export function whenFull(w: UsageWindow, now: number, locale?: string): string |
   return `${new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`
 }
 
+/** Below this much left, the battery says what happens next. */
+export const LOW_LEFT_PERCENT = 25
+/** How many recent tasks the average cost is taken over, and how few make it worth saying. */
+export const SPEND_KEEP = 5
+export const SPEND_MIN = 2
+
+/**
+ * What one task cost, in points of the limit, from how much was used before and after a few
+ * tasks. null when it can't be told: nothing ended, a number is missing, or the limit reset
+ * or didn't move (the report rounds, so a tiny task shows no change).
+ */
+export function spendPerTask(before: number | null, after: number | null, tasks: number): number | null {
+  if (before === null || after === null || tasks < 1) return null
+  const delta = after - before
+  return delta > 0 ? delta / tasks : null
+}
+
+/** How many more tasks fit in what is left, by the average of the last few. null: not enough history to say. */
+export function tasksLeft(history: readonly number[], leftPercent: number): number | null {
+  const recent = history.filter((n) => Number.isFinite(n) && n > 0).slice(-SPEND_KEEP)
+  if (recent.length < SPEND_MIN) return null
+  const mean = recent.reduce((a, b) => a + b, 0) / recent.length
+  return Math.max(0, Math.floor(Math.max(0, leftPercent) / mean))
+}
+
+/**
+ * "About 2 tasks left, full again at 6 pm" once the limit is low; null while it is not. The task
+ * count is left out without enough history, and the time without a reset time from the CLI.
+ */
+export function lowBatteryText(w: UsageWindow, now: number, history: readonly number[], locale?: string): string | null {
+  const used = liveUse(w, now)
+  const left = Math.max(0, 100 - used)
+  if (left >= LOW_LEFT_PERCENT) return null
+  const n = tasksLeft(history, left)
+  const when = used > 0 ? whenFull(w, now, locale) : null
+  const count = n === null ? null : n === 0 ? 'Less than a task left' : `About ${n} task${n === 1 ? '' : 's'} left`
+  const refill = when && when !== 'now' ? `full again ${when}` : null
+  if (count && refill) return `${count}, ${refill}`
+  if (count) return count
+  if (refill) return `Running low, ${refill}`
+  return 'Running low'
+}
+
 /** "88% of the 5-hour limit left", for the battery. */
 export function leftOf(w: UsageWindow, now: number): string {
   return `${Math.max(0, Math.round(100 - liveUse(w, now)))}% of the ${w.label.charAt(0).toLowerCase()}${w.label.slice(1)} left`
@@ -328,4 +371,9 @@ export const MOOD_LABELS: Record<Mood, string> = {
   exhausted: 'Exhausted',
   bored: 'Bored',
   sleeping: 'Napping',
+}
+
+/** A limit's label as the CLI wrote it ("week (Fable) limit"), with a capital first letter. */
+export function capitalizeLabel(label: string): string {
+  return label.replace(/^\s*(\S)/u, (_, c: string) => c.toUpperCase())
 }

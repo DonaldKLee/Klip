@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { AppSnapshot } from '@shared/ipc'
-import { CheckIcon, RefreshIcon } from '../shared/icons'
+import { CLI_HELP } from '@shared/cli-help'
+import { CheckIcon, CopyIcon, RefreshIcon } from '../shared/icons'
 import appIcon from '../assets/klip/app-icon.png'
 
 type StepState = 'done' | 'todo' | 'checking'
@@ -19,6 +20,29 @@ function Step({ n, state, title, children }: { n: number; state: StepState; titl
         {children}
       </div>
     </li>
+  )
+}
+
+/** A command to paste into Terminal, with a button to copy it. Klip never runs it. */
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // The clipboard can be unavailable; the command is still selectable.
+    }
+  }
+  return (
+    <span className="cmd">
+      <code className="cmd__text">{command}</code>
+      <button type="button" className="btn btn--secondary btn--small" onClick={() => void copy()} aria-label={`Copy ${command}`}>
+        {copied ? <CheckIcon /> : <CopyIcon />}
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </span>
   )
 }
 
@@ -41,13 +65,26 @@ export function SetupSteps({ snap, onOpenSettings }: { snap: AppSnapshot; onOpen
   return (
     <div className="setup">
       <img className="setup__icon" src={appIcon} width={64} height={64} alt="" draggable={false} />
-      <h2 className="setup__title">Wake up the ghost</h2>
+      <h2 className="setup__title">Wake up Klip</h2>
       <p className="setup__intro">A few things to set up once. macOS permissions can wait until an agent needs your screen.</p>
       <ol className="steps">
         <Step n={1} state={checking && !backend ? 'checking' : backendOk ? 'done' : 'todo'} title={backendOk ? `${backend!.name} is ready` : 'Connect an agent CLI'}>
           {!backendOk && (
             <>
               <p className="step__text">{backend?.problem ?? 'Install Kiro CLI, Claude Code or Codex CLI and sign in.'}</p>
+              <ul className="clis" aria-label="Agent CLIs">
+                {s.backends.map((b) => (
+                  <li key={b.id} className="clis__row">
+                    <span className="clis__name">{b.name}</span>
+                    <a className="clis__link" href={CLI_HELP[b.id].installUrl} target="_blank" rel="noreferrer">
+                      Install page
+                    </a>
+                    <span className="clis__signin">
+                      Then sign in: <CopyCommand command={CLI_HELP[b.id].signIn} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
               <button type="button" className="btn btn--secondary btn--small" onClick={onOpenSettings}>
                 Choose a different CLI
               </button>

@@ -119,6 +119,19 @@ const RAW: Recipe[] = [
     createdAt: at + 5,
   },
   {
+    // Off until the user wants it: a page title with "error" in it is a guess, and an offer of help only.
+    id: 'builtin-explain-error',
+    name: 'Explain this error',
+    enabled: false,
+    when: { on: 'title', bundleId: ANY_BROWSER, contains: 'error' },
+    conditions: [],
+    steps: [{ do: 'say', text: 'That looks like an error. Want it explained?', choices: [{ label: 'Explain it', then: { do: 'glance', question: 'There is an error on my screen. Say in plain words what it means and the one next step I should take. If there is no error in view, say so.' } }] }],
+    cooldownMin: 60,
+    auto: false,
+    origin: 'builtin',
+    createdAt: at + 13,
+  },
+  {
     id: 'builtin-wind-down',
     name: 'Wind down',
     enabled: false,
@@ -226,6 +239,7 @@ const TRAITS: Readonly<Record<string, { signal: SignalClass; attention: Attentio
   'builtin-copy-loop': { signal: 'inference', attention: 'bubble' },
   'builtin-stuck': { signal: 'inference', attention: 'bubble' },
   'builtin-inbox': { signal: 'inference', attention: 'bubble' },
+  'builtin-explain-error': { signal: 'inference', attention: 'bubble' },
   'builtin-focus-streak': { signal: 'wellbeing', attention: 'ambient' },
   'builtin-wind-down': { signal: 'wellbeing', attention: 'ambient' },
   [FOCUS_DRIFT_ID]: { signal: 'inference', attention: 'bubble' },

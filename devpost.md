@@ -225,7 +225,7 @@ We used Kiro the way a product team uses a design process: **idea → PR/FAQ →
 ```mermaid
 flowchart LR
     A["💬 Vibe session<br/>brainstorm · risks"] --> B["📰 PR/FAQ<br/>docs/01"]
-    B --> C["🏛️ HLD<br/>docs/02 · tenets<br/>threat model · D1–D38"]
+    B --> C["🏛️ HLD<br/>docs/02 · tenets<br/>threat model · D1–D45"]
     C --> D["🔩 LLD<br/>file map · schemas<br/>spikes · tests"]
     D --> E["📋 Kiro spec<br/>requirements → design → tasks"]
     E --> F["⌨️ Implementation<br/>task by task, tests first"]
@@ -247,7 +247,7 @@ It also produced six **tenets** in priority order. The first is *Visible over ma
 
 Next, Kiro helped write [`docs/02-high-level-design.md`](docs/02-high-level-design.md): requirements, the container diagram, sequence diagrams for click, approval and abort flows, a **STRIDE threat model**, Electron hardening, failure modes, and an *Alternatives Considered* table. Kiro researched the trade-offs for that table. For example, it found that nut.js's prebuilt packages had moved to a paid license and robotjs is unmaintained, which is why desktop control is written in Python.
 
-The HLD stayed alive for the whole build. Every design change was recorded in the same change as a numbered decision, now **D1 to D38**, each with the reason behind it and whether it's easy to reverse. A few examples:
+The HLD stayed alive for the whole build. Every design change was recorded in the same change as a numbered decision, now **D1 to D45**, each with the reason behind it and whether it's easy to reverse. A few examples:
 
 - **D1:** ghost tasks connect *only* ghost-hands, because any other MCP tool would act outside the policy engine.
 - **D6:** the overlay never takes focus. We found this in the audit log, after an approved Return keypress landed in Klip instead of the target app.
@@ -268,7 +268,7 @@ Then the LLD became a Kiro spec. Each one has three files in `.kiro/specs/<name>
 - `design.md`: how each requirement is met, with files and types.
 - `tasks.md`: an ordered checklist. Each task links back to the requirement numbers it satisfies, and every phase ends in a checkpoint that runs typecheck and tests.
 
-We have seven specs. The first one, **proactive-mode**, carried out the HLD and LLD above in phases (quiet by default, then agent watching, then structured reads instead of screenshots). The other six came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
+We have eleven specs. The first one, **proactive-mode**, carried out the HLD and LLD above in phases (quiet by default, then agent watching, then structured reads instead of screenshots). Six more came from a written review of our own code ([`docs/13-existing-features-review.md`](docs/13-existing-features-review.md)), where Kiro read every subsystem and listed where the code was weaker than our docs claimed:
 
 | Spec | What it closes |
 |---|---|
@@ -278,6 +278,7 @@ We have seven specs. The first one, **proactive-mode**, carried out the HLD and 
 | `snapshot-performance` | A throttled, per-window snapshot so the overlay stays smooth |
 | `docs-single-source` | One source for numbers like limits and shortcuts, and a test that fails when a doc drifts from the code |
 | `first-run-and-release` | A practice task on made-up files, a bundled `uv`, and the install path |
+| `approval-preview`, `study-tools`, `task-notes`, `panel-polish` | The newest four, from user stories: typed text shown on the approval card, reading a page and watching the screen, saving a note, and panel fixes with a guide mode |
 
 Kiro then worked each `tasks.md` from top to bottom: write the code, write the tests, tick the box, and run the checkpoint. Because each task named its requirement, we could check at the end that every requirement was covered by a test. Tasks we couldn't finish without a real Mac or an Apple account stayed unchecked, with a Status section saying so, instead of being quietly dropped.
 
@@ -308,7 +309,7 @@ The pre-write security hook is our favorite. It puts a security review in front 
 
 ### 8. 🧪 Property-based testing
 
-Kiro wrote **535 passing tests (416 Vitest and 119 pytest)**. The pure logic is covered by property tests: 34 test files use **fast-check** and 8 use **Hypothesis**. They cover the parts that must not fail:
+Kiro wrote **689 passing tests (523 Vitest and 166 pytest)**. The pure logic is covered by property tests: 45 test files use **fast-check** and 7 use **Hypothesis**. They cover the parts that must not fail:
 
 - **Policy:** secure targets and blocked apps are never `allow`. Exceeding a limit is always `deny`. No approval mode allows anything *Ask when risky* denies. A Klip without the desktop lease is denied in every mode.
 - **Bridge protocol:** any message that fails the schema is rejected, never partially applied.
@@ -344,7 +345,7 @@ Klip doesn't only use Kiro as a dev tool. **Kiro CLI is the engine inside it.** 
 - **The Klip never pretends.** Its motion comes from real bridge events, so you always know where it's about to click.
 - **Control back in under a second** through Esc, mouse movement, Stop or Quit.
 - **Three agent CLIs behind one adapter**, with Kiro CLI first.
-- **A document chain you can read:** a PR/FAQ, two HLDs (one with 38 numbered decisions), an LLD, seven Kiro specs, and 535 passing tests over about 38,000 lines of TypeScript, Python and CSS.
+- **A document chain you can read:** a PR/FAQ, two HLDs (one with 45 numbered decisions), an LLD, eleven Kiro specs, and 689 passing tests over about 38,000 lines of TypeScript, Python and CSS.
 - **A character people want to keep around.** Klip, its costumes, hairstyles, moods and idle walks make the 90s assistant fun again, without it ever getting in your way.
 
 ---

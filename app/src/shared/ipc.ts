@@ -47,6 +47,13 @@ export interface Setup {
 
 export type ChatRole = 'user' | 'ghost' | 'system'
 
+/** A note the agent saved for the user. The file is rebuilt from the helper's id, the task id and the name. */
+export interface NoteRef {
+  taskId: string
+  name: string
+  bytes: number
+}
+
 export interface ChatMessage {
   id: string
   role: ChatRole
@@ -54,6 +61,8 @@ export interface ChatMessage {
   at: number
   /** Names of files the user attached to this message, for the bubble. */
   files?: string[]
+  /** A note the agent saved for the user: the chat shows it with Open and Reveal in Finder. */
+  note?: NoteRef
   /** True while the ghost's reply is still streaming in. */
   streaming?: boolean
   /** An agent stopped mid-task: the chat offers Try again on this message while it is the newest. Memory only. */
@@ -80,6 +89,8 @@ export interface ApprovalRequest {
   action: Action
   reason: string
   expiresAt: number
+  /** The text a `type` action will type. Only while the card is up; never stored or logged. */
+  preview?: string
 }
 
 export interface Point {
@@ -116,6 +127,8 @@ export interface SessionView {
   mode: ApprovalMode
   /** Only looks at the screen; the policy engine denies every input action. */
   lookOnly: boolean
+  /** Guide mode: the agent points at each control and waits for the user to click it. */
+  guide: boolean
   /** When it last became idle (ms), for bored and sleeping moods; null while not idle. */
   idleSince: number | null
   ghost: GhostState
@@ -131,6 +144,10 @@ export interface SessionView {
   unread: boolean
   /** Next steps sent while it worked; each starts when the task before it ends. */
   queued: string[]
+  /** The newest steps of the running task, in plain words (shared/steps.ts). Empty when idle. */
+  steps: Array<{ id: string; text: string; state: 'done' | 'doing' | 'waiting' | 'failed' }>
+  /** Earlier steps of that task were left out of `steps`. */
+  stepsMore: boolean
   /** Where the ghost rests, in overlay coordinates: its spot in the docked corner. */
   home: Point
   /** Not on the desktop: every helper but the first starts this way. It still shows while using the mouse or asking. */
@@ -164,6 +181,8 @@ export interface PromptOptions {
   crew?: boolean
   /** Glance: look at the screen once and answer, without acting. */
   glance?: boolean
+  /** Study this: watch the screen for this many seconds (15, 30 or 60) and teach what it showed. Look-only. */
+  study?: number
   /** Files and images the user attached; saved into the task folder for the agent to read. */
   attachments?: Attachment[]
 }
@@ -216,6 +235,8 @@ export interface AppSnapshot {
   /** How long the last takeovers took (ms), for Settings → Safety. Memory only. */
   abortMs: number[]
   labs: Labs
+  /** The chime and the banner for "needs you" (Settings → Notifications). */
+  notify: { sound: boolean; banner: boolean }
   /** Klip opens when the user logs in. `approval`: macOS wants the user to allow it in Login Items. */
   login: { on: boolean; approval: boolean }
   /** The user's own agent skills: whether ghosts use them, and what each CLI has (shared/skills.ts). */
@@ -224,6 +245,8 @@ export interface AppSnapshot {
   models: Partial<Record<BackendId, ModelCatalog>>
   /** How much of its usage limit each agent CLI says is used. Missing: not asked yet. */
   usage: Partial<Record<BackendId, UsageReport>>
+  /** What the last few tasks cost per agent CLI, in points of its limit (memory only), for "About N tasks left". */
+  usageSpend: Partial<Record<BackendId, number[]>>
 }
 
 /** A proactive nudge: one at a time, above the proactive helper, gone after 20 s. Plain text. */
@@ -373,6 +396,9 @@ export interface KiroGoApi {
   stop(sessionId: string): Promise<void>
   /** Send the last message again after an agent stopped mid-task (only while that notice is the newest message). */
   retryLast(sessionId: string): Promise<void>
+  /** Open or reveal a note the helper saved. Main rebuilds the path from these ids; a path is never sent. */
+  openNote(sessionId: string, taskId: string, name: string): Promise<void>
+  revealNote(sessionId: string, taskId: string, name: string): Promise<void>
   /** Run the first-run practice task on made-up files, or put the offer away. */
   startPractice(): Promise<void>
   skipPractice(): Promise<void>
@@ -395,6 +421,7 @@ export interface KiroGoApi {
   refreshModels(agent: BackendId, force?: boolean): Promise<void>
   clearHistory(sessionId: string): Promise<void>
   /** null: follow the setting in Settings. Run free is not a per-helper setting. */
+  setGhostGuide(sessionId: string, guide: boolean): Promise<void>
   setGhostAsk(sessionId: string, ask: HelperAsk | null): Promise<void>
   setGhostRole(sessionId: string, role: string): Promise<void>
   setGhostLookOnly(sessionId: string, lookOnly: boolean): Promise<void>
@@ -413,6 +440,8 @@ export interface KiroGoApi {
   setOpenAtLogin(on: boolean): Promise<void>
   /** Ghosts use the skills the user installed in their agent CLIs. */
   setUseSkills(on: boolean): Promise<void>
+  /** The chime and the banner when a helper needs you and Klip isn't in front. */
+  setNotify(sound: boolean, banner: boolean): Promise<void>
   /** Look at the skill folders again. */
   checkSkills(): Promise<void>
   /** Start a fresh chat with this ghost. Its other chats keep their history and context. */

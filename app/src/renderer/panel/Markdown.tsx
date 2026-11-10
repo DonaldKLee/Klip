@@ -29,7 +29,14 @@ function inlines(nodes: Inline[]): ReactNode[] {
       case 'text':
         return n.text
       case 'br':
-        return <br key={i} />
+        return n.gap ? (
+          <span key={i}>
+            <br />
+            <span className="md-gap" aria-hidden="true" />
+          </span>
+        ) : (
+          <br key={i} />
+        )
       case 'strong':
         return <strong key={i}>{inlines(n.children)}</strong>
       case 'em':

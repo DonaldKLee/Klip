@@ -305,7 +305,7 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
             <li key={a} className="irow">
               <span className="irow__text">
                 <span className="irow__label">{a === 'claude' ? 'Claude Code' : 'Codex'} sessions</span>
-                <span className="irow__help">{p.hooks[a] === 'installed' ? 'Connected: “Agent finished” works for your own sessions.' : 'So “Agent finished” works for sessions you run yourself.'}</span>
+                <span className="irow__help">{p.hooks[a] === 'installed' ? 'Connected: “An AI app finishes” works for your own sessions.' : 'So “An AI app finishes” works for sessions you run yourself.'}</span>
               </span>
               {p.hooks[a] === 'installed' ? (
                 <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.removeAgentHooks(a)}>

@@ -49,7 +49,7 @@ export type GhostEvent =
   | { type: 'task.ended'; outcome: 'ok' | 'error' | 'cancelled'; message?: string }
   | { type: 'action.requested'; id: string; kind: string; detail?: string | null }
   | { type: 'action.decided'; id: string; decision: 'allow' | 'ask' | 'deny' }
-  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null }
+  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null; elapsedMs?: number }
   | { type: 'action.finished'; id: string; ok: boolean }
   | { type: 'approval.resolved'; id: string; approved: boolean }
   | { type: 'aborted'; reason: string }
@@ -69,6 +69,9 @@ export const INITIAL_GHOST: GhostState = {
 
 const KIND_MESSAGES: Record<string, string> = {
   observe: 'Looking at your screen',
+  read_page: 'Reading the page',
+  watch: 'Getting ready to watch',
+  point: 'Pointing',
   click: 'Getting ready to click',
   type: 'Getting ready to type',
   keys: 'Getting ready to press keys',
@@ -137,12 +140,12 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
   switch (event.type) {
     case 'action.requested':
       return working(state, {
-        status: event.kind === 'observe' ? 'observing' : 'thinking',
+        status: event.kind === 'observe' || event.kind === 'read_page' || event.kind === 'watch' ? 'observing' : 'thinking',
         actionId: event.id,
         target: null,
         actionKind: event.kind,
         actionDetail: event.detail ?? null,
-        message: KIND_MESSAGES[event.kind] ?? 'Working',
+        message: event.kind === 'point' && event.detail ? event.detail : (KIND_MESSAGES[event.kind] ?? 'Working'),
       })
     case 'action.decided':
       if (event.id !== state.actionId) return state
@@ -156,6 +159,8 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
         : working(state, { status: 'thinking', ...cleared, message: 'You declined. Rethinking.' })
     case 'action.progress':
       if (event.id !== state.actionId) return state
+      // A watch only looks: no mouse, no keyboard. Its clock comes from the frames ghost-hands has really taken.
+      if (state.actionKind === 'watch') return working(state, { status: 'observing', message: event.elapsedMs === undefined ? 'Watching' : `Watching · ${formatClock(event.elapsedMs)}` })
       return event.phase === 'moving'
         ? working(state, { status: 'moving', target: event.to, perch: event.to ?? state.perch, glideMs: event.durationMs, message: 'Moving to the target' })
         : working(state, { status: 'acting', target: event.to ?? state.target, perch: event.to ?? state.target ?? state.perch, glideMs: event.durationMs, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
@@ -165,6 +170,12 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
     default:
       return state
   }
+}
+
+/** 42000 -> "0:42", 61000 -> "1:01". */
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 /** True while the ghost holds the real cursor or keyboard. */

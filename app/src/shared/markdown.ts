@@ -11,7 +11,8 @@
 
 export type Inline =
   | { type: 'text'; text: string }
-  | { type: 'br' }
+  /** A line break; `gap` asks the renderer for a little space after it (see startsLabel). */
+  | { type: 'br'; gap?: true }
   | { type: 'strong' | 'em' | 'del'; children: Inline[] }
   | { type: 'code'; text: string }
   | { type: 'link'; href: string; children: Inline[] }
@@ -53,6 +54,12 @@ function pushText(out: Inline[], text: string): void {
   const last = out[out.length - 1]
   if (last?.type === 'text') last.text += text
   else out.push({ type: 'text', text })
+}
+
+/** Whether the text after a line break starts with a bold run or a short "Label:" or "Q5:". */
+export function startsLabel(after: string): boolean {
+  const line = after.split('\n', 1)[0]!.trimStart()
+  return /^(\*\*|__)\S/.test(line) || /^[A-Za-z][\w ()-]{0,23}:(\s|$)/.test(line)
 }
 
 /** Index of a closing delimiter, requiring non-empty content that doesn't hug whitespace. */
@@ -113,7 +120,9 @@ export function parseInline(s: string, depth = 0): Inline[] {
       continue
     }
     if (c === '\n') {
-      out.push({ type: 'br' })
+      // A line that starts with a bold or "Label:" prefix gets a small gap above it, so label
+      // lines ("Method:", "Q5:") don't read as one dense block. Display only; no parsing change.
+      out.push(startsLabel(s.slice(i + 1)) ? { type: 'br', gap: true } : { type: 'br' })
       i += 1
       continue
     }

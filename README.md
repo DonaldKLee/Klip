@@ -70,7 +70,7 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 | Pulsing purple dot, "Needs you" | Waiting for your approval (60 seconds, then it counts as declined) |
 | Green check | Done |
 
-**Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it.
+**Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Site Detective, Reading Notes, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it. Site Detective also reads the open web page (its text and outline, not its source code) and may scroll up to six times; it is blocked from everything else.
 
 **Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time. The others are told the desktop is busy and keep chatting. Visible helpers rest side by side along a bottom corner, one slot each. Drag one to the other side of the screen and they all move there. Drag helpers in the panel to reorder them, and hover one for the eye that shows or hides it.
 
@@ -89,6 +89,11 @@ Templates never run free. Blocked apps, terminals, password fields and the per-t
 **Blocked:** Terminal, iTerm, Warp, Ghostty, Alacritty, kitty, WezTerm, Hyper, Tabby, Keychain Access, System Settings, Passwords, 1Password, Bitwarden, LastPass, Dashlane, Enpass, KeePassXC, Script Editor, Automator, Console, Activity Monitor, Shortcuts, terminals inside code editors, password fields, and Klip itself. In a code editor, Return and paste need your OK whenever Klip can't tell what has focus, even with Full access. This stops agents typing into a terminal; it isn't a sandbox, and an editor can still run things other ways, such as tasks.
 **Important steps:** buttons like Send, Submit, Pay, and Delete; Return; ⌘Q and ⌘W; anything in Mail, Messages, Slack, Teams, or Discord.
 **Limits per task:** 120 actions, 10 minutes, 5 failures in a row, or 10 sends (Send, Submit, Post, Publish, Reply all).
+**Guide me.** Turn on Guide me next to the message box and an agent points at each control with a short caption, then waits for you to click it. In guide mode Klip denies every click, keystroke, scroll and app launch, whatever the approval setting.
+
+**Watching:** "Study this" in the quick bar lets a helper watch the screen for up to 60 seconds, taking at most 12 still frames. There is no sound, the frames stay in memory and are never saved, and Esc or moving the mouse stops it. It reports what the frames show, not what it can't see between them.
+**Files:** agents can't change your files. The one exception is a note: a helper can save a Markdown or text file into its own task folder (up to 5 notes of 64 KB). You approve the first one in each task, and the chat shows it with Open and Reveal in Finder.
+**Typed text:** when a helper asks to type, the approval card shows the text. It is kept only while the card is up. Never stored or logged: the audit log keeps the length only. Text for a password field is never sent or shown.
 
 During ghost tasks, only ghost-hands is connected to the agent. Tools from your other MCP servers would skip these checks.
 
@@ -115,8 +120,8 @@ Design docs: [Project overview (PR/FAQ)](docs/01-project-overview.md) and [high-
 ## Tests
 
 ```sh
-cd ghost-hands && uv run python -m pytest   # 119 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
-cd app && npm test                          # 429 tests (48 files): policy, protocol, ghost state machine, tips, recipes, backend parsers, skills
+cd ghost-hands && uv run python -m pytest   # 166 tests: coordinate mapping, key combos, actuator safety, bridge, sensing, no screenshot on disk
+cd app && npm test                          # 523 tests (60 files): policy, protocol, ghost state machine, tips, recipes, backend parsers, skills
 cd app && npm run typecheck
 ```
 

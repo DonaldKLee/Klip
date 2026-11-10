@@ -28,6 +28,15 @@ export function chatAfterDelete(chats: readonly { id: string }[], deleted: strin
   return rest[0]?.id ?? null
 }
 
+/**
+ * The confirm on a helper's close button: what closing loses. `chats` are its chats; an empty
+ * one (no title yet) holds nothing, so it isn't counted. Nothing to lose reads "Close?".
+ */
+export function closeConfirmText(chats: readonly { title: string }[]): string {
+  const n = chats.filter((c) => c.title.trim() !== '').length
+  return n === 0 ? 'Close?' : `Close and delete ${n} chat${n === 1 ? '' : 's'}?`
+}
+
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 86_400_000],
   ['month', 30 * 86_400_000],

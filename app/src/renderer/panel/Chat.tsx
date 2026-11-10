@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type { AppSnapshot, ApprovalRequest, SessionView } from '@shared/ipc'
+import type { AppSnapshot, ApprovalRequest, NoteRef, SessionView } from '@shared/ipc'
+import { formatBytes } from '@shared/notes'
+import { isPracticeStarter } from '@shared/practice'
+import { EXPLAIN_ERROR_QUESTION, isExplainErrorStarter } from '@shared/starters'
+import { retryMessageId } from '@shared/retry'
+import { shouldStick } from '@shared/scroll'
 import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
+import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { AttachmentChips } from '../shared/AttachmentChips'
-import { BoltIcon, CrewIcon, MicIcon, PaperclipIcon, SendIcon, StopIcon } from '../shared/icons'
+import { BoltIcon, CheckIcon, CopyIcon, CrewIcon, CursorIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
 import { useAttachments } from '../shared/useAttachments'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
@@ -15,11 +21,13 @@ import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
-import { RemoteToggle } from '../shared/RemoteToggle'
+import { RemoteToggle, remoteOn } from '../shared/RemoteToggle'
 import { helperWho } from '../shared/agent'
 
 /** Examples for a helper without a template (or a Blank one). */
 const EXAMPLES = template('errands')!.starters
+/** For an agent with its own role and no template starters: nothing tied to one kind of job. */
+const NEUTRAL_STARTERS = ['Ask about what’s on my screen', 'Explain this to me']
 
 export function Chat({ snap, session, onOpenSettings }: { snap: AppSnapshot | null; session: SessionView | null; onOpenSettings: () => void }) {
   if (!snap || !session) return <ChatSkeleton />
@@ -61,10 +69,27 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const last = session.messages.at(-1)
   const busyDesktop = snap.desktopHolderId && snap.desktopHolderId !== session.id ? snap.sessions.find((s) => s.id === snap.desktopHolderId) : null
 
-  // Stick to the bottom as messages arrive.
-  useLayoutEffect(() => {
+  // Follow new text only while the user is at the bottom. Scrolling up to reread must stick; a
+  // message the user just sent always goes to the bottom. Only scroll events change `stuck`,
+  // so content growing under a still list never counts as the user leaving.
+  const stuck = useRef(true)
+  const [unseen, setUnseen] = useState(false)
+  const onListScroll = () => {
+    const el = listRef.current
+    if (!el) return
+    stuck.current = shouldStick(el.scrollTop, el.clientHeight, el.scrollHeight)
+    if (stuck.current) setUnseen(false)
+  }
+  const jumpToLatest = () => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
+  }
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    if (last?.role === 'user') stuck.current = true
+    if (stuck.current) el.scrollTop = el.scrollHeight
+    else setUnseen(true)
   }, [session.messages.length, last?.text, running])
 
   useEffect(() => {
@@ -101,8 +126,22 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setDropping(false)
-    if (!running) att.add(e.dataTransfer.files)
+    // While an agent works it can't take files; say so rather than ignoring the drop.
+    if (running) {
+      if (e.dataTransfer.files.length > 0) setDropNote(true)
+      return
+    }
+    att.add(e.dataTransfer.files)
   }
+  const [dropNote, setDropNote] = useState(false)
+  useEffect(() => {
+    if (!dropNote) return
+    const t = setTimeout(() => setDropNote(false), 4000)
+    return () => clearTimeout(t)
+  }, [dropNote])
+  useEffect(() => {
+    if (!running) setDropNote(false)
+  }, [running])
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -129,13 +168,15 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
 
   const showWorking = running && !(last?.role === 'ghost' && last.streaming)
   const now = useNow()
+  const retryId = retryMessageId(session.messages)
   const tpl = template(session.template)
-  const starters = tpl && tpl.starters.length > 0 ? tpl.starters : EXAMPLES
+  // Errands examples only for an agent with no role of its own; a custom role gets neutral ones.
+  const starters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
 
   return (
     <div className="chat">
       <ChatBar session={session} />
-      <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions">
+      <div ref={listRef} className="chat__list" aria-live="polite" aria-relevant="additions" onScroll={onListScroll}>
         {session.messages.length === 0 ? (
           <div className="empty">
             <Ghost look={session.look} status={session.ghost.status} costume={session.costume} hair={session.hair} size={88} float mood={moodOf(snap, session, now)} />
@@ -147,7 +188,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             {snap?.setup.practice === 'offered' && !session.lookOnly && (
               <div className="practice" role="group" aria-labelledby="practice-title">
                 <p className="practice__title" id="practice-title">
-                  Want to watch a ghost work first?
+                  Want to watch an agent work first?
                 </p>
                 <p className="practice__text">It does a practice task on made-up files, and asks before the last step. Nothing of yours is touched.</p>
                 <div className="practice__actions">
@@ -163,7 +204,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             <ul className="examples" aria-label="Example tasks">
               {starters.map((ex) => (
                 <li key={ex}>
-                  <button type="button" className="examples__item" onClick={() => setDraft(ex)}>
+                  <button type="button" className="examples__item" onClick={() => (isPracticeStarter(ex) ? void window.kirogo.startPractice() : isExplainErrorStarter(ex) ? void window.kirogo.sendPrompt(session.id, EXPLAIN_ERROR_QUESTION, { glance: true }) : setDraft(ex))}>
                     {ex}
                   </button>
                 </li>
@@ -176,10 +217,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             const firstOfRun = m.role === 'ghost' && prev?.role !== 'ghost'
             return (
               <div key={m.id} className="message" data-role={m.role} data-run-start={firstOfRun || undefined}>
-                {m.role === 'system' ? (
+                {m.role === 'system' && m.note ? (
+                  <NoteRow sessionId={session.id} text={m.text} note={m.note} />
+                ) : m.role === 'system' ? (
                   <p className="message__notice">
                     {m.text}
-                    {m.retry && i === session.messages.length - 1 && !session.taskRunning && (
+                    {m.id === retryId && !session.taskRunning && (
                       <>
                         {' '}
                         <button type="button" className="linkbtn" onClick={() => void window.kirogo.retryLast(session.id)}>
@@ -213,6 +256,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                     <div className="message__prose" data-streaming={m.streaming || undefined}>
                       <Markdown text={m.text} />
                     </div>
+                    {!m.streaming && m.text.trim() !== '' && <CopyReply text={m.text} />}
                   </>
                 )}
               </div>
@@ -225,9 +269,24 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             <span>{session.ghost.message}</span>
           </div>
         )}
+        {showWorking && session.steps.length > 0 && (
+          <ol className="steplist" aria-label="What this agent has done">
+            {session.stepsMore && <li className="steplist__more" aria-hidden="true">…</li>}
+            {session.steps.map((st) => (
+              <li key={st.id} className="steplist__step" data-state={st.state}>
+                {st.text}
+              </li>
+            ))}
+          </ol>
+        )}
+        {unseen && (
+          <button type="button" className="chat__jump btn btn--secondary btn--small" onClick={jumpToLatest}>
+            Jump to latest ↓
+          </button>
+        )}
       </div>
 
-      {session.approval && <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} />}
+      {session.approval && <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} composerEmpty={shown.trim() === '' && att.files.length === 0} />}
       {snap.proactive.cards
         .filter((c) => c.helperId === session.id)
         .map((c) => (
@@ -268,7 +327,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         data-dropping={dropping || undefined}
         onSubmit={onSubmit}
         onDragOver={(e) => {
-          if (running || !e.dataTransfer.types.includes('Files')) return
+          if (!e.dataTransfer.types.includes('Files')) return
           e.preventDefault()
           setDropping(true)
         }}
@@ -278,6 +337,11 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         onDrop={onDrop}
       >
         <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
+        {running && (dropping || dropNote || att.files.length > 0) && (
+          <p className="composer__wait" role="status">
+            {dropping || dropNote ? 'You can attach files once this task is done.' : `Attached to your next step. ${session.name} gets ${att.files.length === 1 ? 'it' : 'them'} when this task is done.`}
+          </p>
+        )}
         <label htmlFor="task-input" className="sr-only">
           Message for {session.name}
         </label>
@@ -319,19 +383,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
               <BoltIcon /> Full access: no approvals
             </span>
           )}
-          <RemoteToggle snap={snap} session={session} className="composer__toggle" disabled={running} />
-          {snap.labs.crew && (
-            <button
-              type="button"
-              className="composer__toggle"
-              aria-pressed={crew}
-              disabled={running}
-              title="Team up: this agent leads and can hand parts of the task to your other agents"
-              onClick={() => setCrew((c) => !c)}
-            >
-              <CrewIcon /> Team up
-            </button>
-          )}
+          <ComposerMenu snap={snap} session={session} crew={crew} onCrew={() => setCrew((c) => !c)} disabled={running} />
           <span className="composer__spacer" />
           {!running && (
             <button
@@ -368,15 +420,88 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   )
 }
 
-function ApprovalCard({ approval, session, who }: { approval: ApprovalRequest; session: SessionView; who: string }) {
+/**
+ * The "+" in the composer: Remote control, Guide me and Team up in one place, so the bar keeps
+ * to attach, mic and send. A dot on the button says one of them is on. Esc closes it and
+ * returns focus to the button.
+ */
+function ComposerMenu({ snap, session, crew, onCrew, disabled }: { snap: AppSnapshot; session: SessionView; crew: boolean; onCrew: () => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const teamOn = snap.labs.crew && crew
+  const anyOn = remoteOn(snap, session) || session.guide || teamOn
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setOpen(false)
+      button.current?.focus()
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div ref={root} className="composer__more">
+      <button
+        ref={button}
+        type="button"
+        className="composer__attach composer__plus"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={anyOn ? 'More options, some are on' : 'More options'}
+        title="Remote control, Guide me and Team up"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <PlusIcon />
+        {anyOn && <span className="composer__dot" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div className="composer__menu composer__menu--pop" role="group" aria-label="More options">
+          <RemoteToggle snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} />
+          <button
+            type="button"
+            className="composer__toggle composer__toggle--row"
+            aria-pressed={session.guide}
+            disabled={disabled}
+            title={session.guide ? `${session.name} points at each control and waits for you to click it. Click to turn off.` : `Guide me: ${session.name} points at each control and you click it. It can't click or type.`}
+            onClick={() => void window.kirogo.setGhostGuide(session.id, !session.guide)}
+          >
+            <CursorIcon /> Guide me
+          </button>
+          {snap.labs.crew && (
+            <button type="button" className="composer__toggle composer__toggle--row" aria-pressed={crew} disabled={disabled} title="Team up: this agent leads and can hand parts of the task to your other agents" onClick={onCrew}>
+              <CrewIcon /> Team up
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ApprovalCard({ approval, session, who, composerEmpty }: { approval: ApprovalRequest; session: SessionView; who: string; composerEmpty: boolean }) {
   const seconds = useCountdown(approval.expiresAt)
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState<'approve' | 'decline' | null>(null)
   const remainingMs = Math.max(0, approval.expiresAt - Date.now())
 
+  // The card takes focus when it appears only if nothing is being written: a card that grabs
+  // focus mid-sentence sends the user's next keystrokes to it. It stays an alertdialog, so a
+  // screen reader still announces it, and its buttons stay one Tab away.
   useEffect(() => {
     setBusy(null)
-    ref.current?.focus()
+    if (composerEmpty) ref.current?.focus()
+    // Only when a new card appears, not as the user starts typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approval.id])
 
   const answer = (approved: boolean) => {
@@ -415,6 +540,7 @@ function ApprovalCard({ approval, session, who }: { approval: ApprovalRequest; s
           <p className="approval__reason" id="approval-reason">
             {approval.reason}
           </p>
+          {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} />}
         </div>
       </div>
       <div className="countdown" aria-hidden="true">
@@ -431,6 +557,49 @@ function ApprovalCard({ approval, session, who }: { approval: ApprovalRequest; s
         <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => answer(true)}>
           {busy === 'approve' && <span className="spinner" aria-hidden="true" />}
           Approve
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Copies a reply's text (its Markdown, which reads fine as plain text) and says so for two seconds. */
+function CopyReply({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(t)
+  }, [copied])
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      // The clipboard can be unavailable; the reply is still selectable.
+    }
+  }
+  return (
+    <button type="button" className="message__copy" onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy reply'}>
+      {copied ? <CheckIcon /> : <CopyIcon />}
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  )
+}
+
+/** A file the helper saved for the user: its name and size, with Open and Reveal in Finder. */
+function NoteRow({ sessionId, text, note }: { sessionId: string; text: string; note: NoteRef }) {
+  return (
+    <div className="note" role="group" aria-label={`Saved note ${note.name}`}>
+      <p className="note__text">{text}</p>
+      <div className="note__file">
+        <span className="note__name">{note.name}</span>
+        <span className="note__size">{formatBytes(note.bytes)}</span>
+        <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.openNote(sessionId, note.taskId, note.name)}>
+          Open
+        </button>
+        <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.revealNote(sessionId, note.taskId, note.name)}>
+          Reveal in Finder
         </button>
       </div>
     </div>

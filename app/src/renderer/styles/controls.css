@@ -131,6 +131,54 @@ p {
   padding: 0;
 }
 
+/* The text a ghost is about to type, on an approval card. Monospace, plain, scrolls when shown in full. */
+.approval-preview {
+  margin-top: var(--space-2);
+  min-width: 0;
+}
+
+.approval-preview__text {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  max-height: 9.5em;
+  overflow: auto;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  color: var(--text-1);
+  font: 12px/1.45 ui-monospace, 'SF Mono', Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-preview[data-compact] .approval-preview__text {
+  max-height: 6em;
+}
+
+.approval-preview[data-all] .approval-preview__text {
+  max-height: 16em;
+}
+
+.approval-preview__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.approval-preview__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .btn svg {
   width: 16px;
   height: 16px;

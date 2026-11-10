@@ -14,7 +14,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import type { BackendId } from '@shared/ipc'
-import { mergeWindows, parseClaudeUsageText, parseCodexRateLimits, parseKiroUsage, windowMinutes, type UsageReport } from '@shared/usage'
+import { SPEND_KEEP, mergeWindows, parseClaudeUsageText, parseCodexRateLimits, parseKiroUsage, spendPerTask, usedNow, windowMinutes, type UsageReport } from '@shared/usage'
 import { childEnv, which } from './env'
 
 const TIMEOUT_MS = 25_000
@@ -83,6 +83,10 @@ export class UsageMonitor {
   private reports: Partial<Record<BackendId, UsageReport>> = {}
   private inflight = new Map<BackendId, Promise<void>>()
   private after = new Map<BackendId, NodeJS.Timeout>()
+  /** What the last few tasks cost, in points of the limit, per CLI. Memory only: it starts over each launch. */
+  private spend: Partial<Record<BackendId, number[]>> = {}
+  private baseline = new Map<BackendId, number | null>()
+  private ended = new Map<BackendId, number>()
 
   constructor(
     saved: unknown,
@@ -114,6 +118,11 @@ export class UsageMonitor {
     return this.reports
   }
 
+  /** The cost of the last few tasks per CLI, for "About N tasks left". */
+  spends(): Partial<Record<BackendId, number[]>> {
+    return this.spend
+  }
+
   /** Check again if the last check is stale (or always, with force). One check at a time per CLI. */
   refresh(agent: BackendId, force = false): Promise<void> {
     const r = this.reports[agent]
@@ -127,6 +136,7 @@ export class UsageMonitor {
 
   /** A task just ended: usage changed, so check again soon (once, however many tasks end). */
   afterTask(agent: BackendId): void {
+    this.ended.set(agent, (this.ended.get(agent) ?? 0) + 1)
     if (this.after.has(agent)) return
     const since = Date.now() - (this.reports[agent]?.fetchedAt ?? 0)
     this.after.set(
@@ -149,6 +159,15 @@ export class UsageMonitor {
     this.after.clear()
   }
 
+  /** After a fresh check: the tasks that ended since the last one cost the difference, shared between them. */
+  private learnSpend(agent: BackendId): void {
+    const used = usedNow(this.reports[agent], Date.now())
+    const cost = spendPerTask(this.baseline.get(agent) ?? null, used, this.ended.get(agent) ?? 0)
+    if (cost !== null) this.spend[agent] = [...(this.spend[agent] ?? []), cost].slice(-SPEND_KEEP)
+    this.baseline.set(agent, used)
+    this.ended.set(agent, 0)
+  }
+
   private async fetch(agent: BackendId): Promise<void> {
     const src = SOURCES[agent]
     const bin = which(src.bin)
@@ -162,6 +181,7 @@ export class UsageMonitor {
       const parsed = await src.read(bin, this.cwd)
       if (!parsed) return keep('its answer didn’t include usage')
       this.reports[agent] = { agent, ...parsed, fetchedAt: Date.now(), error: null }
+      this.learnSpend(agent)
       this.onChange(this.reports)
     } catch (err) {
       keep(err instanceof Error ? err.message : 'it did not answer')

@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { chatAfterDelete, chatTitle, MAX_TITLE_CHARS, relativeTime } from './chats'
+import { chatAfterDelete, chatTitle, closeConfirmText, MAX_TITLE_CHARS, relativeTime } from './chats'
 
 describe('chat title properties', () => {
   it('is one short line with no Markdown marks', () => {
@@ -46,5 +46,24 @@ describe('relative time', () => {
     expect(relativeTime(now - 10_000, now, 'en')).toBe('just now')
     expect(relativeTime(now - 5 * 60_000, now, 'en')).toBe('5 min. ago')
     expect(relativeTime(now - 26 * 3_600_000, now, 'en')).toBe('yesterday')
+  })
+})
+
+describe('closeConfirmText', () => {
+  it('says what is lost, with the real count', () => {
+    expect(closeConfirmText([])).toBe('Close?')
+    expect(closeConfirmText([{ title: '' }])).toBe('Close?')
+    expect(closeConfirmText([{ title: 'Receipts' }])).toBe('Close and delete 1 chat?')
+    expect(closeConfirmText([{ title: 'a' }, { title: 'b' }, { title: '' }, { title: 'c' }, { title: 'd' }])).toBe('Close and delete 4 chats?')
+  })
+
+  it('counts exactly the chats with a title', () => {
+    fc.assert(
+      fc.property(fc.array(fc.record({ title: fc.oneof(fc.constant(''), fc.constant('  '), fc.string({ minLength: 1 }).filter((t) => t.trim() !== '')) })), (chats) => {
+        const n = chats.filter((c) => c.title.trim() !== '').length
+        const text = closeConfirmText(chats)
+        expect(text).toBe(n === 0 ? 'Close?' : `Close and delete ${n} chat${n === 1 ? '' : 's'}?`)
+      }),
+    )
   })
 })

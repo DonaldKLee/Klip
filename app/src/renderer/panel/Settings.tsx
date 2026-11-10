@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES } from '@shared/policy'
-import { describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
+import { capitalizeLabel, describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
 import { relativeTime } from '@shared/chats'
 import { FACTS, spell } from '@shared/facts'
 import { Ghost } from '../ghost/Ghost'
@@ -14,32 +14,26 @@ import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
 import { Profile } from './Profile'
 import { Routines } from './Routines'
-import { BoltIcon, CrewIcon, ExternalIcon, EyeOffIcon, ListIcon, LockIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, TokenIcon } from '../shared/icons'
+import { BoltIcon, CrewIcon, LockIcon, ExternalIcon, PencilIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'agent' | 'app' | 'permissions' | 'approvals' | 'proactive' | 'routines' | 'usage' | 'safety' | 'data' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'approvals' | 'proactive' | 'mac' | 'labs'
 
 const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
   agent: { title: 'Agent', about: 'Name, color, role and how each agent works. Pick one to edit it.', Icon: PencilIcon },
-  app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with.', Icon: BoltIcon },
+  app: { title: 'AI app', about: 'The AI app on this Mac that your agents think with, and how much of its limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
-  usage: { title: 'Usage', about: 'How much of your AI app’s limit is left. An agent’s battery shows the same.', Icon: TokenIcon },
   proactive: { title: 'Tips', about: 'Klip offers a hand when it can help: once, at a good moment, and less often each time you say no.', Icon: SparkleIcon },
-  routines: { title: 'Routines', about: 'Every tip, and the ones you make yourself. Each runs when something happens.', Icon: ListIcon },
-  permissions: { title: 'Permissions', about: 'What macOS lets agents do. Chat works without these; Remote control and About my screen need both.', Icon: LockIcon },
-  data: { title: 'Privacy', about: 'What Klip keeps on this Mac, and how to clear it.', Icon: EyeOffIcon },
-  safety: { title: 'Safety', about: 'Rules every agent follows, whatever its settings.', Icon: ShieldIcon },
+  mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
 }
 
 const GROUPS: { label: string; pages: SettingsPage[] }[] = [
-  { label: 'Agents', pages: ['agent', 'app', 'approvals', 'usage'] },
-  { label: 'Tips', pages: ['proactive', 'routines'] },
-  { label: 'This Mac', pages: ['permissions', 'data', 'safety'] },
-  { label: 'More', pages: ['labs'] },
+  { label: 'Agents', pages: ['agent', 'app', 'approvals'] },
+  { label: 'Klip', pages: ['proactive', 'mac', 'labs'] },
 ]
 
 export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void }) {
@@ -83,7 +77,7 @@ export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | 
       <div className="prefs__page" ref={top}>
         <h2 className="prefs__title">{info.title}</h2>
         <p className="prefs__lede">{info.about}</p>
-        <PageBody page={current} snap={snap} session={session} onPage={onPage} />
+        <PageBody page={current} snap={snap} session={session} />
       </div>
     </div>
   )
@@ -94,11 +88,11 @@ function needsAttention(id: SettingsPage, snap: AppSnapshot): boolean {
   const s = snap.setup
   if (id === 'app') return Boolean(s.backends.find((b) => b.id === s.selected)?.problem)
   if (id === 'approvals') return snap.approvalMode === 'run_free'
-  if (id === 'routines') return snap.proactive.recipes.some((r) => r.recipe.enabled && r.problem)
+  if (id === 'proactive') return snap.proactive.recipes.some((r) => r.recipe.enabled && r.problem)
   return false
 }
 
-function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null; onPage: (p: SettingsPage | null) => void }) {
+function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null }) {
   switch (page) {
     case 'agent':
       return (
@@ -118,32 +112,54 @@ function PageBody({ page, snap, session, onPage }: { page: SettingsPage; snap: A
             <li className="irow">
               <span className="irow__text">
                 <span className="irow__label">Practice task</span>
-                <span className="irow__help">Watch a ghost fill in a practice expense form from a practice receipt. Made-up files, and it asks before the last step.</span>
+                <span className="irow__help">Watch an agent fill in a practice expense form from a practice receipt. Made-up files, and it asks before the last step.</span>
               </span>
               <button type="button" className="btn btn--secondary btn--small" disabled={snap.setup.practice === null} onClick={() => void window.kirogo.startPractice()}>
                 {snap.setup.practice === 'done' ? 'Run it again' : 'Run it'}
               </button>
             </li>
             <SkillsRow snap={snap} />
+            <li>
+              <label className="irow irow--switch">
+                <span className="irow__text">
+                  <span className="irow__label">Chime when an agent needs you</span>
+                  <span className="irow__help">A soft sound when an agent asks for approval and Klip isn’t in front.</span>
+                </span>
+                <input type="checkbox" role="switch" checked={snap.notify.sound} onChange={(e) => void window.kirogo.setNotify(e.target.checked, snap.notify.banner)} />
+              </label>
+            </li>
+            <li>
+              <label className="irow irow--switch">
+                <span className="irow__text">
+                  <span className="irow__label">Notification when an agent needs you</span>
+                  <span className="irow__help">A macOS notification that says what the agent wants to do. Click it to open the chat.</span>
+                </span>
+                <input type="checkbox" role="switch" checked={snap.notify.banner} onChange={(e) => void window.kirogo.setNotify(snap.notify.sound, e.target.checked)} />
+              </label>
+            </li>
           </ul>
         </>
       )
     case 'app':
-      return <AppPage snap={snap} />
-    case 'permissions':
-      return <PermissionsPage snap={snap} />
+      return (
+        <>
+          <AppPage snap={snap} />
+          <h3 className="ihead ihead--section">Usage</h3>
+          <UsagePage snap={snap} />
+        </>
+      )
     case 'approvals':
       return <ApprovalsPage snap={snap} />
     case 'proactive':
-      return <Proactive snap={snap} onOpenRoutines={() => onPage('routines')} />
-    case 'routines':
-      return <Routines snap={snap} />
-    case 'usage':
-      return <UsagePage snap={snap} />
-    case 'safety':
-      return <SafetyPage abortMs={snap.abortMs ?? []} />
-    case 'data':
-      return <DataPage session={session} />
+      return <TipsPage snap={snap} />
+    case 'mac':
+      return (
+        <>
+          <PermissionsPage snap={snap} />
+          <h3 className="ihead ihead--section">Privacy</h3>
+          <DataPage session={session} />
+        </>
+      )
     case 'labs':
       return (
         <ul className="ilist">
@@ -202,6 +218,36 @@ function SkillsRow({ snap }: { snap: AppSnapshot }) {
       )}
       {!snap.skills.on && installed.some((b) => b.id === 'kiro') && <p className="irow__help skills__note">Kiro CLI has no switch for this, so it still uses its own skills.</p>}
     </li>
+  )
+}
+
+/** Tips, with Routines as a second tab: the same thing seen as choices, then as the rules behind them. */
+function TipsPage({ snap }: { snap: AppSnapshot }) {
+  const [tab, setTab] = useState<'tips' | 'routines'>('tips')
+  return (
+    <>
+      <div
+        className="tabs"
+        role="tablist"
+        aria-label="Tips"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          e.preventDefault()
+          const next = tab === 'tips' ? 'routines' : 'tips'
+          setTab(next)
+          document.getElementById(`tips-tab-${next}`)?.focus()
+        }}
+      >
+        {(['tips', 'routines'] as const).map((id) => (
+          <button key={id} type="button" role="tab" id={`tips-tab-${id}`} aria-selected={tab === id} aria-controls="tips-panel" tabIndex={tab === id ? 0 : -1} className="tabs__tab" onClick={() => setTab(id)}>
+            {id === 'tips' ? 'Tips' : 'Routines'}
+          </button>
+        ))}
+      </div>
+      <div id="tips-panel" role="tabpanel" aria-labelledby={`tips-tab-${tab}`}>
+        {tab === 'tips' ? <Proactive snap={snap} onOpenRoutines={() => setTab('routines')} /> : <Routines snap={snap} />}
+      </div>
+    </>
   )
 }
 
@@ -283,16 +329,20 @@ function PermissionsPage({ snap }: { snap: AppSnapshot }) {
   )
 }
 
+/** The choice made before Full access went on, so the page still shows what applies once it is off. */
+let modeBeforeFree: 'ask_every' | 'ask_risky' | null = null
+
 function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
   const [confirmFree, setConfirmFree] = useState(false)
   const free = snap.approvalMode === 'run_free'
+  const chosen = free ? (modeBeforeFree ?? 'ask_risky') : snap.approvalMode
   return (
     <>
-      <fieldset className="ilist" disabled={free}>
+      <fieldset className="ilist" disabled={free} data-paused={free || undefined}>
         <legend className="sr-only">When agents ask before acting</legend>
         {APPROVAL_MODES.filter((m) => m.id !== 'run_free').map((m) => (
           <label key={m.id} className="irow irow--radio">
-            <input type="radio" name="approval-mode" value={m.id} checked={snap.approvalMode === m.id} onChange={() => void window.kirogo.setApprovalMode(m.id)} />
+            <input type="radio" name="approval-mode" value={m.id} checked={chosen === m.id} onChange={() => void window.kirogo.setApprovalMode(m.id)} />
             <span className="irow__icon" aria-hidden="true">
               <ModeIcon mode={m.id} />
             </span>
@@ -303,15 +353,21 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
           </label>
         ))}
       </fieldset>
-      <p className="pagefoot__note">For every agent set to “Same as Settings”. An agent can ask more in its own profile.</p>
+      {free ? (
+        <p className="pagefoot__note" role="status">
+          Paused while Full access is on.
+        </p>
+      ) : (
+        <p className="pagefoot__note">For every agent set to “Same as Settings”. An agent can ask more in its own profile.</p>
+      )}
 
       <h3 className="ihead">Skip approvals</h3>
       <ul className="ilist">
         <li>
-          <label className="irow irow--switch">
+          <label className="irow irow--switch" data-danger={free || undefined}>
             <span className="irow__text">
               <span className="irow__label">Full access</span>
-              <span className="irow__help" data-warn={free || undefined}>
+              <span className="irow__help" data-danger={free || undefined}>
                 {free ? 'On: agents send, submit, pay and delete without asking.' : 'Agents do important steps without asking you. Leave off unless you trust the task.'}
               </span>
             </span>
@@ -321,7 +377,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
               checked={free}
               onChange={(e) => {
                 if (e.target.checked) setConfirmFree(true)
-                else void window.kirogo.setApprovalMode('ask_risky')
+                else void window.kirogo.setApprovalMode(modeBeforeFree ?? 'ask_risky')
               }}
             />
           </label>
@@ -338,6 +394,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
             className="btn btn--danger btn--small"
             onClick={() => {
               setConfirmFree(false)
+              if (snap.approvalMode === 'ask_every' || snap.approvalMode === 'ask_risky') modeBeforeFree = snap.approvalMode
               void window.kirogo.setApprovalMode('run_free')
             }}
           >
@@ -346,6 +403,10 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
         </div>
       )}
       <p className="pagefoot__note">Blocked apps, terminals, password fields and task limits stay on. Esc or Stop always stops an agent.</p>
+      <details className="rules">
+        <summary>Rules that always apply</summary>
+        <SafetyPage abortMs={snap.abortMs ?? []} />
+      </details>
     </>
   )
 }
@@ -353,6 +414,12 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
 function UsagePage({ snap }: { snap: AppSnapshot }) {
   const [checking, setChecking] = useState(false)
   const apps = snap.setup.backends.filter((b) => b.installed && !b.problem)
+  // One "Checked …" for the page: the oldest reading, so it never claims to be fresher than any group.
+  const times = apps.flatMap((b) => {
+    const r = snap.usage?.[b.id]
+    return r && !r.error ? [r.fetchedAt] : []
+  })
+  const checkedAt = times.length ? Math.min(...times) : null
   return (
     <>
       {apps.length === 0 && <p className="pagefoot__note">Connect an AI app to see its limits.</p>}
@@ -381,11 +448,11 @@ function UsagePage({ snap }: { snap: AppSnapshot }) {
                   return (
                     <li key={w.id} className="irow usage__row" data-energy={energyFor(used) ?? undefined}>
                       <span className="irow__text">
-                        <span className="irow__label">{w.label}</span>
+                        <span className="irow__label">{capitalizeLabel(w.label)}</span>
                         {when && used > 0 && <span className="irow__help">Back to full {when}</span>}
                       </span>
-                      <span className="usage__bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-label={describeUse(w, now)} title={describeUse(w, now)}>
-                        <span style={{ width: `${used}%` }} />
+                      <span className="usage__bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 - used)} aria-label={describeUse(w, now)} title={describeUse(w, now)}>
+                        <span style={{ width: `${Math.max(0, Math.min(100, 100 - used))}%` }} />
                       </span>
                       <span className="irow__value usage__pct">{Math.round(100 - used)}% left</span>
                     </li>
@@ -393,12 +460,13 @@ function UsagePage({ snap }: { snap: AppSnapshot }) {
                 })
               )}
             </ul>
-            {r && !r.error && <p className="pagefoot__note">Checked {relativeTime(r.fetchedAt, Date.now())}.</p>}
           </section>
         )
       })}
       <div className="pagefoot">
-        <p className="pagefoot__note">Checked every 10 minutes and after each task, with the app’s own status command.</p>
+        <p className="pagefoot__note">
+          {checkedAt !== null && `Checked ${relativeTime(checkedAt, Date.now())}. `}It refreshes every 10 minutes and after each task, with the app’s own status command.
+        </p>
         <button
           type="button"
           className="btn btn--secondary btn--small"

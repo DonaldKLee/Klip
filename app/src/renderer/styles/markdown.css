@@ -269,3 +269,9 @@ h5.md-h {
   font-family: var(--font-mono, ui-monospace, monospace);
   color: var(--text-2);
 }
+
+/* A small gap after a line break that is followed by a bold or "Label:" line. */
+.md-gap {
+  display: block;
+  height: 0.45em;
+}

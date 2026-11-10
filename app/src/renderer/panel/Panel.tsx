@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { WORKING } from '@shared/ghost-state'
+import { closeConfirmText } from '@shared/chats'
 import { moveItem } from '@shared/ghosts'
 import type { AppSnapshot, SessionView } from '@shared/ipc'
 import { template } from '@shared/templates'
@@ -10,7 +11,7 @@ import { KlipLogo } from '../shared/KlipLogo'
 import { BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText, useNow, windowOf } from '../shared/useMood'
-import { MOOD_LABELS, leftOf, liveUse, whenFull, type Mood, type UsageWindow } from '@shared/usage'
+import { MOOD_LABELS, leftOf, liveUse, lowBatteryText, whenFull, type Mood, type UsageWindow } from '@shared/usage'
 import { useTint } from '../shared/useTint'
 import { agentName } from '../shared/agent'
 import { Chat } from './Chat'
@@ -77,7 +78,7 @@ export function Panel() {
     if (view !== 'chat') return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (document.querySelector('.chatbar__menu, [role="alertdialog"]')) return
+      if (document.querySelector('.chatbar__menu, .composer__menu, [role="alertdialog"]')) return
       void window.kirogo.hidePanel()
     }
     window.addEventListener('keydown', onKey)
@@ -125,6 +126,7 @@ export function Panel() {
   const mood = snap && session ? moodOf(snap, session, now) : null
   const agentNow = session ? (session.backend ?? snap?.setup.selected ?? null) : null
   const shown = snap && session ? windowOf(snap, session, now) : null
+  const low = shown && agentNow ? lowBatteryText(shown, now, snap?.usageSpend?.[agentNow] ?? []) : null
   const others = shown && agentNow ? (snap?.usage?.[agentNow]?.windows ?? []).filter((w) => w.id !== shown.id) : []
   useTint(session?.look)
 
@@ -186,7 +188,7 @@ export function Panel() {
           Agents
         </p>
         {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
-        {session && <SideChats session={session} onOpen={() => setView('chat')} />}
+        {session && view === 'chat' && <SideChats session={session} onOpen={() => setView('chat')} />}
         {snap && (
           <nav className="sidenav" aria-label="Klip views">
             {VIEWS.map(({ id, label, Icon }) => (
@@ -208,11 +210,10 @@ export function Panel() {
       </aside>
 
       {session && view === 'chat' && (
-        <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
+        <button type="button" className="who" onClick={() => setView('ghost')} title={whoLine(session, snap ? agentName(snap, session) : null) || undefined} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
           <span className="who__text">
             <span className="who__line">
               <span className="who__name">{session.name}</span>
-              <span className="who__traits">{whoLine(session, snap ? agentName(snap, session) : null)}</span>
             </span>
             <span className="who__status" data-status={session.ghost.status} aria-live="polite">
               <span className="who__dot" aria-hidden="true" />
@@ -221,7 +222,8 @@ export function Panel() {
                 <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
                   <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
                   {Math.max(0, Math.round(100 - liveUse(shown, now)))}% left
-                  <UsageTip shown={shown} others={others} now={now} />
+                  {low && <span className="who__chip-next">{low}</span>}
+                  <UsageTip shown={shown} others={others} now={now} low={low} />
                 </span>
               )}
               {session.crewRole && (
@@ -258,11 +260,12 @@ function hideTitle(snap: AppSnapshot): string {
 }
 
 /** The battery's hover card: which limit, when it's full again, and the other limits. */
-function UsageTip({ shown, others, now }: { shown: UsageWindow; others: UsageWindow[]; now: number }) {
+function UsageTip({ shown, others, now, low }: { shown: UsageWindow; others: UsageWindow[]; now: number; low: string | null }) {
   const when = whenFull(shown, now)
   return (
     <span className="usagetip" role="tooltip">
       <span className="usagetip__main">{leftOf(shown, now).replace(/^./, (c) => c.toUpperCase())}</span>
+      {low && <span className="usagetip__when">{low}</span>}
       {when && liveUse(shown, now) > 0 && <span className="usagetip__when">Back to 100% {when}</span>}
       {others.map((o) => {
         const w = whenFull(o, now)
@@ -370,8 +373,8 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
         onClick={onNew}
         data-full={full || undefined}
         aria-pressed={adding}
-        aria-label={full ? 'Five agents is the limit' : 'New agent'}
-        title={full ? 'Five agents is the limit' : 'New agent (⌘⇧N)'}
+        aria-label={full ? 'New agent. Five agents is the limit; close one first' : 'New agent'}
+        title={full ? 'Five agents is the limit. Open to close one.' : 'New agent (⌘⇧N)'}
       >
         <PlusIcon />
         <span className="switcher__add-label">New agent</span>
@@ -415,8 +418,8 @@ function GhostTab({ session: s, selected, index, agent, mood, closable, confirmi
         {s.hidden ? <EyeOffIcon /> : <EyeIcon />}
       </button>
       {selected && closable && (
-        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={confirming ? `Close ${s.name} and delete its chats` : `Close ${s.name}`}>
-          {confirming ? 'Close?' : <CloseIcon />}
+        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={confirming ? closeConfirmText(s.chats) : `Close ${s.name}`}>
+          {confirming ? closeConfirmText(s.chats) : <CloseIcon />}
         </button>
       )}
     </div>

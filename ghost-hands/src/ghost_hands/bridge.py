@@ -49,11 +49,13 @@ def read_token(env: "os._Environ[str] | dict[str, str]") -> str | None:
 class Decision:
     allowed: bool
     reason: str
+    # What an allowed `save` produced: the file name Klip chose.
+    detail: str = ""
 
 
 class Bridge(Protocol):
     def ensure_connected(self) -> None: ...
-    def request(self, action: dict[str, Any]) -> tuple[str, Decision]: ...
+    def request(self, action: dict[str, Any], preview: str | None = None) -> tuple[str, Decision]: ...
     def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None: ...
     def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None: ...
     def report_abort(self, reason: str) -> None: ...
@@ -180,7 +182,8 @@ class BridgeClient:
                 pending = self._pending.get(rid)
             if pending is not None:
                 reason = msg.get("reason")
-                pending.decision = Decision(decision == "allow", reason if isinstance(reason, str) else "")
+                detail = msg.get("detail")
+                pending.decision = Decision(decision == "allow", reason if isinstance(reason, str) else "", detail if isinstance(detail, str) else "")
                 pending.event.set()
         elif kind == "abort":
             reason = msg.get("reason")
@@ -242,8 +245,12 @@ class BridgeClient:
         if self._abort.is_set():
             raise ToolError(ErrorCode.ABORTED, f"the user stopped the ghost ({self._abort_reason or 'aborted'})")
 
-    def request(self, action: dict[str, Any]) -> tuple[str, Decision]:
-        """Ask the app whether `action` may run. Blocks until a decision arrives."""
+    def request(self, action: dict[str, Any], preview: str | None = None) -> tuple[str, Decision]:
+        """Ask the app whether `action` may run. Blocks until a decision arrives.
+
+        `preview` is the exact text a `type` action will type. It travels beside the action,
+        only for the approval card; the app never stores or logs it.
+        """
         self._ensure_connected()
         self.check_abort()
         rid = uuid.uuid4().hex
@@ -251,7 +258,10 @@ class BridgeClient:
         with self._state_lock:
             self._pending[rid] = pending
         try:
-            self._send({"type": "action.request", "id": rid, "action": action})
+            message: dict[str, Any] = {"type": "action.request", "id": rid, "action": action}
+            if preview is not None:
+                message["preview"] = preview
+            self._send(message)
             if not pending.event.wait(DECISION_TIMEOUT_S):
                 return rid, Decision(False, "no decision from Klip in time")
             assert pending.decision is not None

@@ -23,6 +23,7 @@ from PIL import Image
 from ..core.errors import ErrorCode, ToolError
 from ..core.coords import DisplayGeometry, ImageGeometry, Rect
 from ..core.keys import KeyCombo
+from ..core.page import RawNode, RawPage
 from ..core.placement import Placement, WindowFact, placement
 from ..core.snapshot import ACTIONABLE_ROLES, AppInfo, RawElement
 
@@ -40,6 +41,12 @@ CHROMIUM_FLAGS = ("AXManualAccessibility", "AXEnhancedUserInterface")
 # How long a Chromium app gets to build that tree, the first time it's asked.
 AX_WAKE_S = 2.0
 AX_WAKE_POLL_S = 0.1
+# Reading a page (read_page): how far and how long the AX walk may go.
+PAGE_FIND_NODES = 800
+PAGE_FIND_DEPTH = 14
+PAGE_MAX_NODES = 6000
+PAGE_MAX_DEPTH = 60
+PAGE_READ_S = 3.0
 # xterm.js, the terminal in VS Code and the editors built on it. A DOM class, so it holds in every language.
 TERMINAL_CLASSES = frozenset({"xterm-helper-textarea"})
 APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", str(Path.home() / "Applications"))
@@ -123,6 +130,87 @@ def _raw_element(element) -> RawElement | None:
         return None
     raw, _ = _raw_from_values(list(values))
     return raw
+
+
+def _url_text(value) -> str:
+    if value is None or _is_ax_error(value):
+        return ""
+    try:
+        return str(value.absoluteString())
+    except Exception:
+        return _text(value)
+
+
+def _frame_of(element) -> Rect | None:
+    p, s = _point(_ax_value(element, "AXPosition")), _size(_ax_value(element, "AXSize"))
+    return Rect(p[0], p[1], s[0], s[1]) if p is not None and s is not None else None
+
+
+def _find_web_area(window):
+    """The first AXWebArea under the window, breadth first, shallow. The front tab's page."""
+    queue = deque([(window, 0)])
+    visited = 0
+    while queue and visited < PAGE_FIND_NODES:
+        node, depth = queue.popleft()
+        visited += 1
+        if _text(_ax_value(node, "AXRole")) == "AXWebArea":
+            return node
+        if depth < PAGE_FIND_DEPTH:
+            children = _ax_value(node, "AXChildren")
+            if children is not None and not _is_ax_error(children):
+                queue.extend((c, depth + 1) for c in children)
+    return None
+
+
+def _inside(frame: Rect | None, window: Rect | None) -> bool:
+    if frame is None or window is None:
+        return True
+    return frame.x < window.x + window.width and frame.x + frame.width > window.x and frame.y < window.y + window.height and frame.y + frame.height > window.y
+
+
+def _child_text(node) -> str:
+    """The text of a heading, link or button that has no title of its own: its static-text children."""
+    out: list[str] = []
+    stack = [(node, 0)]
+    while stack and len(out) < 20:
+        n, depth = stack.pop()
+        if _text(_ax_value(n, "AXRole")) == "AXStaticText":
+            out.append(_text(_ax_value(n, "AXValue")))
+        elif depth < 4:
+            children = _ax_value(n, "AXChildren")
+            if children is not None and not _is_ax_error(children):
+                stack.extend((c, depth + 1) for c in reversed(list(children)))
+    return " ".join(t for t in out if t)
+
+
+def _collect_page(area, window: Rect | None, nodes: list[RawNode], deadline: float) -> None:
+    """Depth first, so nodes come out in reading order. Reads attributes only. Password
+    fields and the values of text fields are skipped (security rule 4)."""
+    stack = [(area, 0)]
+    visited = 0
+    while stack and visited < PAGE_MAX_NODES and time.monotonic() < deadline:
+        node, depth = stack.pop()
+        visited += 1
+        role = _text(_ax_value(node, "AXRole"))
+        subrole = _text(_ax_value(node, "AXSubrole"))
+        if subrole == "AXSecureTextField" or role in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"):
+            continue
+        visible = _inside(_frame_of(node), window)
+        if role == "AXStaticText":
+            nodes.append(RawNode("text", _text(_ax_value(node, "AXValue")), visible=visible))
+        elif role in ("AXHeading", "AXLink", "AXButton"):
+            label = _text(_ax_value(node, "AXTitle")) or _text(_ax_value(node, "AXDescription")) or _child_text(node)
+            if role == "AXHeading":
+                level = _ax_value(node, "AXHeadingLevel")
+                nodes.append(RawNode("heading", label, level=int(level) if isinstance(level, (int, float)) else 0, visible=visible))
+            elif role == "AXLink":
+                nodes.append(RawNode("link", label, href=_url_text(_ax_value(node, "AXURL")), visible=visible))
+            else:
+                nodes.append(RawNode("button", label, visible=visible))
+        if depth < PAGE_MAX_DEPTH:
+            children = _ax_value(node, "AXChildren")
+            if children is not None and not _is_ax_error(children):
+                stack.extend((c, depth + 1) for c in reversed(list(children)))
 
 
 def _active_displays() -> list[int]:
@@ -302,6 +390,26 @@ class QuartzDesktop:
     def frontmost_pid(self) -> int:
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         return int(app.processIdentifier()) if app is not None else 0
+
+    def page(self, app: AppInfo) -> RawPage | None:
+        """Read the front tab of a browser. Only reads attributes: no actions are performed."""
+        woke = self._wake_chromium(app.pid)
+        root = AX.AXUIElementCreateApplication(app.pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        if window is None:
+            return None
+        area = _find_web_area(window)
+        deadline = time.monotonic() + AX_WAKE_S
+        while area is None and woke and time.monotonic() < deadline:
+            time.sleep(AX_WAKE_POLL_S)
+            area = _find_web_area(window)
+        if area is None:
+            return None
+        frame = _frame_of(window)
+        page = RawPage(url=_url_text(_ax_value(area, "AXURL")), title=_text(_ax_value(area, "AXTitle")) or _text(_ax_value(window, "AXTitle")))
+        _collect_page(area, frame, page.nodes, time.monotonic() + PAGE_READ_S)
+        return page
 
     @staticmethod
     def _pid_app(element) -> AppInfo | None:

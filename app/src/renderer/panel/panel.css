@@ -311,7 +311,10 @@
 }
 
 .ghosttab__close[data-confirm] {
+  z-index: 2;
+  width: max-content;
   padding: 0 var(--space-2);
+  white-space: nowrap;
   border-color: color-mix(in srgb, var(--danger-text) 40%, transparent);
   background: var(--danger-soft);
   color: var(--danger-text);
@@ -489,6 +492,90 @@
   50% {
     opacity: 0.4;
   }
+}
+
+/* A reply's Copy button: quiet until the reply is hovered or focused. */
+.message__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0 28px;
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.message:hover .message__copy,
+.message__copy:focus-visible {
+  opacity: 1;
+}
+
+.message__copy svg {
+  width: 14px;
+  height: 14px;
+}
+
+.message__copy:hover {
+  color: var(--text-1);
+}
+
+/* Shown while files wait for the next step. */
+.composer__wait {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+/* A note the helper saved: name, size, Open and Reveal in Finder. */
+.note {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+}
+
+.note__text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.note__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.note__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.note__size {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+/* "New messages ↓": shown when text arrives while the user has scrolled up. */
+.chat__jump {
+  position: sticky;
+  bottom: var(--space-2);
+  align-self: center;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 
 .chat__note {
@@ -1438,8 +1525,11 @@
   }
 }
 
+/* Full access: the whole composer is ringed in the possess color, not just a label. The text token
+   passes contrast on every panel surface (see tokens.css), so the ring is at least 3:1. */
 .composer[data-mode='run_free'] {
-  border-color: color-mix(in srgb, var(--hue-possess) 45%, var(--line));
+  border-color: var(--danger-text);
+  box-shadow: 0 0 0 1px var(--danger-text);
 }
 
 .composer__warn {
@@ -4209,4 +4299,257 @@
 
 .skills__note {
   margin: 0 0 var(--space-3);
+}
+
+/* "About 2 tasks left, full again at 6 pm": shown beside the battery once the limit is low. */
+.who__chip-next {
+  margin-left: var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+
+/* First run: install page and sign-in command for each agent CLI. */
+.clis {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clis__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+.clis__name {
+  min-width: 84px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.clis__link {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
+.clis__signin {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-2);
+}
+
+.cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cmd__text {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--text-1);
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* The live step list under the working line: Looked at Safari → Clicked “Amount” → Waiting for you. */
+.steplist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0;
+  margin: 0 0 0 28px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.steplist__step + .steplist__step::before,
+.steplist__more + .steplist__step::before {
+  content: '→';
+  margin: 0 var(--space-2);
+  color: var(--text-3);
+}
+
+.steplist__step[data-state='waiting'] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.steplist__step[data-state='failed'] {
+  color: var(--danger-text);
+}
+
+/* The composer's "+" menu: Remote control, Guide me and Team up. */
+.composer__more {
+  position: relative;
+}
+.composer__plus {
+  position: relative;
+}
+.composer__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
+}
+.composer__menu--pop {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  padding: var(--space-1);
+  border: 1px solid var(--line-float);
+  border-radius: var(--radius-m);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-2);
+}
+.composer__toggle--row {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+/* ---- Panel polish ---- */
+
+/* Full access is the one switch that removes a safety net: it reads as danger, not as a normal choice. */
+.irow--switch[data-danger] input[role='switch']:checked {
+  background: color-mix(in srgb, var(--danger-text) 40%, var(--surface-3));
+  box-shadow: inset 0 0 0 1px var(--danger-text);
+}
+.irow__help[data-danger] {
+  color: var(--danger-text);
+}
+/* Paused, not gone: the chosen option stays readable while Full access is on. */
+.ilist[data-paused]:disabled .irow {
+  opacity: 0.85;
+}
+.ilist[data-paused] .irow input[type='radio'] {
+  accent-color: var(--text-2);
+}
+
+.ihead--section {
+  margin-top: var(--space-5);
+}
+
+/* Settings → Tips: two tabs, Tips and Routines. */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.tabs__tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.tabs__tab:hover {
+  color: var(--text-1);
+}
+.tabs__tab[aria-selected='true'] {
+  border-bottom-color: var(--accent-text);
+  color: var(--text-1);
+}
+
+/* Approvals: the safety facts, folded away until wanted. */
+.rules {
+  margin-top: var(--space-3);
+}
+.rules > summary {
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+/* A routine in one line, with the full steps behind Details. */
+.routine__summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+.routine__details > summary {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.routine__details[open] > summary {
+  margin-bottom: var(--space-1);
+}
+
+/* At five agents: the list to close one from, instead of greyed template cards. */
+.gallery__current {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery__agent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+}
+.gallery__agent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gallery__agent .btn svg {
+  width: 14px;
+  height: 14px;
+}
+.gallery__agent .btn[data-confirm] {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+/* The sidebar's New agent at the limit still opens the list above, but reads as unavailable. */
+.switcher__add[data-full] {
+  border-style: dotted;
+  opacity: 0.5;
+}
+
+/* Style: every card the same height, so rows line up; the progress bar sits inside the card. */
+.wardrobe__grid {
+  grid-auto-rows: 1fr;
+}
+.wardrobe__grid > li {
+  display: flex;
+}
+.wardrobe__grid .item {
+  height: 100%;
+  align-content: start;
+  padding-bottom: var(--space-3);
+}
+.wardrobe__grid .item__price {
+  max-width: 100%;
+  text-align: center;
+}
+
+.switch__also {
+  color: var(--text-3);
 }

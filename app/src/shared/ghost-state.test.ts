@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { INITIAL_GHOST, WORKING, actingWord, eyesFor, reduceGhost, type GhostEvent, type GhostState, type GhostStatus } from './ghost-state'
+import { INITIAL_GHOST, WORKING, actingWord, eyesFor, formatClock, isPossessing, reduceGhost, type GhostEvent, type GhostState, type GhostStatus } from './ghost-state'
 
 const ids = fc.constantFrom('r1', 'r2', 'r3')
 const point = fc.option(fc.record({ x: fc.integer({ min: 0, max: 2000 }), y: fc.integer({ min: 0, max: 1200 }) }))
@@ -154,5 +154,32 @@ describe('name tag words and eyes', () => {
         expect(actingWord({ status, actionKind: kind })).toBeNull()
       }),
     )
+  })
+})
+
+describe('watching', () => {
+  const run = (events: GhostEvent[]) => events.reduce(reduceGhost, INITIAL_GHOST)
+  const start: GhostEvent[] = [{ type: 'backend.ready' }, { type: 'task.started' }, { type: 'action.requested', id: 'w1', kind: 'watch' }, { type: 'action.decided', id: 'w1', decision: 'allow' }]
+
+  it('shows the real elapsed time and never claims to hold the mouse', () => {
+    const s = run([...start, { type: 'action.progress', id: 'w1', phase: 'acting', to: null, durationMs: null, elapsedMs: 42_000 }])
+    expect(s.status).toBe('observing')
+    expect(s.message).toBe('Watching · 0:42')
+    expect(isPossessing(s)).toBe(false)
+  })
+
+  it('formats the clock as minutes and seconds', () => {
+    expect(formatClock(0)).toBe('0:00')
+    expect(formatClock(61_000)).toBe('1:01')
+    expect(formatClock(59_999)).toBe('0:59')
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 600_000 }), (ms) => {
+        expect(formatClock(ms)).toMatch(/^\d+:[0-5]\d$/)
+      }),
+    )
+  })
+
+  it('without an active task it ignores a watch', () => {
+    expect(run([{ type: 'backend.ready' }, { type: 'action.progress', id: 'w1', phase: 'acting', to: null, durationMs: null, elapsedMs: 5000 }]).status).toBe('idle')
   })
 })

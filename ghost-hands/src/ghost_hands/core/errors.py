@@ -22,6 +22,7 @@ class ErrorCode(StrEnum):
     CAPTURE_FAILED = "CAPTURE_FAILED"
     CREW_REFUSED = "CREW_REFUSED"
     RECIPE_REFUSED = "RECIPE_REFUSED"
+    NOT_A_BROWSER = "NOT_A_BROWSER"
 
 
 class ToolError(Exception):

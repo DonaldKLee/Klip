@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, existsSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_POLICY } from '@shared/policy'
 import { BridgeServer } from '../bridge-server'
 import { buildServerSpec } from '../mcp-spec'
 import { codexArgs } from './codex'
@@ -57,6 +58,7 @@ describe('the bridge token stays out of every command line (security rule 7)', (
     const spec = buildServerSpec('/usr/bin/uv', '/app/ghost-hands', ep, [1, 2], '/usr/bin')
     expect(JSON.stringify(spec)).not.toContain(token)
     expect(spec.env).not.toHaveProperty('KIROGO_BRIDGE_TOKEN')
+    expect(spec.env.KIROGO_BLOCKED_APPS!.split(',')).toEqual(DEFAULT_POLICY.blockedApps)
     expect(spec.env.KIROGO_BRIDGE_TOKEN_FILE).toBe(ep.tokenFile)
 
     const ctx: TurnContext = { cwd: '/tmp', mcp: spec, ghostName: 'Wisp', pace: 'balanced', model: null }

@@ -485,7 +485,24 @@ function describeCondition(c: Condition): string {
   }
 }
 
-function targetWord(t: Target): string {
+/** A condition as a clause that follows "When …", like "you’ve been idle 30 seconds" (see routine-summary.ts). */
+export function conditionClause(c: Condition): string {
+  switch (c.if) {
+    case 'state':
+      return `you’re ${c.is.map((s) => STATE_WORDS[s]).join(' or ')}`
+    case 'notState':
+      return `you’re not ${c.is.map((s) => STATE_WORDS[s]).join(' or ')}`
+    case 'between':
+      return `it’s between ${c.from} and ${c.to}`
+    case 'days':
+      return `it’s ${dayList(c.days).replace(/^on /, '')}`
+    case 'idleAtLeast':
+      return `you’ve been idle ${c.seconds >= 60 ? `${Math.round(c.seconds / 60)} minute${c.seconds >= 120 ? 's' : ''}` : `${c.seconds} seconds`}`
+    case 'agents':
+      return c.working ? 'an agent is working' : 'no agent is working'
+  }
+}
+export function targetWord(t: Target): string {
   if (t.kind === 'eventLink') return 'the meeting link'
   if (t.kind === 'url') return new URL(t.url).host
   if (t.kind === 'file') return t.path.split('/').at(-1) ?? t.path

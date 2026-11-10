@@ -266,6 +266,20 @@ body,
   color: var(--ask-text);
 }
 
+.qb__study {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.qb__study-limit {
+  margin-left: auto;
+}
+
 .qb__mode--glance[aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--hue-observe) 45%, transparent);
   background: color-mix(in srgb, var(--hue-observe) 16%, transparent);
@@ -278,6 +292,7 @@ body,
   color: var(--observe-text);
 }
 
+.qb[data-mode='study'] .qb__input,
 .qb[data-mode='glance'] .qb__input {
   caret-color: var(--observe-text);
 }

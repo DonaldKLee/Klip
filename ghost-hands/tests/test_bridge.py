@@ -65,6 +65,16 @@ class FakeApp:
         self.conn.sendall((json.dumps(msg) + "\n").encode())
 
 
+def test_a_preview_rides_beside_the_action_and_only_when_given():
+    app = FakeApp()
+    client = BridgeClient(app.path, TOKEN)
+    client.request({"kind": "type", "textLength": 2, "hasNewline": False}, "hi")
+    client.request({"kind": "observe"})
+    first, second = app.received[1], app.received[2]
+    assert first["preview"] == "hi" and "preview" not in first["action"]
+    assert "preview" not in second
+
+
 def test_no_socket_configured_is_unavailable():
     with pytest.raises(ToolError) as err:
         BridgeClient(None, None).request({"kind": "observe"})

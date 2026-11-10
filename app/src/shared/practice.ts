@@ -4,6 +4,15 @@
  * touching anything of theirs. Pure: these functions only build bytes and text.
  */
 
+/**
+ * The starter task that names files. Klip makes those files itself (a receipt PDF and an expense
+ * form with invented numbers), so choosing it starts the practice task and the first click works,
+ * instead of asking the user to have a receipt in Downloads.
+ */
+export const PRACTICE_STARTER = 'Try a practice task: copy the totals from a made-up receipt into a made-up expense form.'
+
+export const isPracticeStarter = (text: string): boolean => text === PRACTICE_STARTER
+
 export interface PracticeItem {
   label: string
   cents: number

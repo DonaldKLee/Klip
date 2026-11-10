@@ -7,7 +7,8 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { ActivityItem, BackendId, ChatMessage } from '@shared/ipc'
+import type { ActivityItem, BackendId, ChatMessage, NoteRef } from '@shared/ipc'
+import { isNoteFileName, isSafeId } from '@shared/notes'
 
 const KEEP = 300
 
@@ -89,6 +90,16 @@ export class Store {
         COMMIT;
       `)
     }
+    // v6: a note the agent saved for the user (JSON: task id, file name, size), for the chat's file row.
+    // Only names and sizes, never the note's text, which lives in the file.
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 6) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages ADD COLUMN note TEXT;
+        UPDATE meta SET value = '6' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
   }
 
   /** Stored routines as raw JSON; the caller checks each with parseRecipe and skips bad rows. */
@@ -162,15 +173,15 @@ export class Store {
 
   messages(chatId: string): ChatMessage[] {
     const rows = this.db
-      .prepare(`SELECT id, role, text, at, files FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
-      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null }>
-    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files) }))
+      .prepare(`SELECT id, role, text, at, files, note FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null; note: string | null }>
+    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files), ...noteOf(r.note) }))
   }
 
   saveMessage(chatId: string, m: ChatMessage): void {
     this.db
-      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
-      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null)
+      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files, note) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null, m.note ? JSON.stringify(m.note) : null)
   }
 
   clearMessages(chatId: string): void {
@@ -208,6 +219,20 @@ export class Store {
 
   close(): void {
     this.db.close()
+  }
+}
+
+/** A saved note's reference from the database: a task id, a file name and a size, or nothing. */
+function noteOf(raw: string | null): { note?: NoteRef } {
+  if (!raw) return {}
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>
+    if (v && typeof v.taskId === 'string' && isSafeId(v.taskId) && typeof v.name === 'string' && isNoteFileName(v.name) && typeof v.bytes === 'number' && Number.isInteger(v.bytes) && v.bytes >= 0) {
+      return { note: { taskId: v.taskId, name: v.name, bytes: v.bytes } }
+    }
+    return {}
+  } catch {
+    return {}
   }
 }
 

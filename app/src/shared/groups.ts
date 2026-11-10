@@ -35,6 +35,7 @@ export const GROUP_OF: Readonly<Record<string, GroupId>> = {
   'builtin-copy-loop': 'hand',
   'builtin-inbox': 'hand',
   'builtin-stuck': 'hand',
+  'builtin-explain-error': 'hand',
   'builtin-agent-finished': 'productivity',
   'builtin-meeting-soon': 'productivity',
   'builtin-doomscroll': 'focus',

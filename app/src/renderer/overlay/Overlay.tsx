@@ -27,6 +27,7 @@ import type { NudgeView } from '@shared/ipc'
 import type { Wander } from '@shared/nudge'
 import type { ProactiveMood } from '@shared/recipes'
 import { describeAction, formatAccelerator } from '../shared/describe'
+import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
@@ -452,6 +453,7 @@ function ApprovalBubble({ who, approval, side }: { who: string; approval: Approv
       <p className="bubble__reason" id={`bubble-reason-${approval.id}`}>
         {approval.reason}
       </p>
+      {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} compact />}
       <div className="countdown" aria-hidden="true">
         <div key={approval.id} className="countdown__fill" style={{ animationDuration: `${remainingMs}ms` }} />
       </div>

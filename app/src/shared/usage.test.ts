@@ -5,7 +5,10 @@ import {
   ENERGETIC_BELOW,
   EXHAUSTED_FROM,
   SLEEP_AFTER_MS,
+  SPEND_MIN,
+  capitalizeLabel,
   energyFor,
+  lowBatteryText,
   mergeWindows,
   moodFor,
   parseClaudeRateLimit,
@@ -14,6 +17,8 @@ import {
   parseKiroUsage,
   parseResetText,
   shownWindow,
+  spendPerTask,
+  tasksLeft,
   usedNow,
   type UsageWindow,
   type Energy,
@@ -195,3 +200,64 @@ function safeJson(raw: string): unknown {
     return raw
   }
 }
+
+describe('low battery text', () => {
+  const window = (usedPercent: number, resetsAt: number | null): UsageWindow => ({ id: 'five_hour', label: '5-hour limit', usedPercent, resetsAt, resetsText: null, minutes: 300 })
+  const now = Date.UTC(2026, 10, 9, 12, 0, 0)
+
+  it('spend per task is the change shared between the tasks, and unknown when nothing moved', () => {
+    expect(spendPerTask(10, 16, 3)).toBe(2)
+    expect(spendPerTask(10, 10, 2)).toBeNull()
+    expect(spendPerTask(50, 5, 2)).toBeNull() // the limit reset
+    expect(spendPerTask(null, 5, 2)).toBeNull()
+    expect(spendPerTask(1, 5, 0)).toBeNull()
+  })
+
+  it('tasks left is never negative, never guessed from one task, and falls as less is left', () => {
+    fc.assert(
+      fc.property(fc.array(fc.double({ min: 0.5, max: 30, noNaN: true }), { maxLength: 8 }), fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 }), (history, a, b) => {
+        const lo = Math.min(a, b)
+        const hi = Math.max(a, b)
+        const x = tasksLeft(history, lo)
+        const y = tasksLeft(history, hi)
+        if (history.length < SPEND_MIN) {
+          expect(x).toBeNull()
+          return
+        }
+        expect(x).toBeGreaterThanOrEqual(0)
+        expect(y!).toBeGreaterThanOrEqual(x!)
+      }),
+    )
+  })
+
+  it('says nothing until the limit is low, then says what happens next', () => {
+    const reset = now + 6 * 3_600_000
+    expect(lowBatteryText(window(60, reset), now, [5, 5])).toBeNull()
+    expect(lowBatteryText(window(76, reset), now, [5, 5, 5])).toMatch(/^About 4 tasks left, full again /)
+    expect(lowBatteryText(window(90, reset), now, [10, 10])).toMatch(/^About 1 task left, full again /)
+    expect(lowBatteryText(window(97, reset), now, [10, 10])).toMatch(/^Less than a task left, full again /)
+  })
+
+  it('leaves out what it does not know', () => {
+    expect(lowBatteryText(window(90, null), now, [5, 5])).toBe('About 2 tasks left')
+    expect(lowBatteryText(window(90, now + 3_600_000), now, [5])).toMatch(/^Running low, full again /)
+    expect(lowBatteryText(window(90, null), now, [])).toBe('Running low')
+  })
+
+  it('never throws, whatever it is given', () => {
+    fc.assert(
+      fc.property(fc.double({ min: -50, max: 200, noNaN: true }), fc.option(fc.integer({ min: 0, max: 2 ** 41 }), { nil: null }), fc.array(fc.double({ noNaN: false })), (used, resetsAt, history) => {
+        const text = lowBatteryText(window(used, resetsAt), now, history)
+        expect(text === null || typeof text === 'string').toBe(true)
+      }),
+    )
+  })
+})
+
+describe('capitalizeLabel', () => {
+  it('capitalizes the first letter and leaves the rest', () => {
+    expect(capitalizeLabel('week (Fable) limit')).toBe('Week (Fable) limit')
+    expect(capitalizeLabel('5-hour limit')).toBe('5-hour limit')
+    expect(capitalizeLabel('')).toBe('')
+  })
+})

@@ -197,7 +197,9 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
         <label className="switch">
           <span className="switch__text">
             <span className="switch__label">Remote control</span>
-            <span className="switch__help">{session.name} can click, type, scroll and open apps. Off, it only looks at the screen and answers.</span>
+            <span className="switch__help">
+              {session.name} can click, type, scroll and open apps. Off, it only looks at the screen and answers. <span className="switch__also">Also in the message box.</span>
+            </span>
           </span>
           <input type="checkbox" role="switch" checked={!session.lookOnly} onChange={(e) => void (e.target.checked ? window.kirogo.enableRemoteControl(session.id) : window.kirogo.setGhostLookOnly(session.id, true))} />
         </label>

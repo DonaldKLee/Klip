@@ -4,6 +4,36 @@ import type { Action } from './../shared/protocol'
 
 const action: Action = { kind: 'keys', app: null, target: null, keys: 'return' }
 
+describe('approval previews (security rule 8)', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  const typing: Action = { kind: 'type', app: null, target: null, textLength: 11, hasNewline: false }
+  const SENTINEL = 'sentinel-text'
+  const holdsText = (a: Approvals) => JSON.stringify(a.current ?? null).includes(SENTINEL)
+
+  it('shows the text while the card is up, and holds nothing after any outcome', async () => {
+    for (const end of ['approve', 'decline', 'expire', 'cancel'] as const) {
+      const a = new Approvals(() => {})
+      const p = a.request('r1', typing, 'why', SENTINEL)
+      expect(a.current?.preview).toBe(SENTINEL)
+      if (end === 'approve') a.resolve('r1', true)
+      else if (end === 'decline') a.resolve('r1', false)
+      else if (end === 'cancel') a.cancelAll()
+      else vi.advanceTimersByTime(APPROVAL_TTL_MS + 1)
+      await p
+      expect(a.current).toBeNull()
+      expect(holdsText(a)).toBe(false)
+    }
+  })
+
+  it('leaves no preview key when there is none', () => {
+    const a = new Approvals(() => {})
+    void a.request('r1', action, 'why')
+    expect(a.current && 'preview' in a.current).toBe(false)
+  })
+})
+
 describe('approval cards (security rule 5)', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
@@ -21,7 +51,7 @@ describe('approval cards (security rule 5)', () => {
 
   it('carry the time they expire, for the countdown', () => {
     const a = new Approvals(() => {})
-    void a.request('r1', action, 'why', 1000)
+    void a.request('r1', action, 'why', null, 1000)
     expect(a.current?.expiresAt).toBe(61_000)
   })
 

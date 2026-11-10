@@ -35,6 +35,11 @@ export interface Task {
   escapeNoticed?: boolean
   /** Send-like steps this task has done (the per-task limit). */
   sends: number
+  /** Scrolls allowed so far, for the look-only scroll cap. */
+  scrolls?: number
+  /** Notes saved in this task, and whether the user approved the first (later ones then just save). */
+  notesSaved?: number
+  notesApproved?: boolean
   aborted: boolean
   /** The user started this task in crew mode, so this ghost may hand out jobs. */
   crew: boolean
@@ -83,6 +88,8 @@ export interface SessionRecord {
   ask?: HelperAsk | null
   /** Only looks at the screen (enforced by the policy engine). */
   lookOnly?: boolean
+  /** Guide mode: the agent points and the user clicks. Only the user sets it, in the panel. */
+  guide?: boolean
 }
 
 export function makeBackend(id: BackendId): Backend {
@@ -94,7 +101,7 @@ export class Session {
   messages: ChatMessage[] = []
   task: Task | null = null
   /** What the user last sent, for Try again after a crash. Text and mode only; files are not kept. Memory only. */
-  lastSend: { text: string; options: { crew: boolean; glance: boolean }; hadFiles: boolean } | null = null
+  lastSend: { text: string; options: { crew: boolean; glance: boolean; study?: number }; hadFiles: boolean } | null = null
   unread = false
   /** Messages sent while a task runs, started in order once it ends. Esc drops them. */
   queued: { text: string; options: unknown }[] = []
@@ -170,6 +177,7 @@ export class Session {
       ask: isHelperAsk(this.record.ask) ? this.record.ask : null,
       mode: this.mode(global),
       lookOnly: this.record.lookOnly === true,
+      guide: this.record.guide === true,
       idleSince: this.ghost.status === 'idle' ? this.idleSince : null,
       ghost: this.ghost,
       messages: this.messages,
@@ -180,6 +188,8 @@ export class Session {
       hasDesktop,
       unread: this.unread,
       queued: this.queued.map((q) => q.text),
+      steps: [],
+      stepsMore: false,
       home,
       hidden: this.record.hidden === true,
       crewRole,

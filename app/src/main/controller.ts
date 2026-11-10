@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { app, globalShortcut, powerMonitor, shell } from 'electron'
+import { BrowserWindow, app, globalShortcut, powerMonitor, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
@@ -22,6 +22,14 @@ import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } fr
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
 import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalMode, isHelperAsk, isSendLike, type ApprovalMode } from '@shared/policy'
+import { approvalPreview } from '@shared/approval-preview'
+import { declinedNotice, retryMessageId } from '@shared/retry'
+import { liveSteps } from '@shared/steps'
+import { isStudySeconds, studyPrompt } from '@shared/study'
+import { newActivityItem } from './activity-item'
+import { notePath, writeNote } from './notes'
+import { playChime, showBanner } from './notify'
+import { DEFAULT_NOTIFY, needsYouBanner, needsYouPlan, parseNotifyPrefs, type NotifyPrefs } from '@shared/notify'
 import { parseRole, rolePrompt, template } from '@shared/templates'
 import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
@@ -135,6 +143,8 @@ export class Controller {
   private login: AppSnapshot['login'] = { on: false, approval: false }
   /** Ghosts may use the skills the user installed in their agent CLI (shared/skills.ts). */
   private useSkills: boolean
+  /** The sound and the banner when a helper needs the user and Klip isn't in front. */
+  private notify: NotifyPrefs = DEFAULT_NOTIFY
   /** The user's skills per agent CLI, from the last look at their folders. */
   private skills: Partial<Record<BackendId, SkillInfo[]>> = {}
   /** What each agent CLI says it offers. */
@@ -182,6 +192,7 @@ export class Controller {
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
     this.labs = { crew: savedLabs.crew === true }
     this.useSkills = this.store.get<boolean>('useSkills', true) !== false
+    this.notify = parseNotifyPrefs(this.store.get<unknown>('notify', {}))
     this.refreshSkills()
     this.models = new ModelCatalogs(this.store.get<unknown>('modelCatalogs', {}), (all) => {
       this.store.set('modelCatalogs', all)
@@ -581,7 +592,10 @@ export class Controller {
       const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
       const lead = job ? this.sessions.get(job.leadId) : undefined
       const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
-      return s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.dockSpot(this.dock, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+      const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.dockSpot(this.dock, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
+      if (!s.task) return view
+      const live = liveSteps(this.activity.filter((a) => a.taskId === s.task!.id))
+      return { ...view, steps: live.steps, stepsMore: live.more }
     })
     // Whoever is on the desktop lines up from the corner, so nobody sits on anybody. A hidden
     // helper out only for a nudge pops up in the bottom-right corner of the main display.
@@ -607,8 +621,10 @@ export class Controller {
       labs: this.labs,
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
+      notify: this.notify,
       models: this.models.all(),
       usage: this.usage.all(),
+      usageSpend: this.usage.spends(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
       proactive,
@@ -926,8 +942,16 @@ export class Controller {
       return
     }
     // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
-    const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true }
-    s.lastSend = { text, options: { crew: options.crew === true, glance: options.glance === true }, hadFiles: attachments.length > 0 }
+    const study = isStudySeconds(o.study) ? o.study : null
+    const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true, ...(study ? { study } : {}) }
+    s.lastSend = { text, options: { crew: options.crew === true, glance: options.glance === true, ...(study ? { study } : {}) }, hadFiles: attachments.length > 0 }
+    if (study) {
+      // Look-only like a glance (the policy enforces it); the prompt asks for a watch and says what it can't know.
+      if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
+      const started = this.startTask(s, `Study this (${study} s): ${text}`, studyPrompt(text, study), { glance: true })
+      if (!started) this.chatAfterLook.delete(s.id)
+      return
+    }
     if (options.glance) {
       // Code enforces look-only (policy observeOnly); the prompt just explains it. A glance
       // looks at the screen, so attachments don't apply.
@@ -1012,7 +1036,7 @@ export class Controller {
     const personality = parsePersonality(s.record.personality)
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
     const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.guide === true ? '(Guide mode: you cannot click, type, scroll or open apps. Look with observe_screen, then use point_at to show the user each control with a short caption, and wait for them to click it themselves. Observe again to see what they did.)\n' : ''}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     // A plain task may use the user's skills. "/name …" at the start calls one: the call goes
     // first so the CLI reads it as a command, and the rest of the message follows.
@@ -1181,12 +1205,12 @@ export class Controller {
     setTimeout(() => this.proactive.onKlipUse('stop', 'long'), 2000)
   }
 
-  /** Try again after an agent stopped mid-task. Only while that notice is the newest message; never automatic. */
+  /** Try again after an agent stopped mid-task or an approval timed out. Only until the user writes again; never automatic. */
   retryLast(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const last = s?.messages.at(-1)
-    if (!s || s.task || !s.lastSend || !last?.retry) return
-    s.messages = s.messages.map((m) => (m === last ? { ...m, retry: false } : m))
+    const id = s ? retryMessageId(s.messages) : null
+    if (!s || s.task || !s.lastSend || !id) return
+    s.messages = s.messages.map((m) => (m.id === id ? { ...m, retry: false } : m))
     this.emit()
     this.sendPrompt(s.id, s.lastSend.text, s.lastSend.options)
   }
@@ -1271,6 +1295,15 @@ export class Controller {
     this.emit()
   }
 
+  /** Guide mode on or off for one agent. Only the user's click gets here; the policy engine enforces it. */
+  setGhostGuide(sessionId: unknown, guide: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof guide !== 'boolean') return
+    s.record = { ...s.record, guide }
+    this.saveSessions()
+    this.emit()
+  }
+
   setGhostLookOnly(sessionId: unknown, lookOnly: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof lookOnly !== 'boolean') return
@@ -1315,6 +1348,24 @@ export class Controller {
   private skillsFor(agent: BackendId): SkillInfo[] {
     this.skills = { ...this.skills, [agent]: findSkills(agent) }
     return this.skills[agent] ?? []
+  }
+
+  /** Settings → Notifications: the chime and the banner for "needs you". */
+  setNotify(sound: unknown, banner: unknown): void {
+    if (typeof sound !== 'boolean' || typeof banner !== 'boolean') return
+    this.notify = { sound, banner }
+    this.store.set('notify', this.notify)
+    this.emit()
+  }
+
+  /** A helper is waiting for the user and Klip isn't in front: a soft chime and a banner that opens its chat. */
+  private notifyNeedsYou(s: Session, action: Action): void {
+    const plan = needsYouPlan(BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.isFocused()), this.notify)
+    if (plan.sound) playChime()
+    if (plan.banner) {
+      const { title, body } = needsYouBanner(s.name, action)
+      showBanner(title, body, () => this.openPanel(s.id))
+    }
   }
 
   /** Settings → Agent: ghosts use the skills from the user's agent CLIs, or not. */
@@ -1696,13 +1747,15 @@ export class Controller {
     this.emit()
   }
 
-  private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }> {
+  private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string; detail?: string }> {
     const s = this.sessions.get(sessionId)
     const task = s?.task ?? null
-    if (s && task && !task.aborted) await this.waitForCrewDesktop(s, task)
+    // A note touches nothing on the desktop: it neither waits for the lease nor takes it.
+    const needsDesktop = msg.action.kind !== 'save'
+    if (s && task && !task.aborted && needsDesktop) await this.waitForCrewDesktop(s, task)
     const active = Boolean(s && task && !task.aborted)
     // Claim the desktop if it is free; the policy then judges with the lease known.
-    const holds = active && s ? this.takeDesktop(s) : false
+    const holds = active && s && needsDesktop ? this.takeDesktop(s) : false
     const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
     const verdict = evaluate(msg.action, DEFAULT_POLICY, {
       taskActive: active,
@@ -1716,27 +1769,22 @@ export class Controller {
       desktopBusy: active && !holds,
       desktopHolder: holder?.name,
       observeOnly: task?.glance === true || s?.record.lookOnly === true,
+      guide: s?.record.guide === true,
+      // Only a look-only helper whose template says so may scroll (D42); never a Glance, never on the agent's word.
+      lookOnlyScroll: task?.glance !== true && template(s?.record.template)?.lookOnlyScroll === true,
+      scrollsThisTask: task?.scrolls ?? 0,
+      notesThisTask: task?.notesSaved ?? 0,
+      notesApproved: task?.notesApproved === true,
+      offRecord: task?.offRecord === true,
     })
-    const item: ActivityItem = {
-      id: msg.id,
-      sessionId,
-      taskId: task?.id,
-      taskTitle: task?.title,
-      at: Date.now(),
-      action: msg.action,
-      decision: verdict.decision,
-      rule: verdict.rule,
-      reason: verdict.reason,
-      status: 'pending',
-      summary: '',
-    }
+    const item = newActivityItem(msg, verdict, { sessionId, taskId: task?.id, taskTitle: task?.title }, Date.now())
     if (!s || !task || task.aborted) {
       this.record({ ...item, status: 'denied' })
       return { decision: 'deny', reason: verdict.reason || 'No task is running.' }
     }
     task.actions += 1
     task.requests.set(msg.id, item)
-    const detail = msg.action.kind === 'keys' ? formatKeys(msg.action.keys) : msg.action.kind === 'scroll' ? msg.action.direction : null
+    const detail = msg.action.kind === 'keys' ? formatKeys(msg.action.keys) : msg.action.kind === 'scroll' ? msg.action.direction : msg.action.kind === 'point' ? msg.action.caption || null : null
     this.dispatch(s, { type: 'action.requested', id: msg.id, kind: msg.action.kind, detail })
     this.dispatch(s, { type: 'action.decided', id: msg.id, decision: verdict.decision })
 
@@ -1752,7 +1800,8 @@ export class Controller {
     if (verdict.decision === 'ask') {
       this.record(item)
       task.idle?.pause()
-      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason)
+      this.notifyNeedsYou(s, msg.action)
+      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason, approvalPreview(msg.action, verdict, msg.preview))
       task.idle?.resume()
       if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
       this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
@@ -1761,9 +1810,15 @@ export class Controller {
         task.declined += outcome === 'declined' ? 1 : 0
         task.consecutiveErrors += 1
         this.record({ ...item, status: 'declined', summary: outcome === 'expired' ? 'No answer within 60 seconds.' : 'You declined.' })
+        if (outcome === 'expired' || outcome === 'declined') {
+          const notice = declinedNotice(outcome)
+          this.addMessage(s, 'system', notice.text, randomUUID(), [], notice.retry ? { retry: true } : {})
+        }
         return { decision: 'deny', reason: outcome === 'expired' ? 'The user did not answer within 60 seconds.' : 'The user declined this action.' }
       }
     }
+    if (msg.action.kind === 'save') return this.saveNote(s, task, msg, item)
+    if (msg.action.kind === 'scroll') task.scrolls = (task.scrolls ?? 0) + 1
     if (msg.action.kind === 'keys' && msg.action.keys.split('+').includes('escape')) task.ownEscapeUntil = Date.now() + 1500
     // The quick bar takes keystrokes while it's open: put it away so the agent's typing lands in the user's app.
     if (msg.action.kind === 'keys' || msg.action.kind === 'type') this.windows.hideQuickBar()
@@ -1771,6 +1826,39 @@ export class Controller {
     // The hands are working now; the CLI is waiting on them, not gone quiet.
     task.idle?.pause()
     return { decision: 'allow', reason: '' }
+  }
+
+  /**
+   * Write an approved note. Main writes it, not the agent CLI and not ghost-hands: the policy
+   * has said yes, and the path is built from ids Klip made (D43). The decision carries the
+   * file name back as `detail`; the text goes nowhere but the file.
+   */
+  private saveNote(s: Session, task: Task, msg: Extract<InboundMessage, { type: 'action.request' }>, item: ActivityItem): { decision: 'allow' | 'deny'; reason: string; detail?: string } {
+    const action = msg.action
+    if (action.kind !== 'save') return { decision: 'deny', reason: 'Not a note.' }
+    const fail = (reason: string) => {
+      task.consecutiveErrors += 1
+      this.record({ ...item, status: 'failed', summary: reason })
+      return { decision: 'deny' as const, reason }
+    }
+    if (msg.preview === undefined) return fail('The note’s text didn’t arrive, so nothing was saved.')
+    const r = writeNote(this.workDir, s.id, task.id, action.name, action.format, msg.preview)
+    if (!r.ok) return fail(r.error)
+    task.notesSaved = (task.notesSaved ?? 0) + 1
+    task.notesApproved = true
+    this.record({ ...item, status: 'running' })
+    this.addMessage(s, 'system', `${s.name} saved a note: ${r.name}`, randomUUID(), [], { note: { taskId: task.id, name: r.name, bytes: r.bytes } })
+    return { decision: 'allow', reason: '', detail: r.name }
+  }
+
+  /** Open a note, or show it in Finder. The path is rebuilt here from ids and a name, never taken from a renderer. */
+  openNote(sessionId: unknown, taskId: unknown, name: unknown, reveal: boolean): void {
+    if (typeof sessionId !== 'string' || typeof taskId !== 'string' || typeof name !== 'string') return
+    const s = this.sessions.get(sessionId)
+    const path = s ? notePath(this.workDir, s.id, taskId, name) : null
+    if (!path) return
+    if (reveal) shell.showItemInFolder(path)
+    else void shell.openPath(path)
   }
 
   private onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void {
@@ -1790,7 +1878,7 @@ export class Controller {
       this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
     }
     if (!s || !item) return
-    if (item.action.kind === 'observe' && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
+    if ((item.action.kind === 'observe' || item.action.kind === 'watch') && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
     if (task?.requests.has(msg.id)) task.idle?.resume()
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {

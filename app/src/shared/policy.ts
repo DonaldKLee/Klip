@@ -5,6 +5,7 @@
  * from Klip's own settings. See .kiro/steering/security.md.
  */
 
+import { MAX_NOTE_BYTES, MAX_NOTES_PER_TASK } from './notes'
 import type { Action, AppRef } from './protocol'
 import type { ChoiceStep, Step } from './recipes'
 
@@ -72,6 +73,14 @@ export interface PolicyConfig {
     maxConsecutiveErrors: number
     /** Approved send-like steps (Send, Submit, Post, Publish, Reply all, ⌘Return in a messaging app) per task. */
     maxSendsPerTask: number
+    /** Scrolls a look-only helper may make in one task, when its template allows scrolling. */
+    maxLookOnlyScrolls: number
+    /** Notes (files an agent saves for the user) one task may save, and the size of each. */
+    maxNotesPerTask: number
+    maxNoteBytes: number
+    /** A watch (frames sampled over time, kept in memory). */
+    maxWatchFrames: number
+    maxWatchSeconds: number
   }
 }
 
@@ -93,6 +102,23 @@ export interface PolicyContext {
   desktopHolder?: string
   /** A Glance task: it may look at the screen, never act. */
   observeOnly?: boolean
+  /**
+   * A look-only helper whose template allows scrolling (Site Detective), never a Glance task.
+   * Set by Klip from the template, never by the agent. Scrolling is the only input it gets.
+   */
+  lookOnlyScroll?: boolean
+  /**
+   * Guide mode: the agent points and the user clicks. Every click, keystroke, scroll, drag and app
+   * launch is denied, in every approval mode. Set by Klip from the agent's own setting, never by the agent.
+   */
+  guide?: boolean
+  /** Scrolls this task has already made, for the look-only cap. */
+  scrollsThisTask?: number
+  /** Notes this task has saved, and whether the user approved the first one (later ones then just save). */
+  notesThisTask?: number
+  notesApproved?: boolean
+  /** An off-the-record task: it saves nothing. */
+  offRecord?: boolean
 }
 
 /**
@@ -150,10 +176,12 @@ export const DEFAULT_POLICY: PolicyConfig = {
     'reply all', 'empty', 'reset', 'merge', 'deploy', 'donate', 'subscribe',
   ],
   askKeys: ['return', 'cmd+return', 'cmd+q', 'cmd+delete', 'cmd+shift+delete', 'cmd+alt+escape', 'cmd+alt+delete', 'cmd+w', 'cmd+shift+w'],
-  limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5, maxSendsPerTask: 10 },
+  limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5, maxSendsPerTask: 10, maxLookOnlyScrolls: 6, maxNotesPerTask: MAX_NOTES_PER_TASK, maxNoteBytes: MAX_NOTE_BYTES, maxWatchFrames: 12, maxWatchSeconds: 60 },
 }
 
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
+/** Actions that only look. No approval mode turns them into asks, and look-only helpers may use them. */
+export const READ_ONLY_KINDS = new Set<Action['kind']>(['observe', 'read_page', 'watch', 'point', 'wait'])
 /** What an editor reports for a place where typing just edits text. Anything else isn't identified. */
 const TEXT_ROLES = new Set(['AXTextArea', 'AXTextField', 'AXComboBox', 'AXSearchField'])
 /** An editor's terminal label: "Terminal" or "Terminal 1, zsh", but not a file called terminal.ts. */
@@ -220,7 +248,7 @@ const deny = (rule: string, reason: string): Verdict => ({ decision: 'deny', rea
 
 export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   const verdict = evaluateRisk(action, config, ctx)
-  if (verdict.decision === 'deny' || action.kind === 'observe' || action.kind === 'wait') return verdict
+  if (verdict.decision === 'deny' || READ_ONLY_KINDS.has(action.kind)) return verdict
   switch (ctx.mode) {
     case 'ask_risky':
       return verdict
@@ -238,8 +266,19 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in Klip.')
-  if (ctx.observeOnly && action.kind !== 'observe' && action.kind !== 'wait') return deny('observe_only', 'Look-only questions just look at the screen; they never click or type.')
-  if (ctx.desktopBusy) return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another agent'} is using your Mac right now. Only one agent can use it at a time.`)
+  // Guide mode comes before the modes can relax anything: only pointing, looking and notes are left.
+  if (ctx.guide && (INPUT_KINDS.has(action.kind) || action.kind === 'open_app')) return deny('guide_mode', 'Guide mode: the agent points, you click.')
+  // A note touches nothing on the desktop, so a look-only task may save one (it asks first).
+  if (ctx.observeOnly && !READ_ONLY_KINDS.has(action.kind) && action.kind !== 'save') {
+    // The one input a look-only helper may have is a few scrolls, when its template says so.
+    if (action.kind === 'scroll' && ctx.lookOnlyScroll) {
+      if ((ctx.scrollsThisTask ?? 0) >= config.limits.maxLookOnlyScrolls) return deny('limit_scrolls', `This look-only task already scrolled ${config.limits.maxLookOnlyScrolls} times.`)
+    } else {
+      return deny('observe_only', 'Look-only questions just look at the screen; they never click or type.')
+    }
+  }
+  // A note needs no desktop, so another ghost's lease doesn't stop it.
+  if (ctx.desktopBusy && action.kind !== 'save') return deny('desktop_busy', `${ctx.desktopHolder ?? 'Another agent'} is using your Mac right now. Only one agent can use it at a time.`)
 
   // 2. Limits.
   const { limits } = config
@@ -248,6 +287,13 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   if (ctx.consecutiveErrors >= limits.maxConsecutiveErrors) return deny('limit_errors', `${limits.maxConsecutiveErrors} actions in a row failed, so Klip stopped this task.`)
 
   if (ctx.sendsThisTask >= limits.maxSendsPerTask && isSendLike(action, config)) return deny('limit_sends', `This task already sent ${limits.maxSendsPerTask} things. Start a new task to send more.`)
+  // Notes: ask the first time in each task, then save the rest. Judged by the action's own fields only.
+  if (action.kind === 'save') {
+    if (ctx.offRecord) return deny('note_off_record', 'Notes aren’t saved from incognito tasks.')
+    if (action.bytes > limits.maxNoteBytes) return deny('limit_note_size', `A note can be at most ${Math.round(limits.maxNoteBytes / 1024)} KB.`)
+    if ((ctx.notesThisTask ?? 0) >= limits.maxNotesPerTask) return deny('limit_notes', `This task already saved ${limits.maxNotesPerTask} notes.`)
+    return ctx.notesApproved ? allow('save') : ask('save_first', 'Klip wants to save a file for you.')
+  }
   const app = action.app
   // A drag touches two places; both ends are judged.
   const apps = action.kind === 'drag' ? [app, action.dropApp] : [app]
@@ -278,7 +324,15 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
 
   switch (action.kind) {
     case 'observe':
+    case 'read_page':
+    case 'point':
     case 'wait':
+      return allow('read_only')
+    case 'watch':
+      // Over a cap is a denial in every mode. The watch also has to fit in what is left of the task's time.
+      if (action.frames > limits.maxWatchFrames) return deny('limit_watch', `A watch can take at most ${limits.maxWatchFrames} frames.`)
+      if (action.seconds > limits.maxWatchSeconds) return deny('limit_watch', `A watch can last at most ${limits.maxWatchSeconds} seconds.`)
+      if (ctx.now - ctx.taskStartedAt + action.seconds * 1000 > limits.maxTaskMs) return deny('limit_time', 'There isn’t enough time left in this task to watch that long.')
       return allow('read_only')
     case 'open_app':
       return config.askApps.includes(action.app.bundleId) ? ask('ask_app', `You asked to approve everything in ${appName(action.app)}.`) : allow('open_app')

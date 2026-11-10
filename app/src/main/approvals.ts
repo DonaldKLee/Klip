@@ -24,10 +24,11 @@ export class Approvals {
     return first.done ? null : first.value.request
   }
 
-  request(id: string, action: Action, reason: string, now = Date.now()): Promise<ApprovalOutcome> {
+  /** `preview` is the text a `type` action will type; it lives here until the card resolves. */
+  request(id: string, action: Action, reason: string, preview: string | null = null, now = Date.now()): Promise<ApprovalOutcome> {
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.finish(id, 'expired'), APPROVAL_TTL_MS)
-      this.pending.set(id, { request: { id, action, reason, expiresAt: now + APPROVAL_TTL_MS }, resolve, timer })
+      this.pending.set(id, { request: { id, action, reason, expiresAt: now + APPROVAL_TTL_MS, ...(preview === null ? {} : { preview }) }, resolve, timer })
       this.onChange()
     })
   }

@@ -19,6 +19,8 @@ export const FACTS = {
     minutes: DEFAULT_POLICY.limits.maxTaskMs / 60_000,
     failuresInARow: DEFAULT_POLICY.limits.maxConsecutiveErrors,
     sends: DEFAULT_POLICY.limits.maxSendsPerTask,
+    watchFrames: DEFAULT_POLICY.limits.maxWatchFrames,
+    watchSeconds: DEFAULT_POLICY.limits.maxWatchSeconds,
   },
   approvalSeconds: APPROVAL_TTL_MS / 1000,
   maxGhosts: MAX_GHOSTS,

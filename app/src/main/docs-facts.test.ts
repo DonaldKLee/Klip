@@ -21,6 +21,10 @@ describe('README states what the code enforces', () => {
     must('README.md', readme, `**Limits per task:** ${l.actions} actions, ${l.minutes} minutes, ${l.failuresInARow} failures in a row, or ${l.sends} sends`)
   })
 
+  it('the watch caps', () => {
+    must('README.md', readme, `watch the screen for up to ${l.watchSeconds} seconds, taking at most ${l.watchFrames} still frames`)
+  })
+
   it('the approval window and the ghost cap', () => {
     must('README.md', readme, `${FACTS.approvalSeconds} seconds, then it counts as declined`)
     must('README.md', readme, `Up to ${spell(FACTS.maxGhosts)} ghosts`)

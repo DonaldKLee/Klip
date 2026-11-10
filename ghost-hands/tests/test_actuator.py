@@ -23,6 +23,10 @@ def observe_and_get(act, label):
 
 ALL_TOOLS = [
     lambda a: a.observe(),
+    lambda a: a.read_page(),
+    lambda a: a.watch(3, 3),
+    lambda a: a.point_at("s1", "e1", "hi"),
+    lambda a: a.save_note("Brief", "text"),
     lambda a: a.click_element("s1", "e1"),
     lambda a: a.click_point("s1", 5, 5),
     lambda a: a.drag("s1", 5, 5, 50, 50),
@@ -91,6 +95,28 @@ def test_never_types_into_a_password_field():
     assert err.value.code == ErrorCode.SECURE_FIELD
     assert bridge.requests == []
     assert desktop.synthesized == []
+
+
+def test_type_sends_the_text_beside_the_action_for_the_approval_card():
+    act, _, bridge = make(focused=text_field("Amount", 10, 10))
+    act.type_text("42.10")
+    assert bridge.previews == ["42.10"]
+    assert "42.10" not in str(bridge.requests[-1])  # the action itself keeps only the length
+
+
+def test_only_typing_sends_a_preview():
+    act, _, bridge = make(focused=text_field("Amount", 10, 10))
+    act.press_keys("cmd+a")
+    act.scroll("down", 2)
+    act.observe()
+    assert bridge.previews and all(p is None for p in bridge.previews)
+
+
+def test_a_password_field_gets_no_request_and_so_no_preview():
+    act, _, bridge = make(focused=text_field("Password", 10, 10, secure=True))
+    with pytest.raises(ToolError):
+        act.type_text("hunter2")
+    assert bridge.previews == []
 
 
 def test_tells_the_policy_when_focus_is_a_terminal():

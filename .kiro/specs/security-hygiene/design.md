@@ -112,6 +112,12 @@ Move the whole `if (captureDir && !app.isPackaged) { … }` block to `app/src/ma
 
 `security.md` rule 7 becomes: "The bridge listens on a Unix socket in a per-user directory with mode 0700 (socket mode 0600). Each ghost session gets its own random token, which is revoked when the session closes." The HLD threat table row and decision D9 get the same words.
 
+## Data Models
+
+- **Token file**: a per-session file in the per-user directory (mode 0600) holding the random bridge token. Its path, not the token, is passed to the backend.
+- **IPC schema table**: `ipc-schema.ts` maps each channel name to a parser `(args: unknown[]) => Typed | null`. A channel without an entry is rejected.
+- **Trusted sender set**: the exact page URLs of Klip's own windows (hash and query ignored), passed to the pure `trusted(url, allowed)` function.
+
 ## Error Handling
 
 - Token file unreadable: `BRIDGE_UNAVAILABLE` on the first tool call; the agent sees a plain message and the chat shows "Klip's desktop tools could not reach the app".

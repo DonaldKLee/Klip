@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_POLICY, effectiveModeForTask, evaluate, isSendLike, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
+import { DEFAULT_POLICY, READ_ONLY_KINDS, effectiveModeForTask, evaluate, isSendLike, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
 import type { Action, AppRef, TargetRef } from './protocol'
 
 const SAFE_APPS: AppRef[] = [
@@ -25,6 +25,7 @@ const pointArb = fc.record({ x: fc.double({ min: 0, max: 3000, noNaN: true }), y
 
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant('observe' as const), app: fc.option(appArb), screenshot: fc.boolean() }),
+  fc.record({ kind: fc.constant('read_page' as const), app: fc.option(appArb) }),
   fc.record({ kind: fc.constant('click' as const), app: fc.option(appArb), target: targetArb, point: pointArb, button: fc.constantFrom('left' as const, 'right' as const), count: fc.constantFrom(1 as const, 2 as const) }),
   fc.record({ kind: fc.constant('type' as const), app: fc.option(appArb), target: targetArb, textLength: fc.integer({ min: 1, max: 2000 }), hasNewline: fc.boolean() }),
   fc.record({ kind: fc.constant('keys' as const), app: fc.option(appArb), target: targetArb, keys: fc.constantFrom('return', 'cmd+a', 'tab', 'cmd+q', 'cmd+shift+n') }),
@@ -197,7 +198,7 @@ describe('approval mode properties', () => {
     fc.assert(
       fc.property(actionArb, modeArb, (action, mode) => {
         const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true }))
-        if (action.kind !== 'observe' && action.kind !== 'wait') expect(v.decision).toBe('deny')
+        if (!READ_ONLY_KINDS.has(action.kind)) expect(v.decision).toBe('deny')
       }),
     )
   })
@@ -207,7 +208,7 @@ describe('approval mode properties', () => {
       fc.property(actionArb, (action) => {
         expect(evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).not.toBe('ask')
         const every = evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'ask_every' })).decision
-        if (action.kind !== 'observe' && action.kind !== 'wait') expect(every).not.toBe('allow')
+        if (!READ_ONLY_KINDS.has(action.kind)) expect(every).not.toBe('allow')
       }),
     )
   })
@@ -282,7 +283,7 @@ describe('safety hardening (.kiro/specs/safety-hardening)', () => {
   const safari = SAFE_APPS[0]!
   const click = (over: Partial<Extract<Action, { kind: 'click' }>> = {}): Action => ({ kind: 'click', app: safari, target: { role: 'AXButton', label: 'Next', secure: false }, point: { x: 10, y: 10 }, button: 'left', count: 1, ...over })
   const sendButton = (label = 'Send'): Action => click({ target: { role: 'AXButton', label, secure: false } })
-  const nonInput = (a: Action) => a.kind === 'observe' || a.kind === 'wait'
+  const nonInput = (a: Action) => READ_ONLY_KINDS.has(a.kind)
 
   it('a task without Esc never gets an outright allow for input, in any mode', () => {
     fc.assert(
@@ -348,5 +349,217 @@ describe('safety hardening (.kiro/specs/safety-hardening)', () => {
     // Things that are not sends are untouched by the limit.
     expect(evaluate(click(), DEFAULT_POLICY, okCtx({ sendsThisTask: limit + 5 })).decision).toBe('allow')
     expect(isSendLike(click(), DEFAULT_POLICY)).toBe(false)
+  })
+})
+
+describe('read_page and look-only scrolling (study-tools spec)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const readPage = (app: AppRef | null): Action => ({ kind: 'read_page', app })
+  const scrollAction = (app: AppRef | null): Action => ({ kind: 'scroll', app, point: { x: 1, y: 1 }, direction: 'down', amount: 3 })
+
+  it('read_page is never an ask in any mode, and look-only helpers may use it', () => {
+    fc.assert(
+      fc.property(fc.option(appArb), modes, fc.boolean(), (app, mode, observeOnly) => {
+        const v = evaluate(readPage(app), DEFAULT_POLICY, okCtx({ mode, observeOnly }))
+        expect(v.decision).not.toBe('ask')
+        if (v.decision === 'deny') expect(['blocked_app', 'self']).toContain(v.rule)
+        else expect(v.rule).toBe('read_only')
+      }),
+    )
+  })
+
+  it('read_page is denied in a blocked app, in Klip, with no task, and without the desktop', () => {
+    fc.assert(
+      fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
+        expect(evaluate(readPage({ name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+        expect(evaluate(readPage({ name: 'Klip', bundleId: 'x', pid: SELF_PID }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('self')
+        expect(evaluate(readPage(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
+        expect(evaluate(readPage(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, desktopBusy: true })).rule).toBe('desktop_busy')
+      }),
+    )
+  })
+
+  it('a look-only helper may scroll only with the template flag, and only up to the cap', () => {
+    const cap = DEFAULT_POLICY.limits.maxLookOnlyScrolls
+    fc.assert(
+      fc.property(modes, fc.integer({ min: 0, max: cap * 2 }), (mode, scrolls) => {
+        const without = evaluate(scrollAction(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, observeOnly: true, scrollsThisTask: scrolls }))
+        expect(without.rule).toBe('observe_only')
+        const withFlag = evaluate(scrollAction(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true, scrollsThisTask: scrolls }))
+        if (scrolls >= cap) expect(withFlag.rule).toBe('limit_scrolls')
+        else expect(withFlag.decision).not.toBe('deny')
+      }),
+    )
+  })
+
+  it('the scroll flag opens nothing else for a look-only helper', () => {
+    fc.assert(
+      fc.property(actionArb, modes, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true }))
+        const lookOnlyKinds = ['observe', 'read_page', 'wait', 'scroll']
+        if (!lookOnlyKinds.includes(action.kind)) expect(v.decision).toBe('deny')
+      }),
+    )
+  })
+
+  it('look-only scrolling still obeys blocked apps and secure targets', () => {
+    fc.assert(
+      fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
+        const v = evaluate(scrollAction({ name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true }))
+        expect(v.rule).toBe('blocked_app')
+      }),
+    )
+  })
+})
+
+describe('save_note policy (task-notes spec, D43)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const save = (bytes = 100): Action => ({ kind: 'save', app: null, name: 'Build brief', format: 'md', bytes })
+  const limits = DEFAULT_POLICY.limits
+
+  it('asks for the first note in a task, then allows the rest, except when the user asked about every step', () => {
+    fc.assert(
+      fc.property(modes, fc.integer({ min: 1, max: limits.maxNotesPerTask - 1 }), fc.boolean(), (mode, saved, observeOnly) => {
+        const first = evaluate(save(), DEFAULT_POLICY, okCtx({ mode, observeOnly }))
+        expect(first.decision).toBe(mode === 'run_free' ? 'allow' : 'ask')
+        if (mode !== 'run_free') expect(first.rule === 'save_first' || first.rule === 'ask_every:save_first').toBe(true)
+        const later = evaluate(save(), DEFAULT_POLICY, okCtx({ mode, observeOnly, notesApproved: true, notesThisTask: saved }))
+        expect(later.decision).toBe(mode === 'ask_every' ? 'ask' : 'allow')
+      }),
+    )
+  })
+
+  it('a declined or expired first note leaves the next one asking (nothing is approved until a note is saved)', () => {
+    expect(evaluate(save(), DEFAULT_POLICY, okCtx({ notesApproved: false, notesThisTask: 0 })).decision).toBe('ask')
+  })
+
+  it('denies a note over the size cap, over the count cap, from an incognito task, and with no task', () => {
+    fc.assert(
+      fc.property(modes, (mode) => {
+        expect(evaluate(save(limits.maxNoteBytes + 1), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('limit_note_size')
+        expect(evaluate(save(), DEFAULT_POLICY, okCtx({ mode, notesApproved: true, notesThisTask: limits.maxNotesPerTask })).rule).toBe('limit_notes')
+        expect(evaluate(save(), DEFAULT_POLICY, okCtx({ mode, offRecord: true })).rule).toBe('note_off_record')
+        expect(evaluate(save(), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
+      }),
+    )
+  })
+
+  it('needs no desktop: another ghost holding the lease does not stop a note', () => {
+    fc.assert(
+      fc.property(modes, (mode) => {
+        const v = evaluate(save(), DEFAULT_POLICY, okCtx({ mode, desktopBusy: true }))
+        expect(v.rule).not.toBe('desktop_busy')
+        expect(v.decision).not.toBe('deny')
+      }),
+    )
+  })
+
+  it('is subject to the per-task limits like any action', () => {
+    expect(evaluate(save(), DEFAULT_POLICY, okCtx({ actionsThisTask: limits.maxActionsPerTask })).rule).toBe('limit_actions')
+    expect(evaluate(save(), DEFAULT_POLICY, okCtx({ consecutiveErrors: limits.maxConsecutiveErrors })).rule).toBe('limit_errors')
+  })
+
+  it('a note never makes the policy allow anything else', () => {
+    fc.assert(
+      fc.property(actionArb, modes, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true, notesApproved: true }))
+        if (!READ_ONLY_KINDS.has(action.kind)) expect(v.decision).toBe('deny')
+      }),
+    )
+  })
+})
+
+describe('watch policy (study-tools spec)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const watch = (frames: number, seconds: number, app: AppRef | null = SAFE_APPS[0]!): Action => ({ kind: 'watch', app, frames, seconds })
+  const { maxWatchFrames, maxWatchSeconds } = DEFAULT_POLICY.limits
+
+  it('is never an ask: within the caps it is allowed in every mode, in look-only tasks too', () => {
+    fc.assert(
+      fc.property(modes, fc.integer({ min: 2, max: maxWatchFrames }), fc.integer({ min: 1, max: maxWatchSeconds }), fc.boolean(), (mode, frames, seconds, observeOnly) => {
+        const v = evaluate(watch(frames, seconds), DEFAULT_POLICY, okCtx({ mode, observeOnly }))
+        expect(v.decision).toBe('allow')
+        expect(v.rule).toBe('read_only')
+      }),
+    )
+  })
+
+  it('over either cap is always denied, in every mode', () => {
+    fc.assert(
+      fc.property(modes, fc.integer({ min: 2, max: 120 }), fc.integer({ min: 1, max: 600 }), (mode, frames, seconds) => {
+        const v = evaluate(watch(frames, seconds), DEFAULT_POLICY, okCtx({ mode, observeOnly: true }))
+        if (frames > maxWatchFrames || seconds > maxWatchSeconds) {
+          expect(v.decision).toBe('deny')
+          expect(v.rule).toBe('limit_watch')
+        } else expect(v.decision).toBe('allow')
+      }),
+    )
+  })
+
+  it('is denied in blocked apps, in Klip, with no task, and without the desktop', () => {
+    fc.assert(
+      fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
+        expect(evaluate(watch(4, 10, { name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('blocked_app')
+        expect(evaluate(watch(4, 10, { name: 'Klip', bundleId: 'x', pid: SELF_PID }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('self')
+        expect(evaluate(watch(4, 10), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
+        expect(evaluate(watch(4, 10), DEFAULT_POLICY, okCtx({ mode, desktopBusy: true })).rule).toBe('desktop_busy')
+      }),
+    )
+  })
+
+  it('must fit in the time left in the task', () => {
+    const { maxTaskMs } = DEFAULT_POLICY.limits
+    expect(evaluate(watch(4, 30), DEFAULT_POLICY, okCtx({ taskStartedAt: 0, now: maxTaskMs - 29_000 })).rule).toBe('limit_time')
+    expect(evaluate(watch(4, 30), DEFAULT_POLICY, okCtx({ taskStartedAt: 0, now: maxTaskMs - 31_000 })).decision).toBe('allow')
+  })
+
+  it('counts as an action against the limit', () => {
+    expect(evaluate(watch(4, 10), DEFAULT_POLICY, okCtx({ actionsThisTask: DEFAULT_POLICY.limits.maxActionsPerTask })).rule).toBe('limit_actions')
+  })
+})
+
+describe('guide mode and form filling (panel-polish stories 4 and 6)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const point = (app: AppRef | null = SAFE_APPS[0]!): Action => ({ kind: 'point', app, point: { x: 5, y: 5 }, caption: 'Click Share' })
+  const INPUT = ['click', 'type', 'keys', 'scroll', 'drag', 'open_app']
+
+  it('denies every click, keystroke, scroll, drag and app launch in every mode', () => {
+    fc.assert(
+      fc.property(actionArb, modes, fc.boolean(), (action, mode, observeOnly) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, guide: true, observeOnly }))
+        if (INPUT.includes(action.kind)) expect(v.decision).toBe('deny')
+      }),
+    )
+  })
+
+  it('guide mode allows pointing, looking and nothing more than a non-guide task would', () => {
+    fc.assert(
+      fc.property(actionArb, modes, (action, mode) => {
+        const guided = evaluate(action, DEFAULT_POLICY, okCtx({ mode, guide: true }))
+        const plain = evaluate(action, DEFAULT_POLICY, okCtx({ mode }))
+        if (guided.decision !== 'deny') expect(guided.decision).toBe(plain.decision)
+      }),
+    )
+  })
+
+  it('pointing is look-only: never an ask, allowed in look-only and guide tasks, denied in blocked apps and without a task', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), fc.boolean(), (mode, observeOnly, guide) => {
+        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, observeOnly, guide })).decision).toBe('allow')
+        expect(evaluate(point({ name: 'B', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, guide })).rule).toBe('blocked_app')
+        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, guide, taskActive: false })).rule).toBe('no_task')
+      }),
+    )
+  })
+
+  it('filling a form asks before Submit and Send in Ask before important steps', () => {
+    const click = (label: string): Action => ({ kind: 'click', app: SAFE_APPS[0]!, target: { role: 'AXButton', label, secure: false }, point: { x: 1, y: 1 }, button: 'left', count: 1 })
+    const type: Action = { kind: 'type', app: SAFE_APPS[0]!, target: { role: 'AXTextField', label: 'Full name', secure: false }, textLength: 12, hasNewline: false }
+    expect(evaluate(type, DEFAULT_POLICY, okCtx()).decision).toBe('allow')
+    for (const label of ['Submit', 'Submit application', 'Send', 'Apply now', 'Place order']) {
+      const v = evaluate(click(label), DEFAULT_POLICY, okCtx())
+      if (label !== 'Apply now') expect(v.decision, label).toBe('ask')
+    }
+    expect(evaluate({ ...type, hasNewline: true }, DEFAULT_POLICY, okCtx()).decision).toBe('ask')
   })
 })

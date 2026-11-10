@@ -10,6 +10,7 @@ from ghost_hands.bridge import Decision
 from ghost_hands.core.coords import DisplayGeometry, ImageGeometry, Rect
 from ghost_hands.core.errors import ErrorCode, ToolError
 from ghost_hands.core.keys import KeyCombo
+from ghost_hands.core.page import RawPage
 from ghost_hands.core.placement import Placement
 from ghost_hands.core.snapshot import AppInfo, RawElement
 
@@ -35,6 +36,14 @@ class FakeDesktop:
     placements: dict[int, Placement] = field(default_factory=dict)
     # The active app when it isn't the one target_app reports (e.g. its window is on another desktop).
     active_app: AppInfo | None = None
+    # What read_page finds, and which apps it read.
+    page_raw: RawPage | None = None
+    pages_read: list[str] = field(default_factory=list)
+    # The app target_app reports; Safari unless a test says otherwise.
+    target: AppInfo | None = None
+    # How many frames were captured, and a hook that runs after each (to simulate the user acting mid-watch).
+    captures: int = 0
+    on_capture: Any = None
 
     def permissions(self):
         return self.perms
@@ -44,10 +53,13 @@ class FakeDesktop:
 
     def capture_jpeg(self, image: ImageGeometry, exclude_pids=frozenset(), quality: int = 70) -> bytes:
         self.captured_excluding = set(exclude_pids)
+        self.captures += 1
+        if self.on_capture:
+            self.on_capture(self)
         return b"\xff\xd8fake"
 
     def target_app(self, exclude_pids):
-        return BROWSER
+        return self.target or BROWSER
 
     def elements(self, app, limit):
         return self.raw[:limit]
@@ -67,6 +79,9 @@ class FakeDesktop:
     def frontmost_pid(self):
         return self.front
 
+    def page(self, app):
+        self.pages_read.append(app.bundle_id)
+        return self.page_raw
 
     def cursor(self):
         if self.on_cursor:
@@ -134,6 +149,7 @@ class FakeBridge:
         self.connected = connected
         self.reason = reason
         self.requests: list[dict] = []
+        self.previews: list[str | None] = []
         self.results: list[tuple] = []
         self.progress_events: list[tuple] = []
         self._abort = threading.Event()
@@ -142,12 +158,14 @@ class FakeBridge:
         if not self.connected:
             raise ToolError(ErrorCode.BRIDGE_UNAVAILABLE, "not connected")
 
-    def request(self, action):
+    def request(self, action, preview=None):
         self.ensure_connected()
         self.check_abort()
         self.requests.append(action)
+        self.previews.append(preview)
         rid = f"r{len(self.requests)}"
-        return rid, Decision(self.decision == "allow", self.reason)
+        detail = "Saved.md" if action.get("kind") == "save" else ""
+        return rid, Decision(self.decision == "allow", self.reason, detail)
 
     def progress(self, request_id, phase, data=None):
         self.progress_events.append((request_id, phase, data))

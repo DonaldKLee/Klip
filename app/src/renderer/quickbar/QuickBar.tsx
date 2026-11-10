@@ -10,11 +10,14 @@
  *
  * Modes, picked by the user here and enforced in main and the policy engine:
  * - About my screen (glance): the helper looks at the screen once and answers. It can't act.
+ * - Study this (study): the helper watches the screen for 15, 30 or 60 seconds, still frames only, no sound, and teaches what it saw. It can't act.
  * - Team up (crew, Labs): the helper leads, and may hand parts of the task to other helpers.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
+import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
+import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
@@ -29,12 +32,13 @@ import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText } from '../shared/useMood'
 
-type Mode = 'task' | 'glance' | 'crew'
+type Mode = 'task' | 'glance' | 'study' | 'crew'
 
 export function QuickBar() {
   const snap = useSnapshot()
   const [draft, setDraft] = useState('')
   const [mode, setMode] = useState<Mode>('task')
+  const [studySeconds, setStudySeconds] = useState<StudySeconds>(30)
   const [sent, setSent] = useState<{ id: string; at: number } | null>(null)
   const [sending, setSending] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -55,7 +59,7 @@ export function QuickBar() {
     const t = text.trim()
     if ((!t && att.files.length === 0) || !target || sending || !ready) return
     // Looking needs macOS first. The question stays in the box for when the user comes back.
-    const needs = snap && mode === 'glance' ? missingPermissions(snap)[0] : undefined
+    const needs = snap && (mode === 'glance' || mode === 'study') ? missingPermissions(snap)[0] : undefined
     if (needs) {
       void window.kirogo.openPermissionSettings(needs)
       return
@@ -63,8 +67,9 @@ export function QuickBar() {
     setSending(true)
     try {
       const at = Date.now() - 50
-      const attachments = att.files.length && mode !== 'glance' ? await att.payload() : undefined
-      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', ...(attachments ? { attachments } : {}) })
+      const looking = mode === 'glance' || mode === 'study'
+      const attachments = att.files.length && !looking ? await att.payload() : undefined
+      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}) })
       setSent({ id: target.id, at })
       setDraft('')
       att.clear()
@@ -76,7 +81,7 @@ export function QuickBar() {
   }
   // Paste a screenshot or drop a file to attach it. Look mode only looks at the screen.
   const addFiles = (files: FileList | File[]) => {
-    if (mode === 'glance') att.setError('Look only looks at your screen. Switch it off to attach files.')
+    if (mode === 'glance' || mode === 'study') att.setError('Look only looks at your screen. Switch it off to attach files.')
     else att.add(files)
   }
 
@@ -142,7 +147,7 @@ export function QuickBar() {
   // About my screen only looks, so switching remote control on leaves that mode.
   const remote = () => {
     if (!snap || !target) return
-    if (mode === 'glance') {
+    if (mode === 'glance' || mode === 'study') {
       setMode('task')
       if (!remoteOn(snap, target)) toggleRemote(snap, target)
     } else toggleRemote(snap, target)
@@ -196,6 +201,8 @@ export function QuickBar() {
         ? `${name} is working. Add a next step`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
+          : mode === 'study'
+            ? `What should ${name} learn from the next ${studySeconds} seconds?`
           : mode === 'crew'
             ? `Give ${name}’s team a task`
             : `Ask ${name}, or give it a task`
@@ -300,9 +307,12 @@ export function QuickBar() {
           ))}
         </div>
         <div className="qb__modes" role="group" aria-label="Mode">
-          {target && <RemoteToggle snap={snap} session={target} className="qb__mode qb__mode--remote" off={mode === 'glance'} onToggle={remote} />}
+          {target && <RemoteToggle snap={snap} session={target} className="qb__mode qb__mode--remote" off={mode === 'glance' || mode === 'study'} onToggle={remote} />}
           <button type="button" className="qb__mode qb__mode--glance" aria-pressed={mode === 'glance'} data-suggest={suggestScreen || undefined} title="Look at the screen and answer, never act (⌘G)" onClick={() => setMode((m) => (m === 'glance' ? 'task' : 'glance'))}>
             <EyeIcon /> About my screen
+          </button>
+          <button type="button" className="qb__mode qb__mode--glance" aria-pressed={mode === 'study'} title={`Watch the screen for a while and teach what it showed. ${STUDY_LIMIT}`} onClick={() => setMode((m) => (m === 'study' ? 'task' : 'study'))}>
+            <EyeIcon /> Study this
           </button>
           {snap?.labs.crew && (
             <button type="button" className="qb__mode" aria-pressed={mode === 'crew'} title="Team up: this agent leads and can hand parts to your other agents (⌘E)" onClick={() => setMode((m) => (m === 'crew' ? 'task' : 'crew'))}>
@@ -312,6 +322,17 @@ export function QuickBar() {
         </div>
       </div>
 
+      {mode === 'study' && (
+        <div className="qb__study" role="group" aria-label="How long to watch">
+          <span className="qb__study-label">Watch for</span>
+          {STUDY_SECONDS.map((s) => (
+            <button key={s} type="button" className="qb__mode" aria-pressed={studySeconds === s} onClick={() => setStudySeconds(s)}>
+              {s} s
+            </button>
+          ))}
+          <span className="qb__study-limit">{STUDY_LIMIT}</span>
+        </div>
+      )}
       {target && target.queued.length > 0 && <Queued session={target} />}
       {(dictation.event.error || att.error) && (
         <p className="qb__error" role="alert">
@@ -442,6 +463,7 @@ function QuickApproval({ approval }: { approval: ApprovalRequest }) {
         <p className="qb__approval-reason" id="qb-approval-reason">
           {approval.reason} Declines in {seconds} s.
         </p>
+        {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} compact />}
       </div>
       <button type="button" className="btn btn--secondary btn--small" disabled={busy} onClick={() => answer(false)}>
         Decline

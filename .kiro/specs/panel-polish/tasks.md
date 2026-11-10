@@ -1,0 +1,55 @@
+# Implementation Plan
+
+Run `cd app && npm run typecheck && npm test` at every checkpoint. Do not commit. Do not touch `protocol.ts`, `policy.ts`, `bridge-server.ts`, `ghost-hands/**` or the other specs. Read `.kiro/steering/` first. Check each item in `npm run dev` (ask the user to quit any packaged Klip first).
+
+- [x] 1. Group 1: real bugs
+  - [x] 1.1 Fill usage bars by what is left in `Settings.tsx`; keep low-energy color
+    - _Requirements: 1.1, 1.2, 1.3_
+  - [x] 1.2 Stick-to-bottom only within 40 px in `Chat.tsx`; add "Jump to latest"
+    - _Requirements: 2.1, 2.2, 2.3_
+  - [x] 1.3 `ApprovalCard` takes focus only when the composer is empty
+    - _Requirements: 3.1, 3.2_
+  - [x] 1.4 Starters follow the agent role; neutral fallback for custom roles
+    - _Requirements: 4.1, 4.2, 4.3_
+  - [x] 1.5 Show the drop note while an agent works
+    - _Requirements: 5.1, 5.2_
+  - [x] 1.6 Gap after a line break before a bold label or list (`markdown.ts`, `Markdown.tsx`); add tests, keep safety tests unchanged
+    - _Requirements: 6.1, 6.2_
+  - [x] 1.7 Checkpoint: typecheck and tests pass
+- [x] 2. Group 2: calmer panel
+  - [x] 2.1 Composer "+" menu with dot; keep shortcuts
+    - _Requirements: 7.1, 7.2, 7.3, 7.4_
+  - [x] 2.2 Danger style for Full access switch and composer border
+    - _Requirements: 8.1, 8.2_
+  - [x] 2.3 Approvals page: keep selection, add "Paused while Full access is on."
+    - _Requirements: 9.1, 9.2_
+  - [x] 2.4 Agent limit view with Close buttons; disable "New agent" row
+    - _Requirements: 10.1, 10.2_
+  - [x] 2.5 Trim chat header; move traits and CLI to tooltip and profile
+    - _Requirements: 11.1, 11.2_
+  - [x] 2.6 Merge Settings pages; update page-id links; keep all controls
+    - _Requirements: 12.1, 12.2, 12.3_
+  - [x] 2.7 Hide Chats in the sidebar outside chat view
+    - _Requirements: 13.1_
+  - [x] 2.8 Routine summaries and "Details"
+    - _Requirements: 14.1, 14.2, 14.3_
+  - [x] 2.9 Usage label capitalization; single "Checked" line
+    - _Requirements: 15.1, 15.2_
+  - [x] 2.10 Checkpoint: typecheck and tests pass (including `docs-facts.test.ts`)
+- [x] 3. Group 3: small polish
+  - [x] 3.1 Equal-height Style cards
+    - _Requirements: 16.1_
+  - [x] 3.2 Hover copy button on replies
+    - _Requirements: 17.1, 17.2_
+  - [x] 3.3 Close confirm with chat count
+    - _Requirements: 18.1_
+  - [x] 3.4 Low-battery refill time in header
+    - _Requirements: 19.1, 19.2_
+  - [x] 3.5 Replace "ghost" and "helper" in user-visible strings
+    - _Requirements: 20.1_
+  - [x] 3.6 "Also in the message box" on the profile row
+    - _Requirements: 21.1, 21.2_
+  - [x] 3.7 Checkpoint: typecheck and tests pass
+- [x] 4. Final verification
+  - [ ] 4.1 Check every item in the running app; list verified and unverified items (blocked: a packaged Klip holds the single-instance lock; the user must quit it)
+  - [x] 4.2 Summarize files changed, grouped by item number

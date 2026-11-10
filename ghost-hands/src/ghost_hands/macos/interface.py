@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 from ..core.coords import DisplayGeometry, ImageGeometry
 from ..core.keys import KeyCombo
+from ..core.page import RawPage
 from ..core.placement import Placement
 from ..core.snapshot import AppInfo, RawElement
 
@@ -32,6 +33,10 @@ class Desktop(Protocol):
         """Focused element system-wide, or inside the app with `pid` (even if it is not frontmost)."""
 
     def frontmost_pid(self) -> int: ...
+
+    def page(self, app: AppInfo) -> RawPage | None:
+        """The front tab of a browser from its AX tree, in reading order. Reads only: it
+        never clicks, types, scrolls or opens developer tools. None: no web area found."""
 
     def cursor(self) -> tuple[float, float]: ...
 

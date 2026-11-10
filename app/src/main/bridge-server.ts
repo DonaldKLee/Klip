@@ -16,7 +16,7 @@ import type { BridgeEndpoint } from './ghost-hands'
 const HELLO_TIMEOUT_MS = 3000
 
 export interface BridgeHandlers {
-  onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string }>
+  onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string; detail?: string }>
   onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void
   onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void
   onAbort(sessionId: string, reason: string): void
@@ -173,7 +173,7 @@ export class BridgeServer {
       case 'action.request':
         this.handlers
           .onRequest(sessionId, msg)
-          .then((d) => this.write(peer, { type: 'action.decision', id: msg.id, decision: d.decision, reason: d.reason }))
+          .then((d) => this.write(peer, { type: 'action.decision', id: msg.id, decision: d.decision, reason: d.reason, ...(d.detail ? { detail: d.detail } : {}) }))
           // Fail closed: any error while deciding is a denial.
           .catch(() => this.write(peer, { type: 'action.decision', id: msg.id, decision: 'deny', reason: 'Klip could not evaluate this action.' }))
         return

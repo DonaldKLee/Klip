@@ -23,6 +23,7 @@ from .bridge import Bridge, Decision
 from .core.coords import distance_to_path, drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import parse_combo
+from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
 from .macos.interface import Desktop
@@ -44,6 +45,13 @@ FRONTMOST_WAIT_S = 1.0
 FOCUS_SETTLE_S = 0.5
 TYPE_CHAR_DELAY_S = 0.012
 MAX_TYPE_CHARS = 2000
+# Notes (D43). Limits match app/src/shared/notes.ts.
+MAX_NOTE_BYTES = 64 * 1024
+MAX_NOTE_TITLE_CHARS = 120
+# Guide mode: the caption shown beside the ghost while it points (app/src/shared/protocol.ts).
+MAX_CAPTION_CHARS = 80
+POINT_GLIDE_MIN_S = 0.4
+NOTE_FORMATS = ('md', 'txt')
 MAX_SCROLL = 25
 MAX_WAIT_S = 10.0
 STEP_S = 1 / 60
@@ -64,23 +72,50 @@ class Observation:
     jpeg: bytes | None
 
 
+# watch_screen (study-tools spec). The policy engine holds the real caps (12 frames, 60 s);
+# these only reject nonsense before a request is made.
+WATCH_GUARD_FRAMES = 120
+WATCH_GUARD_SECONDS = 600
+WATCH_LONG_EDGE = 640
+WATCH_JPEG_QUALITY = 60
+WATCH_SLICE_S = 0.1
+
+
+@dataclass
+class Watched:
+    """Frames taken in memory, each with its time from the start, and why a watch ended early."""
+
+    frames: list[tuple[float, bytes]]
+    asked: int
+    seconds: int
+    stopped: str | None = None
+
+
 class Actuator:
-    def __init__(self, desktop: Desktop, bridge: Bridge, sleep=time.sleep, exclude_pids: set[int] | None = None) -> None:
+    def __init__(self, desktop: Desktop, bridge: Bridge, sleep=time.sleep, exclude_pids: set[int] | None = None, blocked_apps: frozenset[str] | None = None) -> None:
         self.desktop = desktop
         self.bridge = bridge
         self.snapshots = SnapshotStore()
         self._sleep = sleep
         self._exclude = exclude_pids if exclude_pids is not None else _pids_from_env()
+        # Bundle ids Klip's policy blocks, handed over by Klip at start, so a watch can stop the moment one comes to the front.
+        self._blocked = blocked_apps if blocked_apps is not None else _blocked_from_env()
         # The app the ghost is working in: from the latest observation or click. Keys and
         # text go here even if Klip's panel took focus while the user approved something.
         self._work_app: AppInfo | None = None
 
     # ---- shared steps -----------------------------------------------------------
 
-    def _decide(self, action: dict[str, Any]) -> str:
-        rid, decision = self.bridge.request(action)
+    def _decide(self, action: dict[str, Any], preview: str | None = None) -> str:
+        return self._decide_with_detail(action, preview)[0]
+
+    def _decide_with_detail(self, action: dict[str, Any], preview: str | None = None) -> tuple[str, str]:
+        if preview is None:
+            rid, decision = self.bridge.request(action)
+        else:
+            rid, decision = self.bridge.request(action, preview)
         self._raise_if_denied(decision)
-        return rid
+        return rid, decision.detail
 
     def _raise_if_denied(self, decision: Decision) -> None:
         if not decision.allowed:
@@ -243,6 +278,114 @@ class Actuator:
             "elements": [e.to_model() for e in elements],
         }
         return Observation(summary=summary, jpeg=jpeg)
+
+    def read_page(self) -> dict[str, Any]:
+        """URL, title, visible text and outline of the front browser tab. Reads the AX tree
+        only: no click, key, scroll or developer tools. The policy is asked first, so a blocked
+        app is refused before anything is read and its name is not echoed back."""
+        self.bridge.ensure_connected()
+        self._require_permission("accessibility")
+        app = self.desktop.target_app(self._exclude)
+        rid = self._decide({"kind": "read_page", "app": app.to_dict() if app else None})
+        page: RawPage | None = None
+
+        def work() -> None:
+            nonlocal page
+            if app is None or not is_browser(app.bundle_id):
+                raise ToolError(ErrorCode.NOT_A_BROWSER, f"read_page reads Safari and Chromium browsers; the front app is {app.name if app else 'not known'}. Use observe_screen instead.")
+            page = self.desktop.page(app)
+            if page is None:
+                raise ToolError(ErrorCode.ACTION_FAILED, f"no web page was found in {app.name}'s front window")
+
+        self._run(rid, work, "read the page")
+        assert page is not None
+        result = build_page(page)
+        result["app"] = app.name if app else None
+        return result
+
+    def point_at(self, snapshot_id: str, element_id: str, caption: str = "") -> str:
+        """Fly the ghost to an element and say why, without touching the mouse or the keyboard.
+
+        For guide mode: Klip's policy denies every click and keystroke there, so the agent points
+        and the user clicks. The real cursor never moves; only the ghost does."""
+        self.bridge.ensure_connected()
+        if not isinstance(caption, str):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "caption must be text")
+        caption = " ".join(caption.split())[:MAX_CAPTION_CHARS]
+        snap = self.snapshots.require(snapshot_id, self.desktop.display())
+        element = snap.elements.get(element_id)
+        if element is None:
+            raise ToolError(ErrorCode.UNKNOWN_ELEMENT, f"{element_id} is not in snapshot {snapshot_id}")
+        target = element.frame_pt.center
+        rid = self._decide({"kind": "point", "app": snap.app.to_dict() if snap.app else None, "point": _pt(target), "caption": caption})
+        duration = max(POINT_GLIDE_MIN_S, glide_duration(self.desktop.cursor(), target))
+
+        def work() -> None:
+            self.bridge.check_abort()
+            self.bridge.progress(rid, "moving", {"to": _pt(target), "durationMs": round(duration * 1000)})
+            self._sleep(duration)
+            self.bridge.check_abort()
+
+        label = element.label or "the control"
+        return self._run(rid, work, f"pointed at {label}")
+
+    def watch(self, frames: int, seconds: int) -> Watched:
+        """Sample the screen `frames` times over `seconds` seconds. Look-only: no input, no sound.
+
+        Frames are JPEG bytes held in memory and returned; nothing is written to disk (security
+        rule 8). Klip's own windows are left out, as for observe_screen. The user ends it with
+        Esc, Stop or by moving the mouse, and the frames taken so far come back."""
+        self.bridge.ensure_connected()
+        if isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= WATCH_GUARD_FRAMES:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "frames must be a whole number of at least 2")
+        if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= WATCH_GUARD_SECONDS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "seconds must be a whole number of at least 1")
+        self._require_permission("accessibility")
+        self._require_permission("screenRecording")
+        app = self.desktop.target_app(self._exclude)
+        display = self.desktop.display()
+        image = fit_image(display, WATCH_LONG_EDGE)
+        rid = self._decide({"kind": "watch", "app": app.to_dict() if app else None, "frames": frames, "seconds": seconds})
+        gap = seconds / (frames - 1)
+        taken: list[tuple[float, bytes]] = []
+        stopped: str | None = None
+
+        def work() -> None:
+            nonlocal stopped
+            anchor = self._wait_for_hands_off()
+            for i in range(frames):
+                started = time.monotonic()
+                elapsed = i * gap
+                try:
+                    self._check_user(anchor)
+                except ToolError as err:
+                    if err.code != ErrorCode.ABORTED:
+                        raise
+                    stopped = "user"
+                    return
+                front = self.desktop.frontmost_app(self._exclude)
+                if front is not None and front.bundle_id in self._blocked:
+                    stopped = "blocked_app"
+                    return
+                self.bridge.progress(rid, "acting", {"elapsedMs": round(elapsed * 1000)})
+                taken.append((elapsed, self.desktop.capture_jpeg(image, self._exclude, quality=WATCH_JPEG_QUALITY)))
+                if i == frames - 1:
+                    break
+                remaining = max(0.0, gap - (time.monotonic() - started))
+                while remaining > 0:
+                    step = min(WATCH_SLICE_S, remaining)
+                    self._sleep(step)
+                    remaining -= step
+                    try:
+                        self.bridge.check_abort()
+                    except ToolError as err:
+                        if err.code != ErrorCode.ABORTED:
+                            raise
+                        stopped = "user"
+                        return
+
+        self._run(rid, work, f"watched for {seconds} seconds")
+        return Watched(frames=taken, asked=frames, seconds=seconds, stopped=stopped)
 
     def click_element(self, snapshot_id: str, element_id: str, double: bool = False) -> str:
         self.bridge.ensure_connected()
@@ -450,7 +593,7 @@ class Actuator:
         if focused is not None and focused.secure:
             raise ToolError(ErrorCode.SECURE_FIELD, "the focused field is a password field; Klip never types into it")
         target_info = {"role": focused.role, "label": focused.label, "secure": False, "terminal": focused.terminal} if focused else None
-        rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text})
+        rid = self._decide({"kind": "type", "app": app.to_dict() if app else None, "target": target_info, "textLength": len(text), "hasNewline": "\n" in text}, preview=text)
 
         def work() -> None:
             anchor = self._wait_for_hands_off()
@@ -467,6 +610,29 @@ class Actuator:
                 self._sleep(TYPE_CHAR_DELAY_S)
 
         return self._run(rid, work, f"typed {len(text)} characters")
+
+    def save_note(self, title: str, text: str, format: str = "md") -> str:
+        """Hand the user a file: one Markdown or text note in this task's own folder.
+
+        Klip's main process writes it, after the policy says yes; this process never opens a
+        file (security rule 8, D43). The text travels beside the action, for the approval card.
+        """
+        self.bridge.ensure_connected()
+        if not isinstance(title, str) or not title.strip():
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "give the note a title")
+        if len(title) > MAX_NOTE_TITLE_CHARS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"the title is longer than {MAX_NOTE_TITLE_CHARS} characters")
+        if format not in NOTE_FORMATS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "format must be 'md' or 'txt'")
+        if not isinstance(text, str) or not text.strip():
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "the note is empty")
+        size = len(text.encode("utf-8"))
+        if size > MAX_NOTE_BYTES:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"the note is {size} bytes; the most is {MAX_NOTE_BYTES // 1024} KB")
+        rid, name = self._decide_with_detail({"kind": "save", "app": None, "name": title.strip(), "format": format, "bytes": size}, preview=text)
+        summary = f"saved {name or 'the note'} ({size} bytes)"
+        self.bridge.result(rid, True, summary)
+        return summary
 
     def press_keys(self, combo_text: str) -> str:
         self.bridge.ensure_connected()
@@ -556,6 +722,11 @@ def _pt(p: tuple[float, float]) -> dict[str, float]:
 
 def _is_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _blocked_from_env() -> frozenset[str]:
+    raw = os.environ.get("KIROGO_BLOCKED_APPS", "")
+    return frozenset(x.strip() for x in raw.split(",") if x.strip())
 
 
 def _pids_from_env() -> set[int]:

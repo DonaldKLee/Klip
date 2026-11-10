@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
+import { summarize } from '@shared/routine-summary'
 
 type TriggerKind = 'state' | 'app' | 'title' | 'agent' | 'time' | 'calendar' | 'meeting'
 type ActionKind = 'none' | 'glance' | 'task' | 'url' | 'shortcut' | 'timer'
@@ -29,7 +30,7 @@ export function Routines({ snap }: { snap: AppSnapshot | null }) {
   const p = snap.proactive
   return (
     <div className="routines">
-      {!p.settings.on && <p className="section__note">Proactive mode is off, so routines don’t run. Turn it on in Settings → Proactive.</p>}
+      {!p.settings.on && <p className="section__note">Proactive mode is off, so routines don’t run. Turn it on in Settings → Tips.</p>}
       <ul className="routines__list">
         {p.recipes.map((r) => {
           const g = groupOf(r.recipe.id)
@@ -59,11 +60,15 @@ function Row({ r, groupOff }: { r: RoutineView; groupOff: string | null }) {
         <span className="routine__name">{r.recipe.name}</span>
         <input type="checkbox" role="switch" checked={r.recipe.enabled} onChange={(e) => void window.kirogo.setRecipeEnabled(r.recipe.id, e.target.checked)} aria-label={`${r.recipe.name} on`} />
       </label>
-      <ul className="routine__lines">
-        {r.lines.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
+      <p className="routine__summary">{summarize(r.recipe)}</p>
+      <details className="routine__details">
+        <summary>Details</summary>
+        <ul className="routine__lines">
+          {r.lines.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      </details>
       <p className="routine__meta">
         {r.lastFired ? `Last ran ${relativeTime(r.lastFired, Date.now())}.` : 'Hasn’t run since you opened the lid.'}
         {seen && ` Since then: shown ${r.sinceWipe.shown}, tapped ${r.sinceWipe.tapped}, dismissed ${r.sinceWipe.dismissed}.`}
@@ -186,7 +191,7 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
           <option value="state">I’ve been…</option>
           <option value="app">An app comes to the front</option>
           <option value="title">A browser tab title contains…</option>
-          <option value="agent">An agent finishes</option>
+          <option value="agent">An AI app finishes</option>
           <option value="time">At a time</option>
           <option value="calendar">Before a calendar event</option>
           <option value="meeting">A call starts or ends</option>
@@ -206,8 +211,8 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
         {trigger === 'app' && <input value={bundleId} onChange={(e) => setBundleId(e.target.value)} placeholder="Bundle id, like com.figma.Desktop" aria-label="App bundle id" />}
         {trigger === 'title' && <input value={contains} maxLength={64} onChange={(e) => setContains(e.target.value)} placeholder="Words in the title, like “inbox (”" aria-label="Title contains" />}
         {trigger === 'agent' && (
-          <select className="select" value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)} aria-label="Which agent">
-            <option value="any">Any agent</option>
+          <select className="select" value={agent} onChange={(e) => setAgent(e.target.value as typeof agent)} aria-label="Which AI app">
+            <option value="any">Any AI app</option>
             <option value="claude">Claude Code</option>
             <option value="codex">Codex</option>
             <option value="helper">One of my agents</option>

@@ -1,3 +1,5 @@
+import { MAX_NOTE_BYTES, MAX_NOTE_TITLE_CHARS, noteBytes } from './notes'
+
 /**
  * Bridge protocol between ghost-hands (Python) and the main process.
  * NDJSON over a Unix socket. Every inbound message is validated here; a message that
@@ -6,7 +8,8 @@
  */
 
 export const PROTOCOL_VERSION = 1
-export const MAX_LINE_BYTES = 64 * 1024
+/** A note (up to 64 KiB of text) is escaped on the wire, so a line may be a few times that. */
+export const MAX_LINE_BYTES = 256 * 1024
 
 export interface AppRef {
   name: string
@@ -29,6 +32,12 @@ export interface Point {
 
 export type Action =
   | { kind: 'observe'; app: AppRef | null; screenshot: boolean }
+  /** Read the front browser tab from its AX tree. Look-only, like observe. */
+  | { kind: 'read_page'; app: AppRef | null }
+  /** Take `frames` screenshots over `seconds` and return them in memory. Look-only. The policy owns the caps. */
+  | { kind: 'watch'; app: AppRef | null; frames: number; seconds: number }
+  /** Guide mode: fly the ghost to a spot with a caption. Moves nothing of the user's. Look-only. */
+  | { kind: 'point'; app: AppRef | null; point: Point; caption: string }
   | { kind: 'click'; app: AppRef | null; target: TargetRef | null; point: Point; button: 'left' | 'right'; count: 1 | 2 }
   | { kind: 'type'; app: AppRef | null; target: TargetRef | null; textLength: number; hasNewline: boolean }
   | { kind: 'keys'; app: AppRef | null; target: TargetRef | null; keys: string }
@@ -46,6 +55,8 @@ export type Action =
       endHoldMs: number
     }
   | { kind: 'open_app'; app: AppRef }
+  /** Save a note into this task's own folder (D43). `name` is the title as asked; main picks the file name. */
+  | { kind: 'save'; app: null; name: string; format: 'md' | 'txt'; bytes: number }
   | { kind: 'wait'; app: null; seconds: number }
 
 export type ActionKind = Action['kind']
@@ -60,8 +71,12 @@ export const MAX_CREW_WAIT_S = 120
 
 export type InboundMessage =
   | { type: 'hello'; token: string; version: number; pid: number }
-  | { type: 'action.request'; id: string; action: Action }
-  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null }
+  /**
+   * `preview` is the exact text a `type` action will type, or a `save` action's note. It sits beside `action`, never in
+   * it, because actions are stored and logged and the text must not be (security rule 8).
+   */
+  | { type: 'action.request'; id: string; action: Action; preview?: string }
+  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null; elapsedMs?: number }
   | { type: 'action.result'; id: string; ok: boolean; summary: string; error: string | null }
   | { type: 'abort'; reason: string }
   | { type: 'crew.request'; id: string; request: CrewRequest }
@@ -69,12 +84,17 @@ export type InboundMessage =
   | { type: 'recipe.propose'; id: string; recipe: Record<string, unknown> }
 
 export const MAX_RECIPE_BYTES = 8 * 1024
+export const WATCH_PARSE_MAX_FRAMES = 120
+export const WATCH_PARSE_MAX_SECONDS = 600
+/** The longest text a preview may carry: the same limit as the type_text tool. */
+export const MAX_PREVIEW_CHARS = 2000
 
 export type RecipeStatus = 'saved' | 'declined' | 'expired' | 'refused' | 'invalid'
 
 export type OutboundMessage =
   | { type: 'hello.ack'; version: number }
-  | { type: 'action.decision'; id: string; decision: 'allow' | 'deny'; reason: string }
+  /** `detail` says what an allowed `save` produced: the file name main chose. */
+  | { type: 'action.decision'; id: string; decision: 'allow' | 'deny'; reason: string; detail?: string }
   | { type: 'abort'; reason: string }
   | { type: 'abort.clear' }
   | { type: 'crew.response'; id: string; ok: boolean; data: unknown; error: string | null }
@@ -145,14 +165,31 @@ function target(v: unknown): TargetRef | null {
   return { role: str(o, 'role', 128), label: str(o, 'label', 512), secure: bool(o, 'secure'), ...(o.terminal === true ? { terminal: true } : {}) }
 }
 
+export const MAX_CAPTION_CHARS = 80
+
+/** A caption from the agent: control characters become spaces, runs of spaces collapse, cut at the limit. */
+function caption(o: Obj): string {
+  const raw = o.caption === undefined || o.caption === null ? '' : str(o, 'caption', 2000)
+  // eslint-disable-next-line no-control-regex
+  return [...raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_CAPTION_CHARS).join('')
+}
+
 const KEYS_RE = /^[a-z0-9+=\-[\]\\;',./`]{1,64}$/
 
 export function parseAction(v: unknown): Action {
   const o = obj(v, 'action')
-  const kind = oneOf(o, 'kind', ['observe', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'wait'] as const)
+  const kind = oneOf(o, 'kind', ['observe', 'read_page', 'watch', 'point', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'save', 'wait'] as const)
   switch (kind) {
     case 'observe':
       return { kind, app: appOrNull(o.app), screenshot: bool(o, 'screenshot') }
+    case 'read_page':
+      return { kind, app: appOrNull(o.app) }
+    case 'point':
+      // The caption is shown beside the ghost. It comes from the agent, so it is plain text, one line, short.
+      return { kind, app: appOrNull(o.app), point: point(o.point, 'point'), caption: caption(o) }
+    case 'watch':
+      // A loose guard: the policy engine holds the real caps, so an over-cap watch is a denial with a reason, not a parse error.
+      return { kind, app: appOrNull(o.app), frames: int(o, 'frames', 2, WATCH_PARSE_MAX_FRAMES), seconds: int(o, 'seconds', 1, WATCH_PARSE_MAX_SECONDS) }
     case 'click': {
       const count = int(o, 'count', 1, 2) as 1 | 2
       return { kind, app: appOrNull(o.app), target: target(o.target), point: point(o.point, 'point'), button: oneOf(o, 'button', ['left', 'right'] as const), count }
@@ -181,6 +218,10 @@ export function parseAction(v: unknown): Action {
       }
     case 'open_app':
       return { kind, app: app(o.app) }
+    case 'save': {
+      if (o.app !== null && o.app !== undefined) throw new Invalid('save has no app')
+      return { kind, app: null, name: str(o, 'name', MAX_NOTE_TITLE_CHARS, false), format: oneOf(o, 'format', ['md', 'txt'] as const), bytes: int(o, 'bytes', 1, MAX_NOTE_BYTES) }
+    }
     case 'wait':
       if (o.app !== null && o.app !== undefined) throw new Invalid('wait has no app')
       return { kind, app: null, seconds: num(o, 'seconds', 0.001, 10) }
@@ -213,6 +254,25 @@ function id(o: Obj): string {
   return v
 }
 
+/**
+ * The preview beside a `type` request. A wrong type, an oversized text, or a preview on any
+ * other kind rejects the whole message. A length that disagrees with the action's `textLength`
+ * drops the preview instead, so a miscount can never block typing or show the wrong text.
+ */
+function parsePreview(o: Obj, action: Action): string | null {
+  if (o.preview === undefined || o.preview === null) return null
+  if (action.kind === 'save') {
+    // A note's text, which must be as long as the action said it is.
+    const text = str(o, 'preview', MAX_NOTE_BYTES, false)
+    return noteBytes(text) === action.bytes ? text : null
+  }
+  if (action.kind !== 'type') throw new Invalid('preview is only allowed on a type or save request')
+  // ghost-hands counts characters (code points); JavaScript's length counts UTF-16 units,
+  // which is up to twice as many for emoji.
+  const text = str(o, 'preview', MAX_PREVIEW_CHARS * 2, false)
+  return [...text].length === action.textLength ? text : null
+}
+
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
@@ -220,13 +280,18 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
-      case 'action.request':
-        return { ok: true, value: { type, id: id(o), action: parseAction(o.action) } }
+      case 'action.request': {
+        const action = parseAction(o.action)
+        const preview = parsePreview(o, action)
+        return { ok: true, value: { type, id: id(o), action, ...(preview === null ? {} : { preview }) } }
+      }
       case 'action.progress': {
         const data = o.data === undefined ? {} : obj(o.data, 'data')
         const to = data.to !== undefined ? point(data.to, 'to') : data.at !== undefined ? point(data.at, 'at') : null
         const durationMs = data.durationMs === undefined ? null : int(data, 'durationMs', 0, 10_000)
-        return { ok: true, value: { type, id: id(o), phase: oneOf(o, 'phase', ['moving', 'acting'] as const), to, durationMs } }
+        // How long a watch has run, for the ghost's "Watching · 0:42".
+        const elapsedMs = data.elapsedMs === undefined ? null : int(data, 'elapsedMs', 0, 10 * 60_000)
+        return { ok: true, value: { type, id: id(o), phase: oneOf(o, 'phase', ['moving', 'acting'] as const), to, durationMs, ...(elapsedMs === null ? {} : { elapsedMs }) } }
       }
       case 'action.result':
         return {
