@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { ApprovalRequest, ChatMessage, NudgeView } from './ipc'
 import type { Action } from './protocol'
-import { DEFAULT_VOICE, EMPTY_WATCH, approvalLine, parseAnswer, parseSayVoices, parseVoiceSettings, spokenSummary, voiceCues, words, type VoiceSettings, type WatchedSession } from './voice'
+import { DEFAULT_VOICE, EMPTY_WATCH, onlyCompactVoices, approvalLine, parseAnswer, parseSayVoices, parseVoiceSettings, spokenSummary, voiceCues, words, type VoiceSettings, type WatchedSession } from './voice'
 
 const ON: VoiceSettings = { ...DEFAULT_VOICE, on: true }
 const NEGATIVE = ['no', 'not', 'don’t', "don't", 'never', 'wait', 'stop', 'cancel', 'nope', 'nah', 'but']
@@ -180,18 +180,25 @@ describe('settings and voices', () => {
     expect(DEFAULT_VOICE.approveByVoice).toBe(false)
   })
 
-  it('parses `say -v ?` (recorded output), English only', () => {
+  it('parses `say -v ?` (recorded output): English, natural voices only, best first', () => {
     const out = [
       'Albert              en_US    # Hello! My name is Albert.',
       'Alice               it_IT    # Ciao! Mi chiamo Alice.',
       'Eddy (English (UK)) en_GB    # Hello! My name is Eddy.',
       'Samantha            en_US    # Hello! My name is Samantha.',
+      'Zarvox              en_US    # Hello! My name is Zarvox.',
+      'Grandma (English (US)) en_US # Hello! My name is Grandma.',
+      'Ava (Premium)       en_US    # Hello! My name is Ava.',
+      'Daniel (Enhanced)   en_GB    # Hello! My name is Daniel.',
       'garbage line',
     ].join('\n')
-    expect(parseSayVoices(out)).toEqual([
-      { name: 'Albert', lang: 'en_US' },
-      { name: 'Eddy (English (UK))', lang: 'en_GB' },
+    const voices = parseSayVoices(out)
+    expect(voices).toEqual([
+      { name: 'Ava (Premium)', lang: 'en_US' },
+      { name: 'Daniel (Enhanced)', lang: 'en_GB' },
       { name: 'Samantha', lang: 'en_US' },
     ])
+    expect(onlyCompactVoices(voices)).toBe(false)
+    expect(onlyCompactVoices(voices.slice(2))).toBe(true)
   })
 })

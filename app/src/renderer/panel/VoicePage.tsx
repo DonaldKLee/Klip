@@ -1,7 +1,7 @@
 /** Settings → Voice: talk with Klip and hear it answer (docs/14-voice-conversation.md). */
 
 import type { AppSnapshot } from '@shared/ipc'
-import type { VoiceSettings } from '@shared/voice'
+import { onlyCompactVoices, type VoiceSettings } from '@shared/voice'
 import { formatAccelerator } from '../shared/describe'
 
 export function VoicePage({ snap }: { snap: AppSnapshot }) {
@@ -67,7 +67,7 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
         </li>
         <li className="irow">
           <span className="irow__label">Voice</span>
-          <select className="select" disabled={!s.on} value={s.voice ?? ''} onChange={(e) => set({ voice: e.target.value || null })} aria-label="Voice">
+          <select className="select" disabled={!s.on} value={s.voice && v.voices.some((o) => o.name === s.voice) ? s.voice : ''} onChange={(e) => set({ voice: e.target.value || null })} aria-label="Voice">
             <option value="">System voice</option>
             {v.voices.map((o) => (
               <option key={o.name} value={o.name}>
@@ -86,7 +86,14 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
           </button>
         </li>
       </ul>
-      <p className="irow__help">More voices: System Settings, Accessibility, Spoken Content, System voice, Manage Voices. The first time you talk, Klip downloads a small speech model (about 140 MB). After that it works offline.</p>
+      {onlyCompactVoices(v.voices) ? (
+        <p className="irow__help" role="note">
+          This Mac only has the small built-in voices, which sound a bit robotic. For a natural voice, open System Settings, Accessibility, Spoken Content, click the info button next to System voice, and download a Premium or Enhanced English voice (Ava, Zoe or Evan are good). It shows up here afterwards.
+        </p>
+      ) : (
+        <p className="irow__help">More voices: System Settings, Accessibility, Spoken Content, the info button next to System voice.</p>
+      )}
+      <p className="irow__help">The first time you talk, Klip downloads a small speech model (about 140 MB). After that it works offline.</p>
     </>
   )
 }

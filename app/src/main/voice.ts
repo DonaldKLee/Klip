@@ -81,6 +81,11 @@ export class VoiceHost {
 
   setVoices(voices: VoiceOption[]): void {
     this.voices = voices
+    // A voice picked before the list left out the robotic ones goes back to the system voice.
+    if (voices.length && this.settings.voice && !voices.some((v) => v.name === this.settings.voice)) {
+      this.settings = { ...this.settings, voice: null }
+      this.save(this.settings)
+    }
     this.onChange()
   }
 

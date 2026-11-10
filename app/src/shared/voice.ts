@@ -249,8 +249,29 @@ export interface VoiceOption {
 }
 
 /**
+ * macOS voices that aren't for reading replies: the novelty voices (Zarvox, Bubbles…), the
+ * old MacinTalk ones (Fred, Albert…) and the deliberately retro Eloquence family (Eddy,
+ * Grandma…). All sound robotic or buzzy, so the picker leaves them out.
+ */
+const NOT_FOR_REPLIES = new Set([
+  'Bad News', 'Bahh', 'Bells', 'Boing', 'Bubbles', 'Cellos', 'Good News', 'Jester', 'Organ', 'Superstar', 'Trinoids', 'Whisper', 'Wobble', 'Zarvox',
+  'Albert', 'Fred', 'Junior', 'Kathy', 'Ralph', 'Agnes', 'Bruce', 'Vicki', 'Victoria', 'Princess', 'Deranged', 'Hysterical', 'Pipe Organ',
+  'Eddy', 'Flo', 'Grandma', 'Grandpa', 'Reed', 'Rocko', 'Sandy', 'Shelley',
+])
+
+/** "Eddy (English (UK))" → "Eddy"; "Ava (Premium)" → "Ava". */
+function baseName(name: string): string {
+  return name.replace(/\s*\(.*$/, '').trim()
+}
+
+/** Premium, then Enhanced, then the rest: the downloadable voices sound far more natural. */
+function quality(name: string): number {
+  return /\(Premium\)/i.test(name) ? 0 : /\(Enhanced\)/i.test(name) ? 1 : 2
+}
+
+/**
  * `say -v '?'` output: "Albert              en_US    # Hello! My name is Albert." per line.
- * English voices first, as the only ones offered; at most 80.
+ * English, natural-sounding voices only, best quality first; at most 80.
  */
 export function parseSayVoices(output: string): VoiceOption[] {
   const out: VoiceOption[] = []
@@ -259,9 +280,14 @@ export function parseSayVoices(output: string): VoiceOption[] {
     const m = /^(.+?)\s+([a-z]{2,3}_[A-Z0-9]{2,3})\s+#/.exec(line)
     if (!m) continue
     const name = m[1]!.trim()
-    if (!VOICE_NAME_RE.test(name) || seen.has(name) || !m[2]!.startsWith('en_')) continue
+    if (!VOICE_NAME_RE.test(name) || seen.has(name) || !m[2]!.startsWith('en_') || NOT_FOR_REPLIES.has(baseName(name))) continue
     seen.add(name)
     out.push({ name, lang: m[2]! })
   }
-  return out.slice(0, 80)
+  return out.sort((a, b) => quality(a.name) - quality(b.name)).slice(0, 80)
+}
+
+/** No Premium or Enhanced voice is installed: Settings says how to get one. */
+export function onlyCompactVoices(voices: readonly VoiceOption[]): boolean {
+  return !voices.some((v) => quality(v.name) < 2)
 }
