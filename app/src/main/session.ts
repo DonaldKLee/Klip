@@ -45,6 +45,8 @@ export interface Task {
   crew: boolean
   /** Glance: the task may only look at the screen. */
   glance: boolean
+  /** Break this down: may scroll to see more, within a look-only helper's limits. Everything else follows the helper's own settings. */
+  breakdown?: boolean
   /** Jobs this task handed out. */
   delegated: number
   /** What the user asked for, as shown in the chat (for the action log). */
@@ -101,7 +103,7 @@ export class Session {
   messages: ChatMessage[] = []
   task: Task | null = null
   /** What the user last sent, for Try again after a crash. Text and mode only; files are not kept. Memory only. */
-  lastSend: { text: string; options: { crew: boolean; glance: boolean; study?: number }; hadFiles: boolean } | null = null
+  lastSend: { text: string; options: { crew: boolean; glance: boolean; study?: number; breakdown?: boolean }; hadFiles: boolean } | null = null
   unread = false
   /** Messages sent while a task runs, started in order once it ends. Esc drops them. */
   queued: { text: string; options: unknown }[] = []

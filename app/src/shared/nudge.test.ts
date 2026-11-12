@@ -6,6 +6,7 @@ import { parseSignal } from './signals'
 import { isWipeEvent, wipeReasonFor, type SystemEvent } from './privacy'
 import { EMPTY_PREFS, recordReaction } from './prefs-memory'
 import { showsBubble, type Recipe, type SignalClass } from './recipes'
+import { templateFile, toRecipe } from './routine-file'
 
 const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, focus: true, health: true, shortcuts: true } }
 // Only routines that show a bubble: silent ones (a mood) may run in quiet hours.
@@ -337,5 +338,31 @@ describe('study mode', () => {
     expect(parseProactiveSettings({ studyTerms: ['x'] }).studyTerms).toEqual(DEFAULT_PROACTIVE.studyTerms)
     expect(parseProactiveSettings({ studyUntil: 'soon' }).studyUntil).toBeNull()
     expect(DEFAULT_PROACTIVE.studyUntil).toBeNull()
+  })
+})
+
+describe('routine files in allowNudge', () => {
+  const file = toRecipe(templateFile('t', 'daily'), true, 1)
+  const free: NudgeContext = { now: 10 * 3_600_000, localDate: '2026-11-02', localMinutes: 8 * 60 + 30, state: 'active', fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: false, inCall: false, graceUntil: 0 }
+
+  it('is not held back by the tip budget, quiet hours or tip groups', () => {
+    const full: DurableCounters = { date: '2026-11-02', shown: 99 }
+    expect(allowNudge(file, [], full, EMPTY_PREFS, settings, free).ok).toBe(true)
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, groups: { hand: false, productivity: false, focus: false, health: false, shortcuts: false } }, { ...free, localMinutes: 23 * 60 }).ok).toBe(true)
+  })
+
+  it('still waits whenever the Mac is not free, in every state', () => {
+    fc.assert(
+      fc.property(ctxArb, (ctx) => {
+        const r = allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx)
+        if (ctx.state === 'meeting' || ctx.state === 'away' || ctx.fullScreen || ctx.desktopHeld || ctx.helperBusy || ctx.inCall || ctx.bubbleShowing) expect(r.ok).toBe(false)
+      }),
+    )
+  })
+
+  it('does nothing while the assistant is off, paused or studying', () => {
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, on: false }, free).ok).toBe(false)
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, pausedUntil: free.now + 1000 }, free).ok).toBe(false)
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, studyUntil: free.now + 1000 }, free).ok).toBe(false)
   })
 })

@@ -237,7 +237,7 @@ def test_a_denied_aimed_scroll_never_moves_the_mouse():
 
 
 def test_user_moving_the_mouse_does_not_end_the_task():
-    """D49: approving a card takes a click, so moving the mouse must not read as taking over."""
+    """D52: approving a card takes a click, so moving the mouse must not read as taking over."""
 
     def grab(desktop):
         if len(desktop.inputs) == 3:

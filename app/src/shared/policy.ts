@@ -422,6 +422,7 @@ export function evaluateStep(step: ChoiceStep | Step, config: PolicyConfig, ctx:
       return { decision: 'allow', reason: '', rule: 'internal' }
     case 'task':
     case 'glance':
+    case 'routine':
       return ctx.tapped ? { decision: 'allow', reason: '', rule: 'step_tapped' } : { decision: 'ask', reason: 'This asks your AI app, so it only runs when you tap.', rule: 'tokens_need_tap' }
     case 'shortcut':
       if (!ctx.knownShortcuts.includes(step.name)) return { decision: 'deny', reason: `There’s no Shortcut named “${step.name}” on this Mac.`, rule: 'unknown_shortcut' }

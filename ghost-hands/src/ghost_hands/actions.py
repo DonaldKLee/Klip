@@ -123,7 +123,7 @@ class Actuator:
 
     def _check_user(self, expected=None) -> None:
         """Stop if the user pressed Esc, Stop or Quit. Moving the mouse does not stop a
-        task (D49), so `expected`, where the cursor was put, is no longer compared."""
+        task (D52), so `expected`, where the cursor was put, is no longer compared."""
         self.bridge.check_abort()
 
     def _wait_for_hands_off(self) -> tuple[float, float]:
@@ -131,7 +131,7 @@ class Actuator:
 
         Right after the user clicks Approve their hand is still on the mouse. Waiting for
         it to stop keeps the glide from starting mid-drift, but it never ends the task: moving
-        the mouse no longer takes control back (D49). Esc, Stop and the corner button do."""
+        the mouse no longer takes control back (D52). Esc, Stop and the corner button do."""
         last = self.desktop.cursor()
         still = 1
         for _ in range(round(HANDS_OFF_MAX_S / HANDS_OFF_POLL_S)):
@@ -175,7 +175,7 @@ class Actuator:
         self._check_route(drawn[-2:])
 
     def _check_route(self, drawn: list[tuple[float, float]]) -> None:
-        # Only Esc, Stop and Quit end a task. The user's own mouse movement is ignored (D49):
+        # Only Esc, Stop and Quit end a task. The user's own mouse movement is ignored (D52):
         # each step puts the cursor back on the route.
         self.bridge.check_abort()
 

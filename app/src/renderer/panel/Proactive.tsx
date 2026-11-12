@@ -1,5 +1,5 @@
 /**
- * Settings → Tips (docs/12-proactive-settings-and-motion.md, section 3). Five groups of tips,
+ * Settings → Assistant → Suggestions (docs/12-proactive-settings-and-motion.md, section 3). Five groups of tips,
  * each one switch with its tips and its own settings inside; everything people rarely touch
  * sits under Advanced. The first time it is turned on, a short sheet lets the user pick
  * groups and says plainly what is watched, what never is, and when it is forgotten.
@@ -76,16 +76,16 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
         <li>
           <label className="irow irow--switch">
             <span className="irow__text">
-              <span className="irow__label">Offer tips</span>
+              <span className="irow__label">Assistant</span>
               <span className="irow__help" data-warn={(!s.on && s.pactAcceptedAt === null && s.pactVersion > 0) || undefined}>
                 {/* An update that adds to the pact switches tips off until it's read again. */}
                 {!s.on && s.pactAcceptedAt === null && s.pactVersion > 0
                   ? 'Switched off: the pact now covers more. Switch on to read what changed.'
                   : !s.on
-                    ? 'Off. Klip stays quiet until you turn this on.'
+                    ? 'Off. Klip stays quiet and your routines don’t offer themselves until you turn this on.'
                     : paused
                       ? 'Paused.'
-                      : `On. ${p.shownToday} of ${p.dailyCap} today. Never in full screen, on a call, or while an agent is using your Mac.`}
+                      : `On. ${p.shownToday} of ${p.dailyCap} suggestions today. Never in full screen, on a call, or while an agent is using your Mac.`}
               </span>
             </span>
             {paused && s.on && (
@@ -388,7 +388,7 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
           ) : (
             <span className="irow__actions">
               {[25, 50].map((m) => (
-                <button key={m} type="button" className="btn btn--secondary btn--small" disabled={!s.on} title={s.on ? undefined : 'Turn Tips on first'} onClick={() => void start(m)}>
+                <button key={m} type="button" className="btn btn--secondary btn--small" disabled={!s.on} title={s.on ? undefined : 'Turn the assistant on first'} onClick={() => void start(m)}>
                   {m} min
                 </button>
               ))}

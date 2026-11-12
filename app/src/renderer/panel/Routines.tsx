@@ -1,13 +1,14 @@
 /**
- * Routines (docs/10-proactive-mode-lld.md, section 13.3): what proactive mode does by
- * itself. Each row says, in plain words, when it fires and what it does. The form makes a
- * new one; main checks it with parseRecipe, so nothing here is trusted.
+ * Routines (docs/10-proactive-mode-lld.md, section 13.3; docs/16-routine-files.md): what the
+ * assistant does at set times and moments. Routine files come first (a document you write, which
+ * Klip offers at its time); below them the rules behind Klip's suggestions. Each row says, in plain
+ * words, when it fires and what it does. Main checks everything; nothing here is trusted.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf } from '@shared/groups'
-import type { AppSnapshot, RoutineView } from '@shared/ipc'
+import type { AppSnapshot, RoutineFileView, RoutineView } from '@shared/ipc'
 import { summarize } from '@shared/routine-summary'
 
 type TriggerKind = 'state' | 'app' | 'title' | 'agent' | 'time' | 'calendar' | 'meeting'
@@ -30,7 +31,10 @@ export function Routines({ snap }: { snap: AppSnapshot | null }) {
   const p = snap.proactive
   return (
     <div className="routines">
-      {!p.settings.on && <p className="section__note">Proactive mode is off, so routines don’t run. Turn it on in Settings → Tips.</p>}
+      {!p.settings.on && <p className="section__note">The assistant is off, so routines don’t offer themselves. Turn it on under Suggestions. You can still run a routine yourself.</p>}
+      <RoutineFilesSection files={p.routineFiles} dir={p.routineFilesDir} />
+      <h3 className="ihead ihead--scope">Suggestions Klip makes by itself</h3>
+      <p className="scope-note">The rules behind the suggestions you see. Switch one off to stop it, or add your own in a sentence.</p>
       <ul className="routines__list">
         {p.recipes.map((r) => {
           const g = groupOf(r.recipe.id)
@@ -47,6 +51,154 @@ export function Routines({ snap }: { snap: AppSnapshot | null }) {
       {adding && <RoutineForm onDone={() => setAdding(false)} />}
       <p className="section__note">You can also ask an agent in plain words, like “when I open Figma, open my design notes”. It shows you the routine to approve first.</p>
     </div>
+  )
+}
+
+/** Routine files: documents the user writes (docs/16-routine-files.md). */
+function RoutineFilesSection({ files, dir }: { files: RoutineFileView[]; dir: string | null }) {
+  // The folder changes in another program: look again now, when Klip comes back to the front, and every 2 seconds while this is open.
+  useEffect(() => {
+    const look = () => void window.kirogo.reloadRoutineFiles()
+    look()
+    const t = setInterval(look, 2000)
+    window.addEventListener('focus', look)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('focus', look)
+    }
+  }, [])
+  const [error, setError] = useState<string | null>(null)
+  const make = async (kind: 'daily' | 'weekly') => {
+    const r = await window.kirogo.newRoutineFile(kind)
+    setError(r.ok ? null : r.error)
+  }
+  return (
+    <section className="rfiles" aria-labelledby="rfiles-h">
+      <h3 id="rfiles-h" className="ihead ihead--scope">
+        Routine files
+      </h3>
+      <p className="scope-note">A routine written like a lab report: what to check and where, what to remember, what to do, and what to send, to whom, in what words. Klip offers it at its time and runs it when you tap Run it. A file can only make an agent more careful, never less: it can’t change your approvals.</p>
+      <div className="routines__actions">
+        <button type="button" className="btn btn--primary btn--small" onClick={() => void make('daily')}>
+          New daily routine
+        </button>
+        <button type="button" className="btn btn--secondary btn--small" onClick={() => void make('weekly')}>
+          New weekly routine
+        </button>
+        <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.openRoutinesFolder()} title={dir ?? undefined}>
+          Open folder
+        </button>
+      </div>
+      {error && <p className="routine__flag routine__flag--bad">{error}</p>}
+      {files.length === 0 ? (
+        <ol className="rfiles__steps">
+          <li>
+            Click <strong>New daily routine</strong>. It makes an example file.
+          </li>
+          <li>
+            Click <strong>Edit file</strong> on it, change it to what you want, and save.
+          </li>
+          <li>
+            Come back here, read what it will do, and click <strong>Approve and turn on</strong>.
+          </li>
+        </ol>
+      ) : (
+        <ul className="routines__list">
+          {files.map((f) => (
+            <FileRow key={f.id} f={f} />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const FILE_STATUS: Record<RoutineFileView['status'], string> = { new: 'Needs your review', changed: 'Changed: review again', off: 'Off', ready: 'On', invalid: 'Can’t use' }
+
+function FileRow({ f }: { f: RoutineFileView }) {
+  const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [answer, setAnswer] = useState('')
+  const [started, setStarted] = useState(false)
+  const run = async (text: string) => {
+    const r = await window.kirogo.runRoutineFile(f.id, text)
+    setError(r.ok ? null : r.error)
+    setStarted(r.ok)
+    if (r.ok) setAsking(false)
+  }
+  const review = f.status === 'new' || f.status === 'changed'
+  const toggle = async (on: boolean) => {
+    const r = await window.kirogo.setRoutineFileEnabled(f.id, on)
+    setError(r.ok ? null : r.error)
+  }
+  return (
+    <li className="routine" data-off={f.status === 'off' || f.status === 'invalid' || undefined}>
+      <div className="routine__head">
+        <span className="routine__name">{f.name}</span>
+        <span className="routine__status" data-status={f.status}>
+          {FILE_STATUS[f.status]}
+        </span>
+        {(f.status === 'ready' || f.status === 'off') && (
+          <input type="checkbox" role="switch" checked={f.status === 'ready'} onChange={(e) => void toggle(e.target.checked)} aria-label={`${f.name} on`} />
+        )}
+      </div>
+      {f.status === 'invalid' ? (
+        <p className="routine__flag routine__flag--bad">
+          {f.fileName}: {f.error}
+        </p>
+      ) : (
+        <>
+          <p className="routine__summary">{f.schedule}.</p>
+          {review && (
+            <>
+              <p className="routine__flag">{f.status === 'new' ? 'It won’t run until you review it.' : 'The file is different from the one you approved, so it won’t run until you review it again.'}</p>
+              <ul className="routine__lines">
+                {f.lines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+      {error && <p className="routine__flag routine__flag--bad">{error}</p>}
+      {started && <p className="routine__meta">Started. The chat opens with the answer when it finishes.</p>}
+      {asking && (
+        <form
+          className="routine__ask"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void run(answer)
+          }}
+        >
+          <label className="sr-only" htmlFor={`rf-${f.id}`}>
+            {f.inputs.join(' ')}
+          </label>
+          <input id={`rf-${f.id}`} className="input" value={answer} maxLength={1000} placeholder={f.inputs.join(' · ')} autoFocus onChange={(e) => setAnswer(e.target.value)} />
+          <button type="submit" className="btn btn--primary btn--small">
+            Start
+          </button>
+        </form>
+      )}
+      <div className="routine__actions">
+        {review && (
+          <button type="button" className="btn btn--primary btn--small" onClick={async () => setError((await window.kirogo.approveRoutineFile(f.id, true).then((r) => (r.ok ? null : r.error))))}>
+            Approve and turn on
+          </button>
+        )}
+        {(f.status === 'ready' || f.status === 'off') && !asking && (
+          <button type="button" className="btn btn--secondary btn--small" onClick={() => (f.inputs.length ? setAsking(true) : void run(''))}>
+            Run it now
+          </button>
+        )}
+        <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.openRoutineFile(f.id)}>
+          Edit file
+        </button>
+        <button type="button" className="linkbtn" onClick={() => void window.kirogo.revealRoutineFile(f.id)}>
+          Show in Finder
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -83,7 +235,7 @@ function Row({ r, groupOff }: { r: RoutineView; groupOff: string | null }) {
         </p>
       )}
       {r.problem && <p className="routine__flag routine__flag--bad">{r.problem}</p>}
-      {groupOff && r.recipe.enabled && <p className="routine__flag">{groupOff} is off in Tips, so this won’t run.</p>}
+      {groupOff && r.recipe.enabled && <p className="routine__flag">{groupOff} is off under Suggestions, so this won’t run.</p>}
       <div className="routine__actions">
         {confirm ? (
           <>

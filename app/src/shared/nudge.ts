@@ -182,6 +182,9 @@ export function shownToday(c: DurableCounters, localDate: string): number {
  */
 export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: DurableCounters, prefs: PrefsMemory, s: ProactiveSettings, ctx: NudgeContext): { ok: true } | { ok: false; why: string } {
   const attention = attentionOf(r)
+  // A routine file is something the user wrote and scheduled: it isn't a tip, so the tip budget, the groups,
+  // quiet-day and wrong-time learning don't apply. Everything about whether the Mac is free still does.
+  const mine = r.origin === 'file'
   const loud = showsBubble(r) && attention !== 'silent'
   const bubble = loud && attention === 'bubble'
   if (!s.on || s.helperId === null) return { ok: false, why: 'off' }
@@ -190,20 +193,20 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   if ((s.studyUntil !== null && s.studyUntil > ctx.now) || ctx.studyTitle) return { ok: false, why: 'study' }
   // A focus session holds every bubble but its own; the drift comment exists only during one.
   if (r.id === FOCUS_DRIFT_ID ? !ctx.focusActive : ctx.focusActive && bubble && groupOf(r.id) !== 'focus') return { ok: false, why: ctx.focusActive ? 'focus_session' : 'no_session' }
-  if (r.id !== FOCUS_DRIFT_ID && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }
+  if (r.id !== FOCUS_DRIFT_ID && !mine && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }
   if (isResting(prefs, r.id, ctx.localDate)) return { ok: false, why: 'snoozed' }
   if (ctx.state === 'meeting' || ctx.state === 'away') return { ok: false, why: ctx.state }
   if (ctx.state === 'unknown' && r.when.on !== 'time') return { ok: false, why: 'unknown' }
   const aboutDistraction = ctx.state === 'distracted' && r.when.on === 'state' && r.when.state === 'distracted'
   if ((ctx.fullScreen && !aboutDistraction) || ctx.desktopHeld || ctx.helperBusy || (loud && ctx.inCall) || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
-  if (loud && signalOf(r) !== 'fact') {
+  if (loud && !mine && signalOf(r) !== 'fact') {
     if (inQuietHours(ctx.localMinutes, s.quietHours)) return { ok: false, why: 'quiet_hours' }
     if (ctx.now < ctx.graceUntil) return { ok: false, why: 'grace' }
     if (isQuietDay(prefs, ctx.localDate)) return { ok: false, why: 'quiet_day' }
     if (ledger.some((e) => (e.outcome === 'later' || e.outcome === 'dismissed') && ctx.now - e.at < DISMISS_GRACE_MS)) return { ok: false, why: 'grace' }
   }
-  if (loud && isWrongTime(prefs, r.id, ctx.localMinutes)) return { ok: false, why: 'wrong_time' }
-  if (bubble && shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs)) return { ok: false, why: 'budget' }
+  if (loud && !mine && isWrongTime(prefs, r.id, ctx.localMinutes)) return { ok: false, why: 'wrong_time' }
+  if (bubble && !mine && shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs)) return { ok: false, why: 'budget' }
   const last = [...ledger].reverse().find((e) => e.recipeId === r.id && (e.outcome === 'shown' || e.outcome === 'ran'))
   if (last && ctx.now - last.at < r.cooldownMin * 60_000) return { ok: false, why: 'cooldown' }
   return { ok: true }

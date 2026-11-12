@@ -28,7 +28,7 @@ const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => Re
   agent: { title: 'Agent', about: 'Two parts: one agent’s own profile, then switches that apply to every agent.', Icon: GearIcon },
   app: { title: 'AI app', about: 'The default AI app your agents think with, and how much of each app’s limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
-  proactive: { title: 'Tips', about: 'Klip offers a hand when it can help: once, at a good moment, and less often each time you say no.', Icon: SparkleIcon },
+  proactive: { title: 'Assistant', about: 'Klip offers a hand at a good moment, and offers your routines at the time you set. It never starts work without a tap.', Icon: SparkleIcon },
   voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
   mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
@@ -257,7 +257,7 @@ function SkillsRow({ snap }: { snap: AppSnapshot }) {
   )
 }
 
-/** Tips, with Routines as a second tab: the same thing seen as choices, then as the rules behind them. */
+/** The assistant: Suggestions (what Klip offers, as choices), then Routines (what you set up, and the rules behind the suggestions). */
 function TipsPage({ snap }: { snap: AppSnapshot }) {
   const [tab, setTab] = useState<'tips' | 'routines'>('tips')
   return (
@@ -265,7 +265,7 @@ function TipsPage({ snap }: { snap: AppSnapshot }) {
       <div
         className="tabs"
         role="tablist"
-        aria-label="Tips"
+        aria-label="Assistant"
         onKeyDown={(e) => {
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
           e.preventDefault()
@@ -276,7 +276,7 @@ function TipsPage({ snap }: { snap: AppSnapshot }) {
       >
         {(['tips', 'routines'] as const).map((id) => (
           <button key={id} type="button" role="tab" id={`tips-tab-${id}`} aria-selected={tab === id} aria-controls="tips-panel" tabIndex={tab === id ? 0 : -1} className="tabs__tab" onClick={() => setTab(id)}>
-            {id === 'tips' ? 'Tips' : 'Routines'}
+            {id === 'tips' ? 'Suggestions' : 'Routines'}
           </button>
         ))}
       </div>

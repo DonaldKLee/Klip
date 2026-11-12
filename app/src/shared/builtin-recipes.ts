@@ -1,8 +1,8 @@
 /**
  * Routines that ship with Klip (docs/10-proactive-mode-lld.md, section 14). Verified facts
- * and the guesses that offer real work (Copying by hand, Stuck?, Inbox) are on; comments on
+ * and the guesses that offer real work (Copying by hand, Stuck?) are on; comments on
  * how you spend your time are off until the user turns them on in Routines. "Meeting soon"
- * turns on with the calendar in Settings → Proactive.
+ * turns on with the calendar in Settings → Assistant.
  */
 
 import { ANY_BROWSER, parseRecipe, type Attention, type Recipe, type SignalClass } from './recipes'
@@ -105,18 +105,6 @@ const RAW: Recipe[] = [
     auto: false,
     origin: 'builtin',
     createdAt: at + 4,
-  },
-  {
-    id: 'builtin-inbox',
-    name: 'Inbox',
-    enabled: true,
-    when: { on: 'title', bundleId: ANY_BROWSER, contains: 'inbox (' },
-    conditions: [{ if: 'between', from: '09:00', to: '18:00' }],
-    steps: [{ do: 'say', text: 'Inbox is open. Triage it with me after this?', choices: [{ label: 'Triage', then: { do: 'task', prompt: 'Help me triage my inbox in the browser. Ask before archiving or sending anything.' } }] }],
-    cooldownMin: 1440,
-    auto: false,
-    origin: 'builtin',
-    createdAt: at + 5,
   },
   {
     // Off until the user wants it: a page title with "error" in it is a guess, and an offer of help only.
@@ -266,7 +254,6 @@ const TRAITS: Readonly<Record<string, { signal: SignalClass; attention: Attentio
   'builtin-meeting-quiet': { signal: 'fact', attention: 'silent' },
   'builtin-copy-loop': { signal: 'inference', attention: 'bubble' },
   'builtin-stuck': { signal: 'inference', attention: 'bubble' },
-  'builtin-inbox': { signal: 'inference', attention: 'bubble' },
   'builtin-explain-error': { signal: 'inference', attention: 'bubble' },
   'builtin-focus-streak': { signal: 'wellbeing', attention: 'ambient' },
   'builtin-wind-down': { signal: 'wellbeing', attention: 'ambient' },
@@ -286,6 +273,9 @@ export function signalOf(r: Pick<Recipe, 'id'>): SignalClass {
 export function attentionOf(r: Pick<Recipe, 'id'>): Attention {
   return TRAITS[r.id]?.attention ?? 'bubble'
 }
+
+/** Built-ins that no longer ship. A stored copy is dropped when routines load, so it cannot come back. */
+export const RETIRED_IDS: ReadonlySet<string> = new Set(['builtin-inbox'])
 
 /** Words that shipped before and have been rewritten. A stored copy of a built-in gets the new ones. */
 export const RETIRED_TEXT: ReadonlySet<string> = new Set(['You’ve been on there a while. Even I’m bored.', 'You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?', 'Copied from {from} to {to} {rounds} times. Do the rest?'])

@@ -78,6 +78,14 @@ export const CursorIcon = () => (
   </svg>
 )
 
+/** Break this down: a plan, as in a blueprint. */
+export const BlueprintIcon = () => (
+  <svg {...base}>
+    <rect x="4" y="4.5" width="16" height="15" rx="2" />
+    <path d="M4 9.5h16M9.5 9.5v10M13 13.5h4M13 16.5h2.5" />
+  </svg>
+)
+
 /** Read aloud / Klip is talking. */
 export const SpeakerIcon = () => (
   <svg {...base}>

@@ -23,8 +23,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
-import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
-import type { ChatMessage, CueView, DetailsRequest, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineView } from '@shared/ipc'
+import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_IDS, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
+import type { ChatMessage, CueView, DetailsRequest, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
 import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
@@ -61,10 +61,22 @@ export interface StepPort {
   homeDir: string
 }
 
+/** Routine files (RoutineFiles in main/routine-files.ts): the recipes of the approved ones, and the text to run. */
+export interface RoutineFilesPort {
+  readonly dir: string
+  recipes(): Recipe[]
+  mayOffer(recipeId: string, date: string): boolean
+  markOffered(recipeId: string, date: string): void
+  prompt(id: string, answers: string, today: string): { display: string; prompt: string; glance: boolean } | null
+  has(id: string): boolean
+  views(date: string): RoutineFileView[]
+  reloadIfStale(): void
+}
+
 /** Off-the-record chats (OffRecordChats, wired through the controller). */
 export interface OffRecordPort {
   available(helperId: string): boolean
-  start(helperId: string, display: string, prompt: string, opts: { glance: boolean }): boolean
+  start(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean }): boolean
   all(): Record<string, ChatMessage[]>
   wipe(): void
 }
@@ -75,6 +87,7 @@ export interface ProactiveDeps {
   signals?: SignalSource | null
   steps?: StepPort | null
   offRecord?: OffRecordPort | null
+  routineFiles?: RoutineFilesPort | null
   /** The box for the user's direction, in the quick bar: open it, and put it away. */
   details?: { open(): void; close(): void } | null
   /** The global shortcuts that work, as Electron accelerators (null: taken by another app, so it can't be taught). */
@@ -136,7 +149,7 @@ export class ProactiveService {
   /** A bubble waiting for a pause, and what fired it. */
   private held: { recipe: Recipe; event: TriggerEvent; at: number } | null = null
   /** A tip the user accepted, waiting for their direction. Memory only. */
-  private details: { req: DetailsRequest; recipeId: string; then: Extract<ChoiceStep, { do: 'task' | 'glance' }>; choice: number; timer: unknown } | null = null
+  private details: { req: DetailsRequest; recipeId: string; then: Extract<ChoiceStep, { do: 'task' | 'glance' | 'routine' }>; choice: number; timer: unknown } | null = null
   /** A focus session: memory only, gone with the lid. */
   private focus: { endsAt: number; minutes: number; timer: unknown } | null = null
   /** How Klip's own windows got opened and stopped, for shortcut tips. Counts only, memory only. */
@@ -228,7 +241,7 @@ export class ProactiveService {
   /** A focus session (docs/12, section 3.4): other groups' bubbles wait, and drifting off gets a nudge sooner. */
   startFocus(minutes: unknown): Ok {
     if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 240) return { ok: false, error: 'Pick 1 to 240 minutes.' }
-    if (!this.active()) return { ok: false, error: 'Turn Tips on first.' }
+    if (!this.active()) return { ok: false, error: 'Turn the assistant on first.' }
     this.endFocus(false)
     // Whatever was waiting for a pause gives way to the session; a bubble already up stays until it goes.
     this.held = null
@@ -352,6 +365,7 @@ export class ProactiveService {
       return
     }
     if (!this.active()) return
+    this.deps.routineFiles?.reloadIfStale()
     const now = this.deps.now()
     const sys = this.deps.system()
     this.events = raw.events ?? []
@@ -484,12 +498,14 @@ export class ProactiveService {
 
   private matches(rs: readonly Recipe[], e: TriggerEvent): Recipe[] {
     const clock = localClock(this.deps.now())
-    return matchRecipes(rs, e, { state: this.currentState(), localMinutes: clock.minutes, day: clock.day, idleS: this.last?.idleS ?? 0, agentsWorking: this.agentsWorking() })
+    return matchRecipes(rs, e, { state: this.currentState(), localMinutes: clock.minutes, day: clock.day, dayOfMonth: Number(clock.date.slice(8, 10)), idleS: this.last?.idleS ?? 0, agentsWorking: this.agentsWorking() })
   }
 
   private allowed(r: Recipe): boolean {
     const now = this.deps.now()
     const clock = localClock(now)
+    // A routine file shows at most once a day (a wake can happen many times).
+    if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, clock.date)) return false
     return allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
       now,
       localDate: clock.date,
@@ -511,7 +527,8 @@ export class ProactiveService {
   }
 
   private fire(e: TriggerEvent): void {
-    for (const r of this.matches(this.focus ? [...this.recipes, FOCUS_DRIFT] : this.recipes, e)) {
+    const mine = [...this.recipes, ...(this.deps.routineFiles?.recipes() ?? [])]
+    for (const r of this.matches(this.focus ? [...mine, FOCUS_DRIFT] : mine, e)) {
       if (!this.allowed(r)) continue
       if (showsBubble(r) && attentionOf(r) === 'bubble' && this.gate(this.deps.now(), r) !== 'show') {
         if (!this.held || signalRank(signalOf(r)) > signalRank(signalOf(this.held.recipe))) this.held = { recipe: r, event: e, at: this.deps.now() }
@@ -540,6 +557,7 @@ export class ProactiveService {
   private offerable(then: ChoiceStep | null): boolean {
     if (then === null || then.do === 'mood' || then.do === 'timer') return true
     if (then.do === 'task' || then.do === 'glance') return Boolean(this.settings.helperId && this.deps.offRecord?.available(this.settings.helperId))
+    if (then.do === 'routine') return Boolean(this.settings.helperId && this.deps.offRecord?.available(this.settings.helperId) && this.deps.routineFiles?.has(then.id))
     if (!this.deps.steps) return false
     return evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false })).decision !== 'deny'
   }
@@ -614,6 +632,7 @@ export class ProactiveService {
     this.nudge = { id: `${r.id}:${now}`, recipeId: r.id, helperId: this.settings.helperId!, text, choices: choices.map((c) => c.label), expiresAt: now + NUDGE_MS, why: describeTrigger(r.when) }
     this.nudgeChoices = choices
     this.addRecent(this.nudge.id, text)
+    if (r.origin === 'file') this.deps.routineFiles?.markOffered(r.id, localClock(now).date)
     this.outcome(r.id, 'shown')
     this.nudgeTimer = this.deps.setTimer(() => this.closeNudge('ignored'), NUDGE_MS)
   }
@@ -660,18 +679,34 @@ export class ProactiveService {
   }
 
   /** A task that waits for the user's direction first: it has a placeholder, they haven't skipped the box, and it would be allowed. */
-  private asksFirst(then: ChoiceStep | null): then is Extract<ChoiceStep, { do: 'task' | 'glance' }> {
-    if (!then || (then.do !== 'task' && then.do !== 'glance') || then.ask === undefined) return false
+  private asksFirst(then: ChoiceStep | null): then is Extract<ChoiceStep, { do: 'task' | 'glance' | 'routine' }> {
+    if (!then || (then.do !== 'task' && then.do !== 'glance' && then.do !== 'routine') || then.ask === undefined) return false
     if (this.settings.skipDetails || !this.deps.details) return false
     return evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false })).decision === 'allow'
   }
 
-  private openDetails(n: NudgeView, then: Extract<ChoiceStep, { do: 'task' | 'glance' }>, choice: number): void {
+  private openDetails(n: NudgeView, then: Extract<ChoiceStep, { do: 'task' | 'glance' | 'routine' }>, choice: number): void {
     this.dropDetails(false)
     const now = this.deps.now()
     const req: DetailsRequest = { id: `details:${n.id}`, helperId: n.helperId, context: n.text, placeholder: then.ask!, expiresAt: now + DETAILS_MS }
     this.details = { req, recipeId: n.recipeId, then, choice, timer: this.deps.setTimer(() => this.cancelDetails(req.id), DETAILS_MS) }
     this.deps.details?.open()
+  }
+
+  /**
+   * "Run it now" on a routine file, from the panel. The user's click is the tap; the file must be
+   * the exact text they approved. It works with the proactive assistant off, on any agent that can run unsaved.
+   */
+  runRoutineFile(id: unknown, answers: unknown): Ok {
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
+    const text = typeof answers === 'string' ? answers.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '').slice(0, MAX_DETAILS_CHARS) : ''
+    const run = this.deps.routineFiles?.prompt(id, text, localClock(this.deps.now()).date) ?? null
+    if (!run) return { ok: false, error: 'Review and approve this routine first.' }
+    const helperId = this.settings.helperId ?? this.deps.helpers()[0]?.id ?? null
+    if (!helperId || !this.deps.offRecord?.available(helperId)) return { ok: false, error: 'This agent’s AI app can’t run a routine without saving the chat. Pick another in Settings → Agent.' }
+    if (this.deps.helpers().some((h) => h.id === helperId && h.busy)) return { ok: false, error: 'The agent is busy. Try again when it finishes.' }
+    const started = this.deps.offRecord.start(helperId, run.display, run.prompt, { glance: run.glance, show: true })
+    return started ? { ok: true } : { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac) if the routine looks at it.' }
   }
 
   /** The user's direction. Empty is fine: the tip starts as it is. Checked here, never trusted from the renderer. */
@@ -710,6 +745,12 @@ export class ProactiveService {
     const v = evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false }))
     if (v.decision !== 'allow') {
       this.outcome(recipeId, 'blocked')
+      return
+    }
+    if (then.do === 'routine') {
+      const run = this.deps.routineFiles?.prompt(then.id, direction, localClock(this.deps.now()).date) ?? null
+      const started = run ? (this.deps.offRecord?.start(helperId, run.display, run.prompt, { glance: run.glance, show: true }) ?? false) : false
+      this.outcome(recipeId, started ? 'ran' : 'failed')
       return
     }
     if (then.do === 'task' || then.do === 'glance') {
@@ -909,6 +950,8 @@ export class ProactiveService {
       shownToday: shownToday(this.counters, date),
       details: this.details?.req ?? null,
       focus: this.focus ? { endsAt: this.focus.endsAt, minutes: this.focus.minutes } : null,
+      routineFiles: this.deps.routineFiles?.views(date) ?? [],
+      routineFilesDir: this.deps.routineFiles?.dir ?? null,
     }
   }
 
@@ -951,6 +994,8 @@ function choiceLabel(s: ChoiceStep): string {
       return 'Ask'
     case 'glance':
       return 'Look'
+    case 'routine':
+      return 'Run it'
     default:
       return 'OK'
   }
@@ -968,6 +1013,7 @@ function loadRecipes(bodies: unknown[], log: (code: string) => void): Recipe[] {
   for (const b of bodies) {
     try {
       const r = parseRecipe(b)
+      if (RETIRED_IDS.has(r.id)) continue
       byId.set(r.id, withCurrentWords(r))
     } catch {
       log('recipe_invalid')

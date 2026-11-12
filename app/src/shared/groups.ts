@@ -18,7 +18,7 @@ export interface GroupInfo {
 }
 
 export const GROUPS: readonly GroupInfo[] = [
-  { id: 'hand', name: 'Helping hand', blurb: 'Spots work you repeat and offers to take over.', notices: 'how often you copy between apps, and browser tab titles for Inbox. Never what you copy.' },
+  { id: 'hand', name: 'Helping hand', blurb: 'Spots work you repeat and offers to take over.', notices: 'how often you copy between apps. Never what you copy.' },
   { id: 'productivity', name: 'Productivity', blurb: 'Keeps your day moving.', notices: 'when an agent finishes and, if you turn on your calendar, event times and video links.' },
   { id: 'focus', name: 'Focus', blurb: 'Protects deep work.', notices: 'which app and browser tab are in front, and whether your mic or camera is on.' },
   { id: 'health', name: 'Health', blurb: 'Looks after you.', notices: 'how long you’ve worked and the time of day.' },
@@ -33,7 +33,6 @@ export const DEFAULT_GROUPS: GroupSwitches = { hand: true, productivity: true, f
 /** Built-in tip id to its group. A tip that isn't here (the user's own) belongs to none. */
 export const GROUP_OF: Readonly<Record<string, GroupId>> = {
   'builtin-copy-loop': 'hand',
-  'builtin-inbox': 'hand',
   'builtin-stuck': 'hand',
   'builtin-explain-error': 'hand',
   'builtin-agent-finished': 'productivity',
@@ -52,7 +51,7 @@ export const GROUP_OF: Readonly<Record<string, GroupId>> = {
 
 /** What turning a group on enables when none of its tips is on yet. */
 export const STARTER_TIPS: Readonly<Record<GroupId, readonly string[]>> = {
-  hand: ['builtin-copy-loop', 'builtin-stuck', 'builtin-inbox'],
+  hand: ['builtin-copy-loop', 'builtin-stuck'],
   productivity: ['builtin-agent-finished', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'],
   focus: ['builtin-doomscroll', 'builtin-meeting-quiet'],
   health: ['builtin-focus-streak', 'builtin-wind-down'],

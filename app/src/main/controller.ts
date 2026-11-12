@@ -25,6 +25,7 @@ import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalM
 import { approvalPreview } from '@shared/approval-preview'
 import { declinedNotice, retryMessageId } from '@shared/retry'
 import { liveSteps } from '@shared/steps'
+import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
 import { isStudySeconds, studyPrompt } from '@shared/study'
 import { newActivityItem } from './activity-item'
 import { notePath, writeNote } from './notes'
@@ -52,6 +53,7 @@ import { Store, type ChatRecord } from './store'
 import { ModelCatalogs } from './models'
 import { AgentHooks, type HookAgent } from './proactive/hooks'
 import { OffRecordChats } from './proactive/off-record'
+import { RoutineFiles, realRoutineFs } from './routine-files'
 import { RecipeCards } from './proactive/recipe-cards'
 import { SensorHost } from './proactive/sensor-host'
 import { SignalWatcher } from './proactive/signals'
@@ -161,6 +163,7 @@ export class Controller {
   /** Proactive mode: nudges from what the user is doing. Its context is memory only. */
   readonly proactive: ProactiveService
   private offRecord: OffRecordChats
+  private routineFiles: RoutineFiles
   private recipeCards: RecipeCards
   private agentHooks: AgentHooks
   private hookStatus: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' } = { claude: 'unknown', codex: 'unknown' }
@@ -260,8 +263,10 @@ export class Controller {
     this.agentHooks = new AgentHooks(homedir(), join(data, 'bin', 'kirogo-signal'))
     this.hookStatus = { claude: this.agentHooks.status('claude'), codex: this.agentHooks.status('codex') }
     const steps = new StepRunner(realEffects(shell, homedir()))
+    this.routineFiles = new RoutineFiles(join(data, 'routines'), this.store, realRoutineFs, () => Date.now(), () => this.emit())
     this.proactive = new ProactiveService({
       store: this.store,
+      routineFiles: this.routineFiles,
       signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
       steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
       offRecord: {
@@ -979,8 +984,18 @@ export class Controller {
     }
     // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
     const study = isStudySeconds(o.study) ? o.study : null
-    const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true, ...(study ? { study } : {}) }
-    s.lastSend = { text, options: { crew: options.crew === true, glance: options.glance === true, ...(study ? { study } : {}) }, hadFiles: attachments.length > 0 }
+    const breakdown = o.breakdown === true && !study && o.glance !== true
+    const options: PromptOptions = { crew: o.crew === true && this.labs.crew, glance: o.glance === true, ...(study ? { study } : {}), ...(breakdown ? { breakdown } : {}) }
+    s.lastSend = { text, options: { crew: options.crew === true, glance: options.glance === true, ...(study ? { study } : {}), ...(breakdown ? { breakdown } : {}) }, hadFiles: attachments.length > 0 }
+    if (breakdown) {
+      // Not look-only by itself: what it may do follows the helper's own Remote control and approval setting,
+      // plus a few scrolls when Remote control is off. The prompt only says what to expect (tenet 3).
+      if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
+      const canAct = !s.record.lookOnly && s.record.guide !== true
+      const started = this.startTask(s, `Break this down: ${breakdownQuestion(text)}`, breakdownPrompt(text, canAct), { breakdown: true, attachments })
+      if (!started) this.chatAfterLook.delete(s.id)
+      return
+    }
     if (study) {
       // Look-only like a glance (the policy enforces it); the prompt asks for a watch and says what it can't know.
       if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
@@ -1012,7 +1027,7 @@ export class Controller {
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1053,6 +1068,7 @@ export class Controller {
       aborted: false,
       crew: kind.crew === true,
       glance: kind.glance === true,
+      breakdown: kind.breakdown === true,
       delegated: 0,
       approved: 0,
       typed: false,
@@ -1072,7 +1088,7 @@ export class Controller {
     const personality = parsePersonality(s.record.personality)
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
     const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.guide === true ? '(Guide mode: you cannot click, type, scroll or open apps. Look with observe_screen, then use point_at to show the user each control with a short caption, and wait for them to click it themselves. Observe again to see what they did.)\n' : ''}${s.record.lookOnly && !task.glance ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.guide === true ? '(Guide mode: you cannot click, type, scroll or open apps. Look with observe_screen, then use point_at to show the user each control with a short caption, and wait for them to click it themselves. Observe again to see what they did.)\n' : ''}${s.record.lookOnly && !task.glance && !task.breakdown ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     // A plain task may use the user's skills. "/name …" at the start calls one: the call goes
     // first so the CLI reads it as a command, and the rest of the message follows.
@@ -1176,12 +1192,16 @@ export class Controller {
   }
 
   /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */
-  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean }): boolean {
+  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean }): boolean {
     const s = this.sessions.get(helperId)
     if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false
     const agent = s.record.backend ?? this.setup.selected
     if (!this.offRecord.available(agent)) return false
-    return this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true }) !== null
+    // A routine's report is the point of it: when it ends, the chat comes up with the answer (like About my screen).
+    if (opts.show) this.chatAfterLook.add(s.id)
+    const started = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true }) !== null
+    if (!started) this.chatAfterLook.delete(s.id)
+    return started
   }
 
   /** propose_recipe from a helper's task: refuse what may not become a lasting rule, else ask with a card. */
@@ -1189,7 +1209,7 @@ export class Controller {
     const s = this.sessions.get(sessionId)
     const task = s?.task
     if (!s || !task) return { status: 'refused', error: 'NO_TASK: propose routines only while working on the user’s request.' }
-    if (!this.proactive.enabledOnce()) return { status: 'refused', error: 'RECIPES_OFF: the user hasn’t turned on proactive mode. Tell them it’s in Settings → Proactive.' }
+    if (!this.proactive.enabledOnce()) return { status: 'refused', error: 'RECIPES_OFF: the user hasn’t turned on proactive mode. Tell them it’s in Settings → Assistant.' }
     if (task.glance) return { status: 'refused', error: 'GLANCE_ONLY: a Glance can’t create routines.' }
     // What's on screen in an off-the-record task must not turn into a rule that outlives the wipe.
     if (task.offRecord) return { status: 'refused', error: 'OFF_RECORD: this task is off the record, so it can’t save routines.' }
@@ -1726,6 +1746,11 @@ export class Controller {
 
   private toggleQuickBar(): void {
     if (this.windows.quickBarVisible()) return this.hideQuickBar()
+    // Each time the bar opens it starts a new chat with the selected agent. newChat leaves an
+    // agent that is working alone (so a running task stays in view) and reuses a chat that is
+    // still empty, so opening and closing the bar never piles up blank chats. The old chat
+    // stays in the agent's chat list.
+    this.newChat(this.selectedId)
     this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
     // The user may have allowed Klip in System Settings since the last check.
     if (!this.screenAllowed() && !this.setup.checking) void this.refreshPermissions()
@@ -1777,6 +1802,45 @@ export class Controller {
 
   hushVoice(): void {
     this.voice.hush()
+  }
+
+  // ---- routine files (docs/16-routine-files.md) ------------------------------------
+
+  approveRoutineFile(id: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || typeof enable !== 'boolean') return { ok: false, error: 'Unknown routine.' }
+    return this.routineFiles.approve(id, enable)
+  }
+
+  setRoutineFileEnabled(id: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || typeof on !== 'boolean') return { ok: false, error: 'Unknown routine.' }
+    return this.routineFiles.setEnabled(id, on)
+  }
+
+  newRoutineFile(kind: unknown): { ok: true } | { ok: false; error: string } {
+    const r = this.routineFiles.create(kind)
+    return r.ok ? { ok: true } : r
+  }
+
+  reloadRoutineFiles(): void {
+    this.routineFiles.reload()
+  }
+
+  openRoutinesFolder(): void {
+    void shell.openPath(this.routineFiles.dir)
+  }
+
+  openRoutineFile(id: unknown): void {
+    const name = typeof id === 'string' ? this.routineFiles.fileName(id) : null
+    if (name) void shell.openPath(join(this.routineFiles.dir, name))
+  }
+
+  revealRoutineFile(id: unknown): void {
+    const name = typeof id === 'string' ? this.routineFiles.fileName(id) : null
+    if (name) shell.showItemInFolder(join(this.routineFiles.dir, name))
+  }
+
+  runRoutineFile(id: unknown, answers: unknown): { ok: true } | { ok: false; error: string } {
+    return this.proactive.runRoutineFile(id, answers)
   }
 
   /** Read aloud: one finished reply from an agent, looked up here so the renderer never chooses the text. */
@@ -1836,8 +1900,8 @@ export class Controller {
       desktopHolder: holder?.name,
       observeOnly: task?.glance === true || s?.record.lookOnly === true,
       guide: s?.record.guide === true,
-      // Only a look-only helper whose template says so may scroll (D42); never a Glance, never on the agent's word.
-      lookOnlyScroll: task?.glance !== true && template(s?.record.template)?.lookOnlyScroll === true,
+      // Only a look-only helper whose template says so, or a Break this down task the user started, may scroll (D42, D54); never a Glance, never on the agent's word.
+      lookOnlyScroll: task?.glance !== true && (task?.breakdown === true || template(s?.record.template)?.lookOnlyScroll === true),
       scrollsThisTask: task?.scrolls ?? 0,
       notesThisTask: task?.notesSaved ?? 0,
       notesApproved: task?.notesApproved === true,

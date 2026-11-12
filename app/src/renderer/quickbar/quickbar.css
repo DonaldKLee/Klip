@@ -309,6 +309,11 @@ body,
   rotate: 45deg;
 }
 
+.qb__plus[data-needs],
+.qb__menu-item[data-needs] .qb__menu-help {
+  color: var(--ask-text);
+}
+
 .qb__plus[data-suggest] {
   border-color: color-mix(in srgb, var(--hue-observe) 55%, transparent);
   color: var(--observe-text);

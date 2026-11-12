@@ -1,0 +1,292 @@
+/**
+ * Routine files on disk (docs/16-routine-files.md, D55). Reads the routines folder, keeps
+ * which version of each file the user approved, and hands the proactive service the recipes
+ * and prompts. The file format and every check on its contents are in shared/routine-file.ts.
+ *
+ * A file runs only if the user approved the exact text (a hash) and turned it on in Klip. A
+ * changed file, a new file, or a file written by another program is "not approved" until the
+ * user approves it again. This class never writes a file except a starter the user asked for.
+ */
+
+import { createHash } from 'node:crypto'
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { RoutineFileView } from '@shared/ipc'
+import { ID_RULE, ROUTINE_FILE_LIMITS, describeSchedule, parseRoutineFile, readInputs, recipeIdOf, routineCard, routineIdOf, routinePrompt, starterText, toRecipe, type RoutineFile } from '@shared/routine-file'
+import type { Recipe } from '@shared/recipes'
+
+/** The disk, as far as this class uses it. A fake in tests. */
+export interface RoutineFs {
+  /** Regular `.md` files only (never links, never folders): name, size, modified time. */
+  list(dir: string): { name: string; size: number; mtimeMs: number }[]
+  read(path: string): string
+  /** Fails if the file already exists. */
+  create(path: string, text: string): void
+  mkdir(dir: string): void
+}
+
+export const realRoutineFs: RoutineFs = {
+  list(dir) {
+    try {
+      return readdirSync(dir).flatMap((name) => {
+        if (!name.toLowerCase().endsWith('.md') || name.startsWith('.')) return []
+        const st = lstatSync(join(dir, name))
+        return st.isFile() && !st.isSymbolicLink() ? [{ name, size: st.size, mtimeMs: st.mtimeMs }] : []
+      })
+    } catch {
+      return []
+    }
+  },
+  read: (path) => readFileSync(path, 'utf8'),
+  create: (path, text) => writeFileSync(path, text, { flag: 'wx', mode: 0o600 }),
+  mkdir: (dir) => void mkdirSync(dir, { recursive: true, mode: 0o700 }),
+}
+
+export interface RoutineStore {
+  get<T>(key: string, fallback: T): T
+  set(key: string, value: unknown): void
+}
+
+interface Kept {
+  /** The hash of the text the user approved, or null. */
+  approved: string | null
+  enabled: boolean
+  /** The local date it was last offered, so it shows once a day. */
+  offeredOn: string | null
+}
+
+interface Item {
+  id: string
+  fileName: string
+  mtimeMs: number
+  size: number
+  hash: string
+  file: RoutineFile | null
+  error: string | null
+}
+
+export function routineHash(source: string): string {
+  return createHash('sha256').update(source.replace(/\r\n?/g, '\n').trim()).digest('hex').slice(0, 32)
+}
+
+function parseKept(v: unknown): Record<string, Kept> {
+  const out: Record<string, Kept> = {}
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out
+  for (const [id, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (routineIdOf(`${id}.md`) === null || typeof raw !== 'object' || raw === null) continue
+    const o = raw as Record<string, unknown>
+    out[id] = {
+      approved: typeof o.approved === 'string' && /^[a-f0-9]{32}$/.test(o.approved) ? o.approved : null,
+      enabled: o.enabled === true,
+      offeredOn: typeof o.offeredOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.offeredOn) ? o.offeredOn : null,
+    }
+  }
+  return out
+}
+
+type Ok = { ok: true } | { ok: false; error: string }
+
+export class RoutineFiles {
+  private items: Item[] = []
+  private kept: Record<string, Kept>
+  private lastScan = 0
+
+  constructor(
+    readonly dir: string,
+    private store: RoutineStore,
+    private disk: RoutineFs,
+    private now: () => number,
+    private changed: () => void,
+  ) {
+    this.kept = parseKept(store.get<unknown>('routineFiles', {}))
+    try {
+      this.disk.mkdir(dir)
+    } catch {
+      // The folder can't be made; the list is just empty.
+    }
+    this.scan()
+  }
+
+  /** Reads the folder again and tells the app if anything changed. */
+  reload(): void {
+    if (this.scan()) this.changed()
+  }
+
+  /** Reads the folder. A file is re-read only if its size or time changed. True if the list is different. */
+  private scan(): boolean {
+    this.lastScan = this.now()
+    const before = JSON.stringify(this.items.map((i) => [i.id, i.hash, i.error]))
+    const found = this.disk.list(this.dir).slice(0, ROUTINE_FILE_LIMITS.files)
+    const next: Item[] = []
+    for (const f of found) {
+      const id = routineIdOf(f.name)
+      // A .md file that can't be a routine is listed with the reason, not silently ignored.
+      if (id === null) {
+        next.push({ id: f.name, fileName: f.name, mtimeMs: f.mtimeMs, size: f.size, hash: '', file: null, error: ID_RULE })
+        continue
+      }
+      const old = this.items.find((i) => i.fileName === f.name)
+      if (old && old.mtimeMs === f.mtimeMs && old.size === f.size) {
+        next.push(old)
+        continue
+      }
+      if (f.size > ROUTINE_FILE_LIMITS.bytes) {
+        next.push({ id, fileName: f.name, mtimeMs: f.mtimeMs, size: f.size, hash: '', file: null, error: `The file is over ${ROUTINE_FILE_LIMITS.bytes / 1024} KB.` })
+        continue
+      }
+      try {
+        const source = this.disk.read(join(this.dir, f.name))
+        const parsed = parseRoutineFile(id, source)
+        let error = parsed.ok ? null : parsed.error
+        // The recipe is built once here, so a file that can't make one is invalid now and can never throw later.
+        if (parsed.ok) {
+          try {
+            toRecipe(parsed.file, true, 0)
+          } catch (e) {
+            error = e instanceof Error ? e.message : 'Klip can’t schedule this file.'
+          }
+        }
+        next.push({ id, fileName: f.name, mtimeMs: f.mtimeMs, size: f.size, hash: routineHash(source), file: parsed.ok && error === null ? parsed.file : null, error })
+      } catch {
+        next.push({ id, fileName: f.name, mtimeMs: f.mtimeMs, size: f.size, hash: '', file: null, error: 'Klip couldn’t read this file.' })
+      }
+    }
+    this.items = next.sort((a, b) => a.id.localeCompare(b.id))
+    return JSON.stringify(this.items.map((i) => [i.id, i.hash, i.error])) !== before
+  }
+
+  /** Re-scan at most every 10 seconds; called from the service's tick. */
+  reloadIfStale(): void {
+    if (this.now() - this.lastScan >= 10_000) this.reload()
+  }
+
+  private status(i: Item): RoutineFileView['status'] {
+    if (!i.file) return 'invalid'
+    const k = this.kept[i.id]
+    if (!k || k.approved === null) return 'new'
+    if (k.approved !== i.hash) return 'changed'
+    return k.enabled ? 'ready' : 'off'
+  }
+
+  private save(): void {
+    this.store.set('routineFiles', this.kept)
+  }
+
+  views(date: string): RoutineFileView[] {
+    return this.items.map((i) => {
+      const f = i.file
+      const inputs = f ? readInputs(f) : []
+      return {
+        id: i.id,
+        fileName: i.fileName,
+        name: f?.name ?? i.id,
+        status: this.status(i),
+        error: i.error,
+        schedule: f ? describeSchedule(f.schedule) : '',
+        desktop: f?.desktop ?? 'look',
+        lines: f ? routineCard(f) : [],
+        inputs: Array.isArray(inputs) ? inputs.map((x) => x.question) : [],
+        offeredToday: this.kept[i.id]?.offeredOn === date,
+      }
+    })
+  }
+
+  /** Recipes for the files that are approved and on. Everything else is invisible to the matcher. */
+  recipes(): Recipe[] {
+    return this.items.flatMap((i) => {
+      if (!i.file || this.status(i) !== 'ready') return []
+      try {
+        return [toRecipe(i.file, true, 0)]
+      } catch {
+        return []
+      }
+    })
+  }
+
+  private byRecipe(recipeId: string): Item | undefined {
+    return this.items.find((i) => recipeIdOf(i.id) === recipeId)
+  }
+
+  /** At most once a day per file (a wake can happen many times a day). */
+  mayOffer(recipeId: string, date: string): boolean {
+    const i = this.byRecipe(recipeId)
+    return !i || this.kept[i.id]?.offeredOn !== date
+  }
+
+  markOffered(recipeId: string, date: string): void {
+    const i = this.byRecipe(recipeId)
+    const k = i ? this.kept[i.id] : undefined
+    if (!i || !k) return
+    k.offeredOn = date
+    this.save()
+  }
+
+  /** Whether this file can be run now: valid, and the text is the text the user approved. */
+  runnable(id: string): boolean {
+    const i = this.items.find((x) => x.id === id)
+    return Boolean(i?.file) && ['ready', 'off'].includes(this.status(i!))
+  }
+
+  /**
+   * The text to send for a run, or null if the file isn't approved. "Run it now" works on an
+   * approved file even if it's switched off; a changed or new file never runs.
+   */
+  prompt(id: string, answers: string, today: string): { display: string; prompt: string; glance: boolean } | null {
+    const i = this.items.find((x) => x.id === id)
+    if (!i?.file || !this.runnable(id)) return null
+    return { display: `Routine: ${i.file.name}${answers.trim() ? ` (${answers.trim().slice(0, 120)})` : ''}`, prompt: routinePrompt(i.file, answers, today), glance: i.file.desktop === 'look' }
+  }
+
+  has(id: string): boolean {
+    return this.items.some((x) => x.id === id && x.file !== null)
+  }
+
+  /** The user approved this exact text. `enable` also switches it on. */
+  approve(id: string, enable: boolean): Ok {
+    const i = this.items.find((x) => x.id === id)
+    if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
+    this.kept[id] = { approved: i.hash, enabled: enable, offeredOn: this.kept[id]?.offeredOn ?? null }
+    this.save()
+    this.changed()
+    return { ok: true }
+  }
+
+  setEnabled(id: string, on: boolean): Ok {
+    const i = this.items.find((x) => x.id === id)
+    const k = this.kept[id]
+    if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
+    if (on && (!k || k.approved !== i.hash)) return { ok: false, error: 'Review and approve this routine first.' }
+    if (!k) return { ok: true }
+    k.enabled = on
+    this.save()
+    this.changed()
+    return { ok: true }
+  }
+
+  /** A starter file the user asked for. Never overwrites. */
+  create(kind: unknown): Ok & { id?: string } {
+    if (kind !== 'daily' && kind !== 'weekly') return { ok: false, error: 'Unknown starter.' }
+    const base = kind === 'daily' ? 'morning-check' : 'weekly-agenda'
+    try {
+      this.disk.mkdir(this.dir)
+    } catch {
+      // If the folder is gone and can't be made, the create below fails with the usual message.
+    }
+    for (let n = 1; n <= 50; n++) {
+      const id = n === 1 ? base : `${base}-${n}`
+      if (this.items.some((x) => x.id === id)) continue
+      try {
+        this.disk.create(join(this.dir, `${id}.md`), starterText(id, kind))
+      } catch {
+        continue
+      }
+      this.reload()
+      return { ok: true, id }
+    }
+    return { ok: false, error: 'Klip couldn’t make a new file in the routines folder.' }
+  }
+
+  fileName(id: string): string | null {
+    return this.items.find((x) => x.id === id)?.fileName ?? null
+  }
+}

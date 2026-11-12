@@ -754,7 +754,7 @@ interface ProactiveView {
 - A thin bar shows the 20 s countdown. With Reduce Motion, there's no slide-in and the bar is static text ("Hides in 20 s").
 - Mood: `glow` brightens the tint, `droop` lowers the ghost 6 points and slows its bob, `sleepy` half-closes the eyes, `cheer` plays the existing `done` bounce. These are idle visuals only. The ghost state machine is untouched, so a working helper still shows only real work (tenet 1).
 
-### 13.2 Settings → Tips (`panel/Proactive.tsx`)
+### 13.2 Settings → Assistant → Suggestions (`panel/Proactive.tsx`; called Tips before D55)
 
 > Superseded in layout by [docs/12](12-proactive-settings-and-motion.md): one master switch, five groups (Helping hand, Productivity, Focus, Health, Shortcut tips), a three-way "How often", and everything rarely touched under Advanced. The pact, quiet hours, distracting sites, calendar and agent hooks below still exist, now inside those groups. The text below describes the first version.
 
@@ -797,7 +797,7 @@ Agent finished, Copying by hand, Focus streak and Doomscroll ship on; the user t
 | Stuck? | `state` `idle` for 3, `from` `focused` | | say "Stuck? Want a fresh pair of eyes?", choice "Look at my screen" (`glance` "What might I be stuck on? One or two suggestions.") | 60 min |
 | Doomscroll | `state` `distracted` for 25 | `agents` working false | say "That's 25 minutes. Even I'm bored." | 1 day |
 | Agent still going | `state` `distracted` for 5 | `agents` working true | say "Your agent's still working. Back in 5?" | 30 min |
-| Inbox | `title` browsers "inbox (" | `between` 09:00–18:00 | say "Inbox is open. Triage it with me after this?", choice "Triage" (`task` "Help me triage my inbox in the browser. Ask before archiving or sending anything.") | 1 day |
+| ~~Inbox~~ | Removed. It guessed from a browser tab title. `builtin-inbox` is in `RETIRED_IDS`, so a stored copy is not loaded back. | | | |
 | Wind down | `state` `winding_down` for 30 | | mood `sleepy`; say "It's late. Save your work?" | 1 day |
 | Meeting quiet (phase D) | `meeting` `start` | | `shortcut` (user picks one that turns on Do Not Disturb), mood `sleepy` | 5 min |
 | Meeting soon (phase D) | `calendar` 3 | | say "Your next meeting starts in {nextEventIn}.", choice "Open link" (`open` `eventLink`) | 5 min |

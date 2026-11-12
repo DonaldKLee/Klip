@@ -41,6 +41,8 @@ export type Condition =
   | { if: 'days'; days: Weekday[] }
   | { if: 'idleAtLeast'; seconds: number }
   | { if: 'agents'; working: boolean }
+  /** Day of the month, 1 to 28 (monthly routine files). */
+  | { if: 'dayOfMonth'; day: number }
 
 /** `eventLink`: the next calendar event's video link, read when it runs and never stored. */
 export type Target = { kind: 'url'; url: string } | { kind: 'file'; path: string } | { kind: 'app'; bundleId: string } | { kind: 'eventLink' }
@@ -56,6 +58,8 @@ export type Step =
   /** `ask`: before it starts, a box for the user's own direction; this is its placeholder. */
   | { do: 'task'; prompt: string; ask?: string }
   | { do: 'glance'; question: string; ask?: string }
+  /** Run a routine file (shared/routine-file.ts) by id. Main looks up its text; the recipe never carries it. `ask`: the box's placeholder when the file has blanks to fill in. */
+  | { do: 'routine'; id: string; ask?: string }
 
 export type ChoiceStep = Exclude<Step, { do: 'say' }>
 
@@ -75,7 +79,7 @@ export interface Recipe {
   cooldownMin: number
   /** Set only by the user, on the recipe card or in the form. Never by a proposal. */
   auto: boolean
-  origin: 'builtin' | 'taught' | 'form'
+  origin: 'builtin' | 'taught' | 'form' | 'file'
   createdAt: number
 }
 
@@ -183,7 +187,7 @@ function trigger(v: unknown): Trigger {
 
 function condition(v: unknown): Condition {
   const o = obj(v, 'condition')
-  switch (oneOf(o.if, 'if', ['state', 'notState', 'between', 'days', 'idleAtLeast', 'agents'] as const)) {
+  switch (oneOf(o.if, 'if', ['state', 'notState', 'between', 'days', 'idleAtLeast', 'agents', 'dayOfMonth'] as const)) {
     case 'state':
       return { if: 'state', is: states(o.is, 'is') }
     case 'notState':
@@ -197,6 +201,8 @@ function condition(v: unknown): Condition {
     case 'agents':
       if (typeof o.working !== 'boolean') throw new Invalid('working must be true or false')
       return { if: 'agents', working: o.working }
+    case 'dayOfMonth':
+      return { if: 'dayOfMonth', day: int(o, 'day', 1, 28) }
   }
 }
 
@@ -236,7 +242,7 @@ function choiceStep(v: unknown): ChoiceStep {
 
 function step(v: unknown, allowSay = true): Step {
   const o = obj(v, 'step')
-  const kinds = allowSay ? (['say', 'mood', 'timer', 'open', 'shortcut', 'task', 'glance'] as const) : (['mood', 'timer', 'open', 'shortcut', 'task', 'glance'] as const)
+  const kinds = allowSay ? (['say', 'mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'routine'] as const) : (['mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'routine'] as const)
   switch (oneOf(o.do, 'do', kinds)) {
     case 'say': {
       const s: Step = { do: 'say', text: text(o, 'text', RECIPE_LIMITS.say) }
@@ -263,6 +269,11 @@ function step(v: unknown, allowSay = true): Step {
       return { do: 'task', prompt: text(o, 'prompt', RECIPE_LIMITS.prompt), ...askOf(o) }
     case 'glance':
       return { do: 'glance', question: text(o, 'question', RECIPE_LIMITS.prompt), ...askOf(o) }
+    case 'routine': {
+      const id = o.id
+      if (typeof id !== 'string' || !ID_RE.test(id)) throw new Invalid('id is invalid')
+      return { do: 'routine', id, ...askOf(o) }
+    }
   }
 }
 
@@ -291,7 +302,7 @@ export function parseRecipe(v: unknown): Recipe {
   if (typeof o.enabled !== 'boolean' || typeof o.auto !== 'boolean') throw new Invalid('enabled and auto must be true or false')
   const createdAt = o.createdAt
   if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt < 0) throw new Invalid('createdAt is invalid')
-  return { id, ...body(o), enabled: o.enabled, auto: o.auto, origin: oneOf(o.origin, 'origin', ['builtin', 'taught', 'form'] as const), createdAt }
+  return { id, ...body(o), enabled: o.enabled, auto: o.auto, origin: oneOf(o.origin, 'origin', ['builtin', 'taught', 'form', 'file'] as const), createdAt }
 }
 
 /**
@@ -309,7 +320,7 @@ export function errorOf(err: unknown): string {
 /** Steps that send a prompt to a model (and so cost tokens). */
 export function costsTokens(s: Step | ChoiceStep | null): boolean {
   if (!s) return false
-  if (s.do === 'task' || s.do === 'glance') return true
+  if (s.do === 'task' || s.do === 'glance' || s.do === 'routine') return true
   if (s.do === 'say') return (s.choices ?? []).some((c) => costsTokens(c.then))
   return false
 }
@@ -324,7 +335,7 @@ export function isExternal(s: Step | ChoiceStep | null): boolean {
 
 /** Whether a step must wait for a tap. Token steps and event links always do; other external ones unless the user ticked "without asking". */
 export function needsTap(s: Step | ChoiceStep, r: Pick<Recipe, 'auto'>): boolean {
-  if (s.do === 'task' || s.do === 'glance') return true
+  if (s.do === 'task' || s.do === 'glance' || s.do === 'routine') return true
   if (s.do === 'open' && s.target.kind === 'eventLink') return true
   if (s.do === 'open' || s.do === 'shortcut') return !r.auto
   return false
@@ -354,6 +365,8 @@ export interface MatchContext {
   state: ActivityState
   localMinutes: number
   day: Weekday
+  /** 1 to 31. Without it a dayOfMonth condition never holds. */
+  dayOfMonth?: number
   idleS: number
   agentsWorking: number
 }
@@ -395,10 +408,12 @@ function conditionHolds(c: Condition, ctx: MatchContext): boolean {
       return ctx.idleS >= c.seconds
     case 'agents':
       return ctx.agentsWorking > 0 === c.working
+    case 'dayOfMonth':
+      return ctx.dayOfMonth === c.day
   }
 }
 
-const ORIGIN_RANK = { taught: 0, form: 1, builtin: 2 } as const
+const ORIGIN_RANK = { taught: 0, form: 1, file: 2, builtin: 3 } as const
 
 /** Enabled recipes whose trigger matches and whose conditions all hold, taught ones first. */
 export function matchRecipes(recipes: readonly Recipe[], e: TriggerEvent, ctx: MatchContext): Recipe[] {
@@ -490,6 +505,8 @@ function describeCondition(c: Condition): string {
       return `Only after you’ve been idle ${c.seconds >= 60 ? `${Math.round(c.seconds / 60)} minute${c.seconds >= 120 ? 's' : ''}` : `${c.seconds} seconds`}`
     case 'agents':
       return c.working ? 'Only while an agent is working' : 'Only when no agent is working'
+    case 'dayOfMonth':
+      return `Only on day ${c.day} of the month`
   }
 }
 
@@ -508,6 +525,8 @@ export function conditionClause(c: Condition): string {
       return `you’ve been idle ${c.seconds >= 60 ? `${Math.round(c.seconds / 60)} minute${c.seconds >= 120 ? 's' : ''}` : `${c.seconds} seconds`}`
     case 'agents':
       return c.working ? 'an agent is working' : 'no agent is working'
+    case 'dayOfMonth':
+      return `it’s day ${c.day} of the month`
   }
 }
 export function targetWord(t: Target): string {
@@ -534,6 +553,8 @@ export function describeStep(s: Step | ChoiceStep, r: Pick<Recipe, 'auto'>): str
       return `Ask the helper: “${s.prompt}” (only when you tap; uses your AI app)`
     case 'glance':
       return `Look at your screen and answer: “${s.question}” (only when you tap; sends a screenshot to your AI app)`
+    case 'routine':
+      return `Run the routine file “${s.id}” (only when you tap; uses your AI app)`
   }
 }
 

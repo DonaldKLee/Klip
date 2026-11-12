@@ -38,6 +38,7 @@ export function Shortcuts({ snap }: { snap: AppSnapshot | null }) {
       items: [
         ['Pick agent 1 to 5', '⌘1 – ⌘5'],
         ['Ask about my screen', '⌘G'],
+        ['Break this down into a specs doc', '⌘B'],
         ['Remote control on or off', '⌘R'],
       ],
     },

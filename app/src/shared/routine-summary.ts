@@ -43,6 +43,8 @@ function stepPhrase(s: Recipe['steps'][number]): string {
       return 'offers to ask an agent something'
     case 'glance':
       return 'offers to look at your screen'
+    case 'routine':
+      return 'offers to run the routine'
   }
 }
 

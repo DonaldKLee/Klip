@@ -14,25 +14,27 @@
  * - Team up (crew, Labs): the helper leads, and may hand parts of the task to other helpers.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
+import { visibleTools, type ToolId } from '@shared/tools'
 import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
 import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { CloseIcon, CrewIcon, ExpandIcon, EyeIcon, MicIcon, PlusIcon, SendIcon, StopIcon, TimerIcon } from '../shared/icons'
+import { CloseIcon, ExpandIcon, MicIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
+import { ToolIcon } from '../shared/ToolIcon'
 import { isReady } from '../shared/setup'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { AttachmentChips } from '../shared/AttachmentChips'
-import { RemoteToggle, missingPermissions, remoteOn, toggleRemote } from '../shared/RemoteToggle'
+import { missingPermissions, remoteNeeds, remoteOn, toggleRemote } from '../shared/RemoteToggle'
 import { useAttachments } from '../shared/useAttachments'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText } from '../shared/useMood'
 
-type Mode = 'task' | 'glance' | 'study' | 'crew'
+type Mode = 'task' | 'glance' | 'study' | 'crew' | 'breakdown'
 
 export function QuickBar() {
   const snap = useSnapshot()
@@ -47,7 +49,7 @@ export function QuickBar() {
     plusRef.current?.focus()
   }
   useEffect(() => {
-    if (menuOpen) requestAnimationFrame(() => document.querySelector<HTMLElement>('#qb-modes-menu [role="menuitemradio"]')?.focus())
+    if (menuOpen) requestAnimationFrame(() => document.querySelector<HTMLElement>('#qb-modes-menu [role="menuitemcheckbox"]')?.focus())
   }, [menuOpen])
   const [sent, setSent] = useState<{ id: string; at: number } | null>(null)
   const [sending, setSending] = useState(false)
@@ -67,9 +69,10 @@ export function QuickBar() {
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
   sendRef.current = async (text: string) => {
     const t = text.trim()
-    if ((!t && att.files.length === 0) || !target || sending || !ready) return
+    // Break this down needs no words: with none, it takes apart what is on the screen.
+    if ((!t && att.files.length === 0 && mode !== 'breakdown') || !target || sending || !ready) return
     // Looking needs macOS first. The question stays in the box for when the user comes back.
-    const needs = snap && (mode === 'glance' || mode === 'study') ? missingPermissions(snap)[0] : undefined
+    const needs = snap && (mode === 'glance' || mode === 'study' || mode === 'breakdown') ? missingPermissions(snap)[0] : undefined
     if (needs) {
       void window.kirogo.openPermissionSettings(needs)
       return
@@ -79,7 +82,7 @@ export function QuickBar() {
       const at = Date.now() - 50
       const looking = mode === 'glance' || mode === 'study'
       const attachments = att.files.length && !looking ? await att.payload() : undefined
-      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}) })
+      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', breakdown: mode === 'breakdown', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}) })
       setSent({ id: target.id, at })
       setDraft('')
       att.clear()
@@ -177,6 +180,9 @@ export function QuickBar() {
     } else if (meta && e.key.toLowerCase() === 'g') {
       e.preventDefault()
       setMode((m) => (m === 'glance' ? 'task' : 'glance'))
+    } else if (meta && e.key.toLowerCase() === 'b') {
+      e.preventDefault()
+      setMode((m) => (m === 'breakdown' ? 'task' : 'breakdown'))
     } else if (meta && e.key.toLowerCase() === 'r' && snap && target) {
       e.preventDefault()
       remote()
@@ -212,6 +218,8 @@ export function QuickBar() {
         ? `${name} is working. Add a next step`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
+          : mode === 'breakdown'
+            ? `What should ${name} break down? Or just press Return for the whole screen`
           : mode === 'study'
             ? `What should ${name} learn from the next ${studySeconds} seconds?`
           : mode === 'crew'
@@ -223,13 +231,21 @@ export function QuickBar() {
   const holder = snap.desktopHolderId ? sessions.find((s) => s.id === snap.desktopHolderId) : undefined
   // A question about "this" or "here" is probably about the screen: offer that mode.
   const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
-  // Other ways to ask, behind the +. Each says in a line how it differs.
-  const modes: { id: Exclude<Mode, 'task'>; name: string; help: string; Icon: () => ReactNode; key?: string; look?: boolean }[] = [
-    { id: 'glance', name: 'About my screen', help: 'Takes one look at your screen now and answers. It can’t click or type.', Icon: EyeIcon, key: '⌘G', look: true },
-    { id: 'study', name: 'Study this', help: `Watches your screen for 15 to 60 seconds while you show it something, then explains it. ${STUDY_LIMIT}`, Icon: TimerIcon, look: true },
-    ...(snap.labs.crew ? [{ id: 'crew' as const, name: 'Team up', help: 'This agent leads and can hand parts of the task to your other agents.', Icon: CrewIcon, key: '⌘E' }] : []),
-  ]
-  const active = modes.find((m) => m.id === mode) ?? null
+  // The same tools, names and one-liners as the chat's + menu (shared/tools.ts), behind the +.
+  const tools = visibleTools(snap.labs.crew)
+  const KEYS: Partial<Record<ToolId, string>> = { remote: '⌘R', glance: '⌘G', breakdown: '⌘B', crew: '⌘E' }
+  const remoteIsOn = target ? remoteOn(snap, target) : false
+  const guideIsOn = target?.guide === true
+  const needsText = target ? remoteNeeds(snap, target) : null
+  const isOn = (id: ToolId): boolean => (id === 'remote' ? remoteIsOn && mode !== 'glance' && mode !== 'study' : id === 'guide' ? guideIsOn : mode === id)
+  const pickTool = (id: ToolId) => {
+    if (id === 'remote') remote()
+    else if (id === 'guide') {
+      if (target) void window.kirogo.setGhostGuide(target.id, !target.guide)
+    } else setMode((cur) => (cur === id ? 'task' : id))
+  }
+  // What is on shows as a chip beside the +; click one to turn it off.
+  const chips = tools.filter((t) => isOn(t.id))
 
   return (
     <div
@@ -294,7 +310,7 @@ export function QuickBar() {
           type="button"
           className="btn btn--primary btn--icon qb__send"
           aria-label={`Send to ${name}`}
-          disabled={!ready || sending || (!shown.trim() && !dictation.listening)}
+          disabled={!ready || sending || (!shown.trim() && !dictation.listening && mode !== 'breakdown')}
           onClick={() => {
             if (dictation.listening) {
               autoSend.current = true
@@ -324,15 +340,13 @@ export function QuickBar() {
             </button>
           ))}
         </div>
-        <div className="qb__modes" role="group" aria-label="Mode">
-          {target && <RemoteToggle snap={snap} session={target} className="qb__mode qb__mode--remote" off={mode === 'glance' || mode === 'study'} onToggle={remote} />}
-          {/* The mode in use shows as a chip; click it to go back to a plain message. */}
-          {active && (
-            <button type="button" className={`qb__mode qb__mode--chip${active.look ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${active.name} is on. Click to turn it off.`} onClick={() => setMode('task')}>
-              <active.Icon /> {active.name}
+        <div className="qb__modes" role="group" aria-label="Tools that are on">
+          {chips.map((t) => (
+            <button key={t.id} type="button" className={`qb__mode qb__mode--chip${t.id === 'glance' || t.id === 'study' ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${t.name} is on. Click to turn it off.`} onClick={() => pickTool(t.id)}>
+              <ToolIcon id={t.id} /> {t.name}
               <CloseIcon />
             </button>
-          )}
+          ))}
           <button
             ref={plusRef}
             type="button"
@@ -340,9 +354,10 @@ export function QuickBar() {
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="qb-modes-menu"
-            aria-label="More ways to ask"
-            title="More ways to ask"
-            data-suggest={suggestScreen && !active ? true : undefined}
+            aria-label={chips.length ? 'Tools, some are on' : 'Tools'}
+            title="Remote control, Guide me and other ways to ask"
+            data-needs={needsText && !remoteIsOn ? true : undefined}
+            data-suggest={suggestScreen && chips.length === 0 ? true : undefined}
             onClick={() => setMenuOpen((o) => !o)}
           >
             <PlusIcon />
@@ -357,7 +372,7 @@ export function QuickBar() {
           role="menu"
           aria-label="Ways to ask"
           onKeyDown={(e) => {
-            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
             const i = items.indexOf(document.activeElement as HTMLElement)
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
@@ -369,28 +384,29 @@ export function QuickBar() {
             }
           }}
         >
-          {modes.map((m) => (
+          {tools.map((t) => (
             <button
-              key={m.id}
+              key={t.id}
               type="button"
-              role="menuitemradio"
-              aria-checked={mode === m.id}
+              role="menuitemcheckbox"
+              aria-checked={isOn(t.id)}
               className="qb__menu-item"
-              data-look={m.look || undefined}
+              data-look={t.id === 'glance' || t.id === 'study' ? true : undefined}
+              data-needs={t.id === 'remote' && needsText ? true : undefined}
               onClick={() => {
-                setMode((cur) => (cur === m.id ? 'task' : m.id))
+                pickTool(t.id)
                 closeMenu()
               }}
             >
               <span className="qb__menu-icon">
-                <m.Icon />
+                <ToolIcon id={t.id} />
               </span>
               <span className="qb__menu-text">
                 <span className="qb__menu-name">
-                  {m.name}
-                  {m.key && <kbd>{m.key}</kbd>}
+                  {t.name}
+                  {KEYS[t.id] && <kbd>{KEYS[t.id]}</kbd>}
                 </span>
-                <span className="qb__menu-help">{m.help}</span>
+                <span className="qb__menu-help">{t.id === 'remote' && needsText ? needsText : t.help}</span>
               </span>
             </button>
           ))}

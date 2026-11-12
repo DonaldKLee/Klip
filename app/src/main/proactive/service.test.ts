@@ -10,6 +10,8 @@ import { EMPTY_PREFS } from '@shared/prefs-memory'
 import { Store } from '../store'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import { DETAILS_MS, ProactiveService, type ProactiveStore } from './service'
+import { RoutineFiles, type RoutineFs } from '../routine-files'
+import { formatRoutineFile, templateFile } from '@shared/routine-file'
 
 // 10:00 on a weekday, local time: outside the default quiet hours (22:00 to 08:00).
 const T0 = new Date(2026, 10, 2, 10, 0, 0).getTime()
@@ -59,10 +61,11 @@ class MemoryStore implements ProactiveStore {
 interface Extras {
   shortcuts?: { panel: string | null; hideAll: string | null; stopAll: string | null }
   details?: { opened: number; closed: number }
-  offRecord?: { available: boolean; started: { display: string; glance: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
+  offRecord?: { available: boolean; started: { display: string; glance: boolean; show?: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
   signals?: { working: number; wiped: number }
   steps?: { ran: { step: unknown; link: string | null }[] }
   idleS?: { value: number }
+  routineFiles?: RoutineFiles
 }
 
 function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
@@ -82,10 +85,11 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
     system: () => ({ idleS: x.idleS?.value ?? 8, locked: false }),
     excludePids: () => [],
     log: () => {},
+    routineFiles: x.routineFiles,
     offRecord: x.offRecord && {
       available: () => x.offRecord!.available,
       start: (id, display, _prompt, o) => {
-        x.offRecord!.started.push({ display, glance: o.glance })
+        x.offRecord!.started.push({ display, glance: o.glance, show: o.show })
         x.offRecord!.messages[id] = [...(x.offRecord!.messages[id] ?? []), { id: `m${now}`, role: 'user', text: display, at: now }]
         return true
       },
@@ -647,7 +651,7 @@ describe('watching YouTube', () => {
     }
     it('needs Tips on and a sensible length', () => {
       const h = harness()
-      expect(h.service.startFocus(25)).toEqual({ ok: false, error: 'Turn Tips on first.' })
+      expect(h.service.startFocus(25)).toEqual({ ok: false, error: 'Turn the assistant on first.' })
       h.turnOn()
       for (const bad of [0, 241, 2.5, '25', null, Number.NaN]) expect(h.service.startFocus(bad), String(bad)).toMatchObject({ ok: false })
       expect(h.service.view().focus).toBeNull()
@@ -1028,5 +1032,149 @@ describe('watching agents', () => {
     h.work(5, { app: CHROME })
     expect(h.service.view().nudge).toBeNull()
     expect(h.service.view().cue).toBeNull()
+  })
+})
+
+describe('routine files in the service', () => {
+  const off = () => ({ available: true, started: [] as { display: string; glance: boolean; prompt?: string }[], wiped: 0, messages: {} as Record<string, { id: string; role: 'user'; text: string; at: number }[]> })
+
+  /** A routines folder in memory. `files` maps a file name to its text. */
+  function folder(files: Record<string, string>) {
+    const fs: RoutineFs = {
+      list: () => Object.entries(files).map(([name, text], i) => ({ name, size: text.length, mtimeMs: 1000 + i + text.length })),
+      read: (path) => files[path.split('/').at(-1)!]!,
+      create: () => {},
+      mkdir: () => {},
+    }
+    const store = new MemoryStore()
+    return { files, rf: new RoutineFiles('/routines', store, fs, () => T0, () => {}) }
+  }
+
+  /** A weekday file that is due two minutes after the clock starts. */
+  const due = (extra = '') => formatRoutineFile({ ...templateFile('due', 'daily'), schedule: { kind: 'daily', at: '10:02' } }) + extra
+
+  it('an approved, switched-on file offers itself at its time, and Run it starts an off-the-record task with the file’s text', () => {
+    const { rf } = folder({ 'due.md': due() })
+    expect(rf.approve('due', true)).toEqual({ ok: true })
+    const o = off()
+    const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
+    h.turnOn()
+    h.untilNudge(5)
+    const n = h.service.view().nudge!
+    expect(n.text).toBe('Morning check is due.')
+    expect(n.choices).toEqual(['Run it', 'Not now'])
+    h.service.choose(n.id, 0)
+    expect(o.started).toHaveLength(1)
+    expect(o.started[0]).toMatchObject({ display: 'Routine: Morning check', glance: true })
+  })
+
+  it('a file that was never approved, or was changed after approval, or switched off, does nothing', () => {
+    for (const make of [
+      () => {
+        const f = folder({ 'due.md': due() })
+        return f.rf
+      },
+      () => {
+        const f = folder({ 'due.md': due() })
+        f.rf.approve('due', true)
+        f.files['due.md'] = due('\n## Never\n- Anything else.\n')
+        f.rf.reload()
+        return f.rf
+      },
+      () => {
+        const f = folder({ 'due.md': due() })
+        f.rf.approve('due', false)
+        return f.rf
+      },
+    ]) {
+      const rf = make()
+      const h = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf })
+      h.turnOn()
+      h.work(5)
+      expect(h.service.view().nudge).toBeNull()
+    }
+  })
+
+  it('shows once a day, and the file’s own views report it', () => {
+    const { rf } = folder({ 'due.md': due() })
+    rf.approve('due', true)
+    const h = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf })
+    h.turnOn()
+    h.untilNudge(5)
+    expect(h.service.view().routineFiles[0]).toMatchObject({ id: 'due', status: 'ready', offeredToday: true })
+    expect(rf.mayOffer('file-due', '2026-11-02')).toBe(false)
+    expect(rf.mayOffer('file-due', '2026-11-03')).toBe(true)
+  })
+
+  it('asks the file’s blanks in the box, and puts the answer in the prompt', () => {
+    const text = formatRoutineFile({ ...templateFile('due', 'weekly'), schedule: { kind: 'daily', at: '10:02' } })
+    const { rf } = folder({ 'due.md': text })
+    rf.approve('due', true)
+    const o = off()
+    const d = { opened: 0, closed: 0 }
+    const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf, details: d })
+    h.turnOn()
+    h.untilNudge(5)
+    h.service.choose(h.service.view().nudge!.id, 0)
+    expect(d.opened).toBe(1)
+    expect(h.service.view().details?.placeholder).toContain('What is the meeting about?')
+    expect(h.service.submitDetails(h.service.view().details!.id, 'Q4 planning')).toEqual({ ok: true })
+    expect(o.started[0]).toMatchObject({ display: 'Routine: Weekly agenda (Q4 planning)', glance: false })
+  })
+
+  it('Run now works on an approved file, and refuses a new or changed one', () => {
+    const { rf, files } = folder({ 'due.md': due() })
+    const o = off()
+    const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
+    expect(h.service.runRoutineFile('due', '')).toEqual({ ok: false, error: 'Review and approve this routine first.' })
+    rf.approve('due', false)
+    expect(h.service.runRoutineFile('due', '')).toEqual({ ok: true })
+    expect(o.started).toHaveLength(1)
+    files['due.md'] = due('\n## Never\n- More.\n')
+    rf.reload()
+    expect(h.service.runRoutineFile('due', '')).toEqual({ ok: false, error: 'Review and approve this routine first.' })
+    expect(o.started).toHaveLength(1)
+  })
+
+  it('does not run while the agent is busy or its AI app cannot run unsaved', () => {
+    const { rf } = folder({ 'due.md': due() })
+    rf.approve('due', false)
+    const unavailable = harness(new MemoryStore(), { offRecord: { ...off(), available: false } as never, routineFiles: rf })
+    expect(unavailable.service.runRoutineFile('due', '').ok).toBe(false)
+    const busy = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf })
+    busy.busy.value = true
+    expect(busy.service.runRoutineFile('due', '')).toEqual({ ok: false, error: 'The agent is busy. Try again when it finishes.' })
+  })
+})
+
+describe('routine files: on-wake and the report', () => {
+  const off = () => ({ available: true, started: [] as { display: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} as Record<string, { id: string; role: 'user'; text: string; at: number }[]> })
+  const wakeFile = formatRoutineFile({ ...templateFile('wake', 'daily'), schedule: { kind: 'on-wake' } })
+  const folderOf = (text: string) => {
+    const fs: RoutineFs = { list: () => [{ name: 'wake.md', size: text.length, mtimeMs: 1 }], read: () => text, create: () => {}, mkdir: () => {} }
+    return new RoutineFiles('/routines', new MemoryStore(), fs, () => T0, () => {})
+  }
+
+  it('on-wake offers the routine when you come back after being away, and not before', () => {
+    const rf = folderOf(wakeFile)
+    rf.approve('wake', true)
+    const idle = { value: 400 }
+    const h = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf, idleS: idle })
+    h.turnOn()
+    h.work(2, { keyIdleS: 400 })
+    expect(h.service.view().state).toBe('away')
+    expect(h.service.view().nudge).toBeNull()
+    idle.value = 5
+    h.untilNudge(3, { keyIdleS: 5 })
+    expect(h.service.view().nudge?.text).toBe('Morning check is due.')
+  })
+
+  it('a routine started from the bubble or Run it now asks for its answer to be shown', () => {
+    const rf = folderOf(wakeFile)
+    rf.approve('wake', true)
+    const o = off()
+    const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
+    expect(h.service.runRoutineFile('wake', '')).toEqual({ ok: true })
+    expect(o.started[0]).toMatchObject({ display: 'Routine: Morning check', show: true })
   })
 })

@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_RECIPES } from './builtin-recipes'
+import { BUILTIN_RECIPES, RETIRED_IDS } from './builtin-recipes'
 import { DEFAULT_POLICY, evaluateStep, stepFilePath } from './policy'
 import type { Weekday } from './activity'
 import { costsTokens, describeRecipe, matchRecipes, needsTap, parseProposal, parseRecipe, renderSay, titleEdges, type ChoiceStep, type Recipe, type Step } from './recipes'
@@ -102,7 +102,7 @@ describe('recipe schema properties', () => {
   it('every built-in recipe parses and describes itself', () => {
     for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
     // The agent-waiting pair ships on: the design's routine table lists "Agent needs you" as On (proactive-mode 6.1).
-    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-stuck', 'builtin-inbox', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'])
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-stuck', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'])
   })
 })
 
@@ -154,13 +154,17 @@ describe('matching and words', () => {
   })
 
   it('title triggers fire on the edge, not while a title keeps matching', () => {
-    const inbox = BUILTIN_RECIPES.find((r) => r.id === 'builtin-inbox')!
-    const on = { ...inbox, enabled: true }
+    const err = BUILTIN_RECIPES.find((r) => r.id === 'builtin-explain-error')!
+    const on = { ...err, enabled: true }
     const chrome = { bundleId: 'com.google.Chrome' }
-    const a = titleEdges([on], new Set(), chrome, 'Inbox (3) - Gmail')
+    const a = titleEdges([on], new Set(), chrome, 'Error 500 - Example')
     expect(a.started).toEqual([on.id])
-    expect(titleEdges([on], a.now, chrome, 'Inbox (4) - Gmail').started).toEqual([])
+    expect(titleEdges([on], a.now, chrome, 'Error 502 - Example').started).toEqual([])
     expect(titleEdges([on], a.now, chrome, 'Docs').now.size).toBe(0)
+
+    // The old Inbox popup is gone for good: nothing ships it, and a stored copy is not loaded back.
+    expect(BUILTIN_RECIPES.some((r) => r.id === 'builtin-inbox')).toBe(false)
+    expect(RETIRED_IDS.has('builtin-inbox')).toBe(true)
   })
 
   it('bubble text only fills in values Klip computed', () => {

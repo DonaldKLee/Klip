@@ -10,7 +10,10 @@ import { Ghost } from '../ghost/Ghost'
 import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { AttachmentChips } from '../shared/AttachmentChips'
-import { BoltIcon, CheckIcon, CopyIcon, CrewIcon, CursorIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, SpeakerIcon, StopIcon } from '../shared/icons'
+import { STUDY_SECONDS, type StudySeconds } from '@shared/study'
+import { isLookMode, visibleTools, type ModeId } from '@shared/tools'
+import { ToolIcon } from '../shared/ToolIcon'
+import { BoltIcon, CheckIcon, CloseIcon, CopyIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, SpeakerIcon, StopIcon } from '../shared/icons'
 import { useAttachments } from '../shared/useAttachments'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
@@ -21,7 +24,7 @@ import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
-import { RemoteToggle, remoteOn } from '../shared/RemoteToggle'
+import { RemoteToggle, missingPermissions, remoteOn } from '../shared/RemoteToggle'
 import { helperWho } from '../shared/agent'
 
 /** Examples for a helper without a template (or a Blank one). */
@@ -47,7 +50,11 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   }
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
-  const [crew, setCrew] = useState(false)
+  // The tool picked in the + menu (shared/tools.ts). Team up stays on; the others apply to the next message only.
+  const [mode, setMode] = useState<ModeId | null>(null)
+  const [studySeconds, setStudySeconds] = useState<StudySeconds>(30)
+  const crew = mode === 'crew' && snap.labs.crew
+  const breakdown = mode === 'breakdown'
   const att = useAttachments()
   const fileInput = useRef<HTMLInputElement>(null)
   const [dropping, setDropping] = useState(false)
@@ -102,11 +109,26 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const send = async (text: string) => {
     const t = text.trim()
     // While it works, a message waits as its next step.
-    if ((!t && att.files.length === 0) || sending) return
+    if ((!t && att.files.length === 0 && !(breakdown && !running)) || sending) return
+    // Looking needs macOS first. The text stays in the box for when the user comes back.
+    const needs = !running && isLookMode(mode) ? missingPermissions(snap)[0] : undefined
+    if (needs) {
+      void window.kirogo.openPermissionSettings(needs)
+      return
+    }
     setSending(true)
     try {
-      const attachments = att.files.length ? await att.payload() : undefined
-      await window.kirogo.sendPrompt(session.id, t, { crew: crew && snap.labs.crew, ...(attachments ? { attachments } : {}) })
+      const looksOnly = !running && (mode === 'glance' || mode === 'study')
+      const attachments = att.files.length && !looksOnly ? await att.payload() : undefined
+      const picked = running ? null : mode
+      await window.kirogo.sendPrompt(session.id, t, {
+        crew: crew && picked === 'crew',
+        ...(picked === 'glance' ? { glance: true } : {}),
+        ...(picked === 'breakdown' ? { breakdown: true } : {}),
+        ...(picked === 'study' ? { study: studySeconds } : {}),
+        ...(attachments ? { attachments } : {}),
+      })
+      if (mode !== 'crew') setMode(null)
       setDraft('')
       att.clear()
     } catch {
@@ -298,7 +320,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           <RecipeCard key={c.id} card={c} session={session} />
         ))}
       {(snap.proactive.offRecord[session.id]?.length ?? 0) > 0 && (
-        <details className="offrecord">
+        <details className="offrecord" open={snap.proactive.offRecord[session.id]!.some((m) => m.role === 'user' && m.text.startsWith('Routine: ')) || undefined}>
           <summary>Incognito · forgotten when you close the lid</summary>
           <ul className="offrecord__list">
             {snap.proactive.offRecord[session.id]!.map((m) => (
@@ -356,7 +378,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
+          placeholder={running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : mode === 'breakdown' ? `What should ${session.name} break down? Or just press Return for the whole screen` : mode === 'glance' ? `Ask ${session.name} about your screen` : mode === 'study' ? `What should ${session.name} learn from the next ${studySeconds} seconds?` : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
           value={shown}
           readOnly={dictation.listening}
           onChange={(e) => setDraft(e.target.value)}
@@ -388,7 +410,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
               <BoltIcon /> Full access: no approvals
             </span>
           )}
-          <ComposerMenu snap={snap} session={session} crew={crew} onCrew={() => setCrew((c) => !c)} disabled={running} />
+          <ComposerMenu snap={snap} session={session} mode={mode} onMode={(id) => setMode((cur) => (cur === id ? null : id))} studySeconds={studySeconds} onStudySeconds={setStudySeconds} disabled={running} />
           <span className="composer__spacer" />
           {!running && (
             <button
@@ -411,7 +433,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           </button>
         )}
         {(!running || draft.trim()) && (
-          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0) || sending || dictation.listening} aria-label={running ? 'Add as next step' : 'Send task'}>
+          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0 && !(breakdown && !running)) || sending || dictation.listening} aria-label={running ? 'Add as next step' : breakdown ? 'Break this down' : 'Send task'}>
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}
@@ -430,12 +452,13 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
  * to attach, mic and send. A dot on the button says one of them is on. Esc closes it and
  * returns focus to the button.
  */
-function ComposerMenu({ snap, session, crew, onCrew, disabled }: { snap: AppSnapshot; session: SessionView; crew: boolean; onCrew: () => void; disabled: boolean }) {
+function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySeconds, disabled }: { snap: AppSnapshot; session: SessionView; mode: ModeId | null; onMode: (id: ModeId) => void; studySeconds: StudySeconds; onStudySeconds: (s: StudySeconds) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const teamOn = snap.labs.crew && crew
-  const anyOn = remoteOn(snap, session) || session.guide || teamOn
+  const tools = visibleTools(snap.labs.crew)
+  const activeMode = tools.find((t) => t.kind === 'mode' && t.id === mode) ?? null
+  const anyOn = remoteOn(snap, session) || session.guide || activeMode !== null
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
@@ -462,31 +485,49 @@ function ComposerMenu({ snap, session, crew, onCrew, disabled }: { snap: AppSnap
         className="composer__attach composer__plus"
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={anyOn ? 'More options, some are on' : 'More options'}
-        title="Remote control, Guide me and Team up"
+        aria-label={anyOn ? 'Tools, some are on' : 'Tools'}
+        title="Remote control, Guide me and other ways to ask"
         onClick={() => setOpen((o) => !o)}
       >
         <PlusIcon />
         {anyOn && <span className="composer__dot" aria-hidden="true" />}
       </button>
+      {activeMode && (
+        <button type="button" className="composer__toggle composer__chip" aria-pressed="true" title={`${activeMode.help} Click to turn it off.`} onClick={() => onMode(activeMode.id as ModeId)}>
+          <ToolIcon id={activeMode.id} /> {activeMode.name}
+          <CloseIcon />
+        </button>
+      )}
       {open && (
-        <div className="composer__menu composer__menu--pop" role="group" aria-label="More options">
-          <RemoteToggle snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} />
-          <button
-            type="button"
-            className="composer__toggle composer__toggle--row"
-            aria-pressed={session.guide}
-            disabled={disabled}
-            title={session.guide ? `${session.name} points at each control and waits for you to click it. Click to turn off.` : `Guide me: ${session.name} points at each control and you click it. It can't click or type.`}
-            onClick={() => void window.kirogo.setGhostGuide(session.id, !session.guide)}
-          >
-            <CursorIcon /> Guide me
-          </button>
-          {snap.labs.crew && (
-            <button type="button" className="composer__toggle composer__toggle--row" aria-pressed={crew} disabled={disabled} title="Team up: this agent leads and can hand parts of the task to your other agents" onClick={onCrew}>
-              <CrewIcon /> Team up
-            </button>
-          )}
+        <div className="composer__menu composer__menu--pop" role="group" aria-label="Tools">
+          {/* The same tools, in the same order and with the same one-liners, as the quick bar (shared/tools.ts). */}
+          {tools.map((t) => {
+            if (t.id === 'remote') return <RemoteToggle key={t.id} snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} />
+            const on = t.id === 'guide' ? session.guide : mode === t.id
+            return (
+              <div key={t.id} className="composer__tool">
+                <button
+                  type="button"
+                  className="composer__toggle composer__toggle--row"
+                  aria-pressed={on}
+                  disabled={disabled}
+                  title={t.help}
+                  onClick={() => (t.id === 'guide' ? void window.kirogo.setGhostGuide(session.id, !session.guide) : onMode(t.id as ModeId))}
+                >
+                  <ToolIcon id={t.id} /> {t.name}
+                </button>
+                {t.id === 'study' && mode === 'study' && (
+                  <div className="composer__seconds" role="group" aria-label="How long to watch">
+                    {STUDY_SECONDS.map((n) => (
+                      <button key={n} type="button" className="composer__toggle" aria-pressed={studySeconds === n} disabled={disabled} onClick={() => onStudySeconds(n)}>
+                        {n} s
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>

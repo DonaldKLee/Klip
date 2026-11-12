@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+import { ROUTINE_FILE_LIMITS, formatRoutineFile, parseRoutineFile, recipeIdOf, templateFile } from '@shared/routine-file'
+import { RoutineFiles, routineHash, type RoutineFs, type RoutineStore } from './routine-files'
+
+class Mem implements RoutineStore {
+  data = new Map<string, unknown>()
+  get<T>(key: string, fallback: T): T {
+    return this.data.has(key) ? (structuredClone(this.data.get(key)) as T) : fallback
+  }
+  set(key: string, value: unknown) {
+    this.data.set(key, structuredClone(value))
+  }
+}
+
+function setup(files: Record<string, string> = {}, store = new Mem()) {
+  let tick = 1
+  const changes = { n: 0 }
+  const fs: RoutineFs = {
+    // Like the real one: Markdown files only, none hidden.
+    list: () => Object.entries(files).filter(([name]) => name.toLowerCase().endsWith('.md') && !name.startsWith('.')).map(([name, text]) => ({ name, size: new TextEncoder().encode(text).length, mtimeMs: tick + text.length })),
+    read: (path) => files[path.split('/').at(-1)!]!,
+    create: (path, text) => {
+      const name = path.split('/').at(-1)!
+      if (name in files) throw new Error('exists')
+      files[name] = text
+      tick++
+    },
+    mkdir: () => {},
+  }
+  const rf = new RoutineFiles('/routines', store, fs, () => 1_000_000, () => void changes.n++)
+  return { rf, files, store, changes }
+}
+
+const GOOD = formatRoutineFile(templateFile('a', 'daily'))
+
+describe('RoutineFiles', () => {
+  it('a new file is listed but does nothing until the exact text is approved', () => {
+    const { rf } = setup({ 'a.md': GOOD })
+    expect(rf.views('2026-11-02')[0]).toMatchObject({ id: 'a', status: 'new', name: 'Morning check', schedule: 'Every weekday at 08:30' })
+    expect(rf.recipes()).toEqual([])
+    expect(rf.prompt('a', '', '2026-11-02')).toBeNull()
+    expect(rf.setEnabled('a', true)).toEqual({ ok: false, error: 'Review and approve this routine first.' })
+    expect(rf.approve('a', true)).toEqual({ ok: true })
+    expect(rf.views('2026-11-02')[0]!.status).toBe('ready')
+    expect(rf.recipes().map((r) => r.id)).toEqual(['file-a'])
+    expect(rf.prompt('a', '', '2026-11-02')?.prompt).toContain('Goal:')
+  })
+
+  it('any change to an approved file stops it until it is approved again', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    files['a.md'] = `${GOOD}\n## Memory\n- A new line from some other program.\n`
+    rf.reload()
+    expect(rf.views('d')[0]!.status).toBe('changed')
+    expect(rf.recipes()).toEqual([])
+    expect(rf.prompt('a', '', 'd')).toBeNull()
+    expect(rf.setEnabled('a', true).ok).toBe(false)
+    rf.approve('a', true)
+    expect(rf.views('d')[0]!.status).toBe('ready')
+    // Putting the old text back is a change too.
+    files['a.md'] = GOOD
+    rf.reload()
+    expect(rf.views('d')[0]!.status).toBe('changed')
+  })
+
+  it('whitespace at the ends does not count as a change', () => {
+    expect(routineHash(`${GOOD}\n\n`)).toBe(routineHash(GOOD))
+    expect(routineHash(GOOD.replace(/\n/g, '\r\n'))).toBe(routineHash(GOOD))
+    expect(routineHash(`${GOOD}x`)).not.toBe(routineHash(GOOD))
+  })
+
+  it('approval and the switch survive a restart; the hash is what is kept, never the text', () => {
+    const first = setup({ 'a.md': GOOD })
+    first.rf.approve('a', true)
+    const kept = JSON.stringify(first.store.get('routineFiles', {}))
+    expect(kept).not.toContain('Morning check')
+    const again = setup({ 'a.md': GOOD }, first.store)
+    expect(again.rf.views('d')[0]!.status).toBe('ready')
+    again.rf.setEnabled('a', false)
+    expect(again.rf.views('d')[0]!.status).toBe('off')
+    expect(again.rf.recipes()).toEqual([])
+    // "Run it now" still works for an approved file that is switched off.
+    expect(again.rf.prompt('a', '', 'd')).not.toBeNull()
+  })
+
+  it('bad files are listed with a reason and never run', () => {
+    const { rf } = setup({ 'bad.md': '---\nenabled: true\nschedule: daily 08:00\n---\n## Goal\nx\n## Steps\ny', 'big.md': 'x'.repeat(ROUTINE_FILE_LIMITS.bytes + 1), 'odd name.md': GOOD, 'notes.txt': GOOD })
+    const v = rf.views('d')
+    expect(v.map((x) => x.id)).toEqual(['bad', 'big', 'odd name.md'])
+    expect(v.find((x) => x.id === 'odd name.md')!.error).toContain('Rename the file')
+    expect(v.every((x) => x.status === 'invalid' && x.error)).toBe(true)
+    expect(rf.approve('bad', true).ok).toBe(false)
+    expect(rf.recipes()).toEqual([])
+  })
+
+  it('shows a file once a day', () => {
+    const { rf } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    expect(rf.mayOffer('file-a', '2026-11-02')).toBe(true)
+    rf.markOffered('file-a', '2026-11-02')
+    expect(rf.mayOffer('file-a', '2026-11-02')).toBe(false)
+    expect(rf.mayOffer('file-a', '2026-11-03')).toBe(true)
+    expect(rf.views('2026-11-02')[0]!.offeredToday).toBe(true)
+  })
+
+  it('makes starter files that parse, never overwrites, and reports unknown kinds', () => {
+    const { rf, files } = setup()
+    expect(rf.create('daily')).toEqual({ ok: true, id: 'morning-check' })
+    expect(rf.create('daily')).toEqual({ ok: true, id: 'morning-check-2' })
+    expect(rf.create('weekly')).toMatchObject({ ok: true, id: 'weekly-agenda' })
+    expect(Object.keys(files).sort()).toEqual(['morning-check-2.md', 'morning-check.md', 'weekly-agenda.md'])
+    for (const [name, text] of Object.entries(files)) expect(parseRoutineFile(name.replace('.md', ''), text).ok).toBe(true)
+    expect(rf.views('d').every((v) => v.status === 'new')).toBe(true)
+    expect(rf.create('yearly').ok).toBe(false)
+  })
+
+  it('a file only counts as ready if the id and the recipe agree; junk in the store is ignored', () => {
+    const store = new Mem()
+    store.set('routineFiles', { a: { approved: 'not-a-hash', enabled: true }, '../x': { approved: routineHash(GOOD), enabled: true }, b: 7 })
+    const { rf } = setup({ 'a.md': GOOD }, store)
+    expect(rf.views('d')[0]!.status).toBe('new')
+  })
+})
+
+describe('RoutineFiles robustness', () => {
+  it('two long file names never share a recipe id', () => {
+    const a = `a${'x'.repeat(46)}`
+    const b = `a${'x'.repeat(45)}y`
+    expect(recipeIdOf(a)).not.toBe(recipeIdOf(b))
+    expect(recipeIdOf(a).length).toBeLessThanOrEqual(64)
+    const { rf } = setup({ [`${a}.md`]: GOOD, [`${b}.md`]: GOOD })
+    rf.approve(a, true)
+    rf.approve(b, true)
+    expect(new Set(rf.recipes().map((r) => r.id)).size).toBe(2)
+    // One more character and the name is not allowed, and says so.
+    const long = setup({ [`${a}zz.md`]: GOOD }).rf.views('d')[0]!
+    expect(long.status).toBe('invalid')
+    expect(long.error).toContain('Rename the file')
+  })
+
+  it('a name with a tab is a clear error, not a crash later', () => {
+    const { rf } = setup({ 'tab.md': GOOD.replace('name: Morning check', 'name: Morning\tcheck') })
+    const v = rf.views('d')[0]!
+    expect(v.status).toBe('invalid')
+    expect(v.error).toContain('tabs or control characters')
+    expect(rf.recipes()).toEqual([])
+  })
+
+  it('a stale approval never makes a file run, and a deleted file takes its recipe with it', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    expect(rf.recipes()).toHaveLength(1)
+    delete files['a.md']
+    rf.reload()
+    expect(rf.views('d')).toEqual([])
+    expect(rf.recipes()).toEqual([])
+    expect(rf.prompt('a', '', 'd')).toBeNull()
+    expect(rf.mayOffer('file-a', 'd')).toBe(true)
+  })
+
+  it('what is run is the text that was approved: a change after the card was read is not run', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    const seen = rf.prompt('a', '', 'd')
+    expect(seen).toBeNull()
+    rf.approve('a', true)
+    const before = rf.prompt('a', '', 'd')!.prompt
+    // Edited on disk, not yet re-read: the run still uses the approved text.
+    files['a.md'] = GOOD.replace('Tell me what needs my attention', 'Email everyone')
+    expect(rf.prompt('a', '', 'd')!.prompt).toBe(before)
+    rf.reload()
+    expect(rf.prompt('a', '', 'd')).toBeNull()
+  })
+
+  it('the starter files explain themselves in the header and still parse', () => {
+    const { rf, files } = setup()
+    rf.create('weekly')
+    const text = files['weekly-agenda.md']!
+    expect(text.startsWith('---\n# Edit this file in any text editor')).toBe(true)
+    expect(text).toContain('# schedule: daily 08:30')
+    expect(parseRoutineFile('weekly-agenda', text).ok).toBe(true)
+  })
+})

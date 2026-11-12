@@ -206,6 +206,8 @@ export interface PromptOptions {
   glance?: boolean
   /** Study this: watch the screen for this many seconds (15, 30 or 60) and teach what it showed. Look-only. */
   study?: number
+  /** Break this down: look at what is on screen and write a specs doc into the chat. */
+  breakdown?: boolean
   /** Files and images the user attached; saved into the task folder for the agent to read. */
   attachments?: Attachment[]
 }
@@ -382,6 +384,28 @@ export interface ProactiveView {
   details: DetailsRequest | null
   /** A focus session, while one runs. Memory only. */
   focus: { endsAt: number; minutes: number } | null
+  /** Routine files in the routines folder (docs/16-routine-files.md). */
+  routineFiles: RoutineFileView[]
+  routineFilesDir: string | null
+}
+
+/**
+ * One routine file. `new`: never approved. `changed`: approved before, the text is different now,
+ * so it does not run. `off`: approved, switched off. `ready`: approved and on. `invalid`: see `error`.
+ */
+export interface RoutineFileView {
+  id: string
+  fileName: string
+  name: string
+  status: 'new' | 'changed' | 'off' | 'ready' | 'invalid'
+  error: string | null
+  schedule: string
+  desktop: 'look' | 'act'
+  /** What it will do, in plain words, for the card. */
+  lines: string[]
+  /** The questions it asks when it starts. */
+  inputs: string[]
+  offeredToday: boolean
 }
 
 /** API the preload exposes to renderers as window.kirogo. */
@@ -495,6 +519,15 @@ export interface KiroGoApi {
   testVoice(): Promise<void>
   /** Stop talking and listening now (the pill's Stop, Esc). */
   hushVoice(): Promise<void>
+  /** Routine files (docs/16-routine-files.md). Each is checked again in main; the renderer only names a file. */
+  approveRoutineFile(id: string, enable: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  setRoutineFileEnabled(id: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  newRoutineFile(kind: 'daily' | 'weekly'): Promise<{ ok: true } | { ok: false; error: string }>
+  reloadRoutineFiles(): Promise<void>
+  openRoutinesFolder(): Promise<void>
+  openRoutineFile(id: string): Promise<void>
+  revealRoutineFile(id: string): Promise<void>
+  runRoutineFile(id: string, answers: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Read one of an agent's replies aloud, or stop if that one is being read. Works with voice off. */
   readAloud(sessionId: string, messageId: string): Promise<void>
   // Quick bar only

@@ -40,7 +40,7 @@ Every built-in tip belongs to exactly one group. The group is fixed by Klip (lik
 
 | Group | One line | Tips inside (today) | Candidates later |
 |---|---|---|---|
-| **Helping hand** | Spots work you repeat and offers to take over. | Copying by hand, Inbox, Stuck? | Same form filled again, same two files renamed again |
+| **Helping hand** | Spots work you repeat and offers to take over. | Copying by hand, Stuck? (the Inbox tip was removed) | Same form filled again, same two files renamed again |
 | **Productivity** | Keeps your day moving. | Agent finished, Meeting soon | Start-of-day plan |
 | **Focus** | Protects deep work. | Doomscroll, Agent still going, Meeting quiet | Focus session (section 3.4) |
 | **Health** | Looks after you. | Focus streak (reworded "Stretch break"), Wind down | Eye rest every 20 minutes |
@@ -50,7 +50,7 @@ Your own routines (made in Routines, or proposed by an agent and approved) sit i
 
 Placement notes:
 - Stuck? offers to look at your screen, so it is Helping hand, not Productivity.
-- Inbox runs a triage task, so it is Helping hand.
+- The Inbox tip (it offered to triage a webmail inbox) was removed: it guessed from a browser tab title and was more interruption than help.
 - Doomscroll is about attention, so it is Focus, not Health. "Agent still going" is the same trigger with an agent working, so it sits beside it.
 - Calendar and "Connect Claude Code / Codex" move out of "More" and into the group that needs them (Productivity), where the reason for them is visible.
 
@@ -68,7 +68,6 @@ Quiet hours  10:00 PM to 8:00 AM                    >
   Helping hand                                  [ on  ]
   Spots work you repeat and offers to take over.      v
     Copying by hand                             [ on  ]
-    Inbox                                       [ off ]
     Stuck?                                      [ on  ]
     Klip checks: how often you copy between apps.
 
@@ -111,7 +110,7 @@ Today turning the switch on opens one pact for everything. With groups, the pact
 
 | Group | The line shown in the sheet |
 |---|---|
-| Helping hand | Notices how often you copy between apps, and browser tab titles for Inbox. Never what you copy. |
+| Helping hand | Notices how often you copy between apps. Never what you copy. |
 | Productivity | Notices when an agent finishes and, if you turn on your calendar, event times and video links. |
 | Focus | Notices which app and browser tab are in front, and whether your mic or camera is on. |
 | Health | Notices how long you've worked and the time of day. |
