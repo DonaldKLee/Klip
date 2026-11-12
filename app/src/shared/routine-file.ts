@@ -17,7 +17,7 @@ import { ASK_MAX, parseRecipe, type Condition, type Recipe, type Trigger } from 
 
 export const ROUTINE_FILE_LIMITS = {
   /** Bytes in one file. */
-  bytes: 24 * 1024,
+  bytes: 20_000,
   /** Files read from the folder. */
   files: 50,
   name: 60,
@@ -115,6 +115,22 @@ export function formatSchedule(s: Schedule): string {
       return `weekly ${s.day} ${s.at}`
     case 'monthly':
       return `monthly ${s.day} ${s.at}`
+  }
+}
+
+/** Short, for a list row: "Weekdays 08:30", "Mon 09:00", "On wake". */
+export function shortSchedule(s: Schedule): string {
+  switch (s.kind) {
+    case 'on-wake':
+      return 'When you’re back'
+    case 'daily':
+      return `Daily ${s.at}`
+    case 'weekdays':
+      return `Weekdays ${s.at}`
+    case 'weekly':
+      return `${s.day[0]!.toUpperCase()}${s.day.slice(1)} ${s.at}`
+    case 'monthly':
+      return `Monthly, day ${s.day}, ${s.at}`
   }
 }
 
@@ -402,4 +418,11 @@ export function starterText(id: string, kind: 'daily' | 'weekly'): string {
     '# Sections you can add: Goal, Inputs, Sources, Context, Memory, Steps, Checks, Output, Messages, Stop if, Never.',
   ].join('\n')
   return text.replace('---\n', `---\n${help}\n`)
+}
+
+/** The first line of the Goal, short enough for a list row. */
+export function goalLine(f: Pick<RoutineFile, 'sections'>, max = 110): string {
+  const line = (f.sections.Goal ?? '').split('\n').find((l) => l.trim() !== '') ?? ''
+  const t = line.replace(/^[-*\d.\s]+/, '').replace(/\s+/g, ' ').trim()
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
 }

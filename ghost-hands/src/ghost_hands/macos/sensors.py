@@ -1,7 +1,7 @@
 """Real macOS implementation of `Sensors` for proactive mode.
 
 Reads only facts: the front app (window list), the front window's AXTitle for watched
-apps, AXFullScreen, seconds since the last key press (CGEventSource, no Input Monitoring
+apps, AXFullScreen, whether the front window is a dialog or sheet (its subrole and child roles, no text), seconds since the last key press (CGEventSource, no Input Monitoring
 needed, verified on the demo Mac), how many times anything was copied (the pasteboard's
 change count, which needs no permission; the clipboard itself is never read), the lid state from the IO registry, whether any app
 is using the microphone or a camera (CoreAudio, CoreMediaIO; no permission, no audio or
@@ -21,7 +21,8 @@ import ApplicationServices as AX
 import Quartz
 from AppKit import NSPasteboard
 
-from ..core.sensing import meeting_link
+from ..core.clipboard import is_concealed
+from ..core.sensing import is_dialog, meeting_link
 from ..core.snapshot import AppInfo
 from .quartz import AX_TIMEOUT_S, QuartzDesktop, _ax_value
 
@@ -52,6 +53,21 @@ class QuartzSensors:
         window = self._focused_window(app)
         return window is not None and _ax_value(window, "AXFullScreen") is True
 
+    def dialog_open(self, app: AppInfo) -> bool | None:
+        window = self._focused_window(app)
+        if window is None:
+            return None
+        children = _ax_value(window, "AXChildren")
+        roles: list[str] = []
+        try:
+            for child in list(children or [])[:40]:
+                role = _ax_value(child, "AXRole")
+                if isinstance(role, str):
+                    roles.append(role)
+        except Exception:
+            roles = []
+        return is_dialog(_ax_value(window, "AXSubrole"), _ax_value(window, "AXModal"), roles)
+
     def lid_closed(self) -> bool | None:
         try:
             out = subprocess.run([IOREG, "-r", "-k", "AppleClamshellState", "-d", "1"], capture_output=True, text=True, timeout=2, env={"PATH": "/usr/bin:/bin"}).stdout
@@ -68,6 +84,16 @@ class QuartzSensors:
     def copies(self) -> int | None:
         try:
             return int(NSPasteboard.generalPasteboard().changeCount())
+        except Exception:
+            return None
+
+    def clipboard_text(self) -> str | None:
+        try:
+            pb = NSPasteboard.generalPasteboard()
+            if is_concealed(list(pb.types() or [])):
+                return None
+            text = pb.stringForType_("public.utf8-plain-text")
+            return str(text) if text is not None else None
         except Exception:
             return None
 

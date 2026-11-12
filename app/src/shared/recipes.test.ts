@@ -102,7 +102,7 @@ describe('recipe schema properties', () => {
   it('every built-in recipe parses and describes itself', () => {
     for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
     // The agent-waiting pair ships on: the design's routine table lists "Agent needs you" as On (proactive-mode 6.1).
-    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-stuck', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'])
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-dialog-waiting', 'builtin-unfinished-form', 'builtin-stuck', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'])
   })
 })
 
@@ -195,8 +195,8 @@ describe('the details box (ask)', () => {
     expect(JSON.stringify(timer)).not.toContain('"ask"')
   })
 
-  it('Copying by hand asks first; the other built-ins do not', () => {
+  it('Copying by hand, Unfinished form and Copied a date ask first; the other built-ins do not', () => {
     const asking = BUILTIN_RECIPES.filter((r) => JSON.stringify(r.steps).includes('"ask"')).map((r) => r.id)
-    expect(asking).toEqual(['builtin-copy-loop'])
+    expect(asking).toEqual(['builtin-copy-loop', 'builtin-unfinished-form', 'builtin-clip-date'])
   })
 })

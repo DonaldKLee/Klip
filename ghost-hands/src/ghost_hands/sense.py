@@ -1,14 +1,16 @@
 """Proactive mode's sensor helper. Run as `python -m ghost_hands --sense`.
 
 Klip's main process drives it over stdio:
-  stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool}
+  stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool, "clipboard": bool}
                                      {"cmd": "stop"}   (closing stdin stops it too)
   stdout (one JSON object per line, at most 4 KB): {"type": "hello", "v": 1}, then a
          sample every 2 seconds (see core/sensing.py).
 
 Facts only: which app is in front, the front window title for watched apps, whether
-it's full screen, seconds since the last key press, how many times anything was copied (a
-counter, never the clipboard), the lid state, whether the mic or a camera is in use, and (only if the user turned it on) calendar event times. No keystroke
+it's full screen, whether it is a dialog or sheet (structure only), seconds since the last key press, how many times anything was copied (a
+counter, not the clipboard), the lid state, whether the mic or a camera is in use, and (only if the user turned it on) calendar event times. The clipboard's text is read only if main turned clipboard nudges on, only right after a copy,
+never a concealed copy, and only a short match (tracking number, date, address, error line)
+leaves (core/clipboard.py). No keystroke
 values, page text or screenshots are read, and nothing is written to disk.
 """
 
@@ -20,6 +22,7 @@ import threading
 import time
 from typing import Callable, TextIO
 
+from .core.clipboard import classify_clip
 from .core.sensing import build_sample
 from .macos.interface import Sensors
 
@@ -37,6 +40,9 @@ class SenseLoop:
         self.watch: set[str] = set()
         self.exclude: set[int] = set()
         self.calendar = False
+        # Clipboard nudges: off until main turns them on. Nothing is read while this is False.
+        self.clipboard = False
+        self._copies: int | None = None
         self._events: list | None = None
         self._events_at = float("-inf")
         self.stopped = threading.Event()
@@ -48,6 +54,9 @@ class SenseLoop:
             self.watch = {w for w in watch if isinstance(w, str) and 0 < len(w) <= 256}
         if isinstance(pids, list):
             self.exclude = {p for p in pids if isinstance(p, int) and not isinstance(p, bool) and p > 0}
+        if isinstance(msg.get("clipboard"), bool):
+            self.clipboard = msg["clipboard"]
+            self._copies = None  # a copy made before it was turned on is never looked at
         if isinstance(msg.get("calendar"), bool):
             self.calendar = msg["calendar"]
             self._events_at = float("-inf")
@@ -68,10 +77,12 @@ class SenseLoop:
         app = self.sensors.frontmost(self.exclude)
         title = None
         full = False
+        dialog = None
         if app is not None and ax:
             if app.bundle_id in self.watch:
                 title = self.sensors.window_title(app)
             full = self.sensors.is_full_screen(app)
+            dialog = self.sensors.dialog_open(app)
         now = self.clock()
         events = None
         if self.calendar:
@@ -79,7 +90,14 @@ class SenseLoop:
                 self._events = self.sensors.events(EVENTS_WITHIN_S)
                 self._events_at = now
             events = self._events
-        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self.sensors.lid_closed(), ax, self.sensors.mic_in_use(), self.sensors.camera_in_use(), events, self.sensors.copies())
+        copies = self.sensors.copies()
+        clip = None
+        if self.clipboard:
+            # Look only at a copy made since the last sample, and only if it was not already there when turned on.
+            if copies is not None and self._copies is not None and copies > self._copies:
+                clip = classify_clip(self.sensors.clipboard_text())
+            self._copies = copies
+        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self.sensors.lid_closed(), ax, self.sensors.mic_in_use(), self.sensors.camera_in_use(), events, copies, dialog, clip)
         self.emit(sample)
         return sample
 

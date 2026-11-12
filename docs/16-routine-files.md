@@ -15,16 +15,19 @@ Two examples this has to cover:
 
 ## 1a. What using it looks like (built)
 
-Settings → Assistant → Routines → **Routine files**:
+Settings → Assistant → Routines is a short list. Each routine is one row: its name, when it runs ("Weekdays 08:30"), and one line, the first line of its Goal. Three things to do with it: **Edit**, **Test**, and a switch. A file that needs review shows **Review** instead, with a line saying why; a file with a mistake shows the mistake.
 
-1. **New daily routine** or **New weekly routine** writes an example file with a few comment lines at the top explaining the format. With no files yet, the section lists these three steps.
-2. **Edit file** opens it in the user's editor. Klip looks at the folder again every 2 seconds while the tab is open and whenever Klip comes to the front, so a saved edit shows up straight away. A file with a mistake is listed with the reason and the line (`Unknown section “Secrets”. (line 12)`). A `.md` file whose name isn't allowed is listed too, not ignored.
-3. The card says what the file will do in plain words. **Approve and turn on** approves that exact text. A switch turns it off and on. **Run it now** starts it (asking the Inputs first, if it has any), without waiting for its time.
-4. When a run ends the chat comes up with the answer, in the "Incognito" section, which is open for a routine. That chat is forgotten when the lid closes; the routine's prompt tells the agent to put the whole report in its reply and to save a note only if Output asks for it.
+- **Edit** opens Klip's own editor, a full-width screen with the file as text. The header and section titles are tinted; the line a mistake is on is marked, with a **Go to line** button; **Add section** lists the sections the file doesn't have yet; and a "What it will do" summary can be opened under the text. Buttons: **Save** (⌘S), **Test**, **Save and turn on**. Unsaved text is kept in memory if you look at something else in Klip and come back. New routines start from a daily or weekly example. The folder is still there (**Show the folder**) for anyone who prefers their own editor, and Klip looks at it every 2 seconds while the list is open.
+- **Test** saves nothing by itself in the list: it runs the routine once now. In the editor it saves, approves *this text* and runs it, leaving the switch as it was. If the routine has Inputs, a one-line box asks for them first.
+- **Save** keeps a routine that was already approved approved (you are the one editing, looking at all of it); **Save and turn on** approves this text and switches it on. A file changed by anything else (another program, another editor) is not approved until you review it again here.
+- A run is **its own incognito chat**, started fresh each time: a new conversation with the AI app, so nothing from an earlier run or tip can be in it or in what the agent is told. It opens on a screen of its own (title, "Incognito · forgotten when you close the lid", the answer as it is written, Stop while it works), not in the agent's ordinary chat. **Back to chat** puts it away. The prompt asks the agent to put the whole report in its reply and to save a note only if Output asks for it.
+- Suggestions Klip makes by itself (the built-in rules) are under a closed "Suggestions Klip makes by itself" heading, below the list.
+
+Errors read like `Unknown section “Secrets”. (line 12)`. A `.md` file whose name isn't allowed is listed with the reason, not ignored.
 
 ## 2. Where files live
 
-`~/Library/Application Support/KiroGo/routines/*.md` by default, or a folder the user picks in Settings → Tips → Routines (for example one inside a git repo). Klip reads the folder; it never writes a file there except when the user clicks **New routine** (a template) or **Save** after editing in Klip. File names are the routine ids (`daily-jobs.md`). At most 50 files of at most 24 KB each are read. File names use letters, numbers, `-` and `_`, up to 48 characters (so a routine's id, `file-<name>`, is never cut short and can't collide with another).
+`~/Library/Application Support/KiroGo/routines/*.md` by default, or a folder the user picks in Settings → Tips → Routines (for example one inside a git repo). Klip reads the folder; it never writes a file there except when the user clicks **New routine** (a template) or **Save** after editing in Klip. File names are the routine ids (`daily-jobs.md`). At most 50 files of at most 20 KB each are read. File names use letters, numbers, `-` and `_`, up to 48 characters (so a routine's id, `file-<name>`, is never cut short and can't collide with another).
 
 ## 3. The format
 

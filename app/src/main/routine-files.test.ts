@@ -25,6 +25,12 @@ function setup(files: Record<string, string> = {}, store = new Mem()) {
       files[name] = text
       tick++
     },
+    write: (path, text) => {
+      const name = path.split('/').at(-1)!
+      if (!(name in files)) throw new Error('missing')
+      files[name] = text
+      tick++
+    },
     mkdir: () => {},
   }
   const rf = new RoutineFiles('/routines', store, fs, () => 1_000_000, () => void changes.n++)
@@ -178,5 +184,98 @@ describe('RoutineFiles robustness', () => {
     expect(text.startsWith('---\n# Edit this file in any text editor')).toBe(true)
     expect(text).toContain('# schedule: daily 08:30')
     expect(parseRoutineFile('weekly-agenda', text).ok).toBe(true)
+  })
+})
+
+describe('RoutineFiles editor', () => {
+  it('a new routine is saved under a name made from its title, and only if it is valid', () => {
+    const { rf, files } = setup()
+    const text = formatRoutineFile(templateFile('x', 'weekly'))
+    expect(rf.save(null, text)).toEqual({ ok: true, id: 'weekly-agenda' })
+    expect(rf.save(null, text)).toEqual({ ok: true, id: 'weekly-agenda-2' })
+    expect(Object.keys(files).sort()).toEqual(['weekly-agenda-2.md', 'weekly-agenda.md'])
+    const bad = rf.save(null, '---\nschedule: whenever\n---\n## Goal\nx\n## Steps\ny')
+    expect(bad.ok).toBe(false)
+    expect(Object.keys(files)).toHaveLength(2)
+    expect(rf.save(null, `${text}${'x'.repeat(ROUTINE_FILE_LIMITS.bytes)}`).ok).toBe(false)
+  })
+
+  it('editing a file replaces it, and an approved file then needs approving again', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    const edited = GOOD.replace('Tell me what needs my attention', 'Tell me what is due')
+    expect(rf.save('a', edited)).toEqual({ ok: true, id: 'a' })
+    expect(files['a.md']).toBe(edited)
+    expect(rf.views('d')[0]!.status).toBe('changed')
+    expect(rf.isEnabled('a')).toBe(true)
+    expect(rf.approve('a', true).ok).toBe(true)
+    expect(rf.views('d')[0]).toMatchObject({ status: 'ready', goal: 'Tell me what is due this morning, in five lines or fewer.' })
+  })
+
+  it('refuses to save over a file that is gone, or text that is not a routine', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    expect(rf.save('nope', GOOD)).toEqual({ ok: false, error: 'That file is gone.' })
+    const r = rf.save('a', 'just some words')
+    expect(r.ok).toBe(false)
+    expect(files['a.md']).toBe(GOOD)
+  })
+
+  it('reads a file back for the editor', () => {
+    const { rf } = setup({ 'a.md': GOOD })
+    expect(rf.read('a')).toEqual({ ok: true, text: GOOD })
+    expect(rf.read('zzz')).toEqual({ ok: false, error: 'That file is gone.' })
+  })
+
+  it('a run is labelled with the routine’s name alone', () => {
+    const { rf } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    expect(rf.prompt('a', 'some answer', 'd')!.display).toBe('Routine: Morning check')
+  })
+})
+
+describe('RoutineFiles editor buttons', () => {
+  const edit = (s: string) => s.replace('Tell me what needs my attention', 'Tell me what is due')
+
+  it('Save leaves a never-approved file to review, and keeps an approved one approved and on', () => {
+    const fresh = setup({ 'a.md': GOOD })
+    expect(fresh.rf.apply('a', edit(GOOD), 'save')).toEqual({ ok: true, id: 'a' })
+    expect(fresh.rf.views('d')[0]!.status).toBe('new')
+    const on = setup({ 'a.md': GOOD })
+    on.rf.approve('a', true)
+    on.rf.apply('a', edit(GOOD), 'save')
+    expect(on.rf.views('d')[0]!.status).toBe('ready')
+    const off = setup({ 'a.md': GOOD })
+    off.rf.approve('a', false)
+    off.rf.apply('a', edit(GOOD), 'save')
+    expect(off.rf.views('d')[0]!.status).toBe('off')
+  })
+
+  it('Turn on approves exactly the text that was saved', () => {
+    const { rf, files } = setup()
+    const made = rf.apply(null, GOOD, 'turn_on')
+    expect(made).toEqual({ ok: true, id: 'morning-check' })
+    expect(rf.views('d')[0]!.status).toBe('ready')
+    // A later edit made elsewhere is a change again.
+    files['morning-check.md'] = edit(files['morning-check.md']!)
+    rf.reload()
+    expect(rf.views('d')[0]!.status).toBe('changed')
+  })
+
+  it('Test approves the text for one run without switching it on', () => {
+    const fresh = setup({ 'a.md': GOOD })
+    fresh.rf.apply('a', GOOD, 'test')
+    expect(fresh.rf.views('d')[0]!.status).toBe('off')
+    expect(fresh.rf.prompt('a', '', 'd')).not.toBeNull()
+    const on = setup({ 'a.md': GOOD })
+    on.rf.approve('a', true)
+    on.rf.apply('a', edit(GOOD), 'test')
+    expect(on.rf.views('d')[0]!.status).toBe('ready')
+  })
+
+  it('a text that is not a routine saves nothing and approves nothing', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    expect(rf.apply('a', 'nonsense', 'turn_on').ok).toBe(false)
+    expect(files['a.md']).toBe(GOOD)
+    expect(rf.views('d')[0]!.status).toBe('new')
   })
 })

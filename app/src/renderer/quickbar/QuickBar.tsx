@@ -24,6 +24,7 @@ import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { CloseIcon, ExpandIcon, MicIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
 import { ToolIcon } from '../shared/ToolIcon'
+import { RemoteNotice } from '../shared/RemoteNotice'
 import { isReady } from '../shared/setup'
 import { useAutoGrow } from '../shared/useAutoGrow'
 import { AttachmentChips } from '../shared/AttachmentChips'
@@ -264,6 +265,7 @@ export function QuickBar() {
     >
       <span className="qb__grip" aria-hidden="true" />
       <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
+      <RemoteNotice snap={snap} inline />
       <div className="qb__main">
         {target && (
           <span className="qb__who" title={`${target.name}: ${STATUS_LABELS[target.ghost.status]}. ${moodText(snap, target, moodNow)}`}>

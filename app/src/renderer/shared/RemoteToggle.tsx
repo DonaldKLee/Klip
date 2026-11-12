@@ -5,7 +5,9 @@
  * macOS still needs, and Klip notices when the user has flipped it.
  */
 
+import { useSyncExternalStore } from 'react'
 import type { AppSnapshot, Permissions, SessionView } from '@shared/ipc'
+import { needsRemoteNotice } from '@shared/remote-notice'
 import { toolInfo } from '@shared/tools'
 import { ToolIcon } from './ToolIcon'
 
@@ -22,9 +24,36 @@ export function remoteOn(snap: AppSnapshot, s: SessionView): boolean {
   return !s.lookOnly && missingPermissions(snap).length === 0
 }
 
+// The agent the notice is waiting on. Each window (panel, quick bar) has its own copy of this
+// module, so the notice shows in the window where the user asked.
+let pending: string | null = null
+const listeners = new Set<() => void>()
+function setPending(id: string | null): void {
+  pending = id
+  listeners.forEach((l) => l())
+}
+export function usePendingRemoteNotice(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => void listeners.delete(l)
+    },
+    () => pending,
+  )
+}
+export function closeRemoteNotice(): void {
+  setPending(null)
+}
+
+/** Turn Remote control on, after the first-use notice unless the user has dismissed it for good. */
+export function enableRemote(snap: AppSnapshot, s: SessionView): void {
+  if (needsRemoteNotice(snap.remoteNoticeSeen, true)) setPending(s.id)
+  else void window.kirogo.enableRemoteControl(s.id)
+}
+
 export function toggleRemote(snap: AppSnapshot, s: SessionView): void {
   if (remoteOn(snap, s)) void window.kirogo.setGhostLookOnly(s.id, true)
-  else void window.kirogo.enableRemoteControl(s.id)
+  else enableRemote(snap, s)
 }
 
 /** What macOS still has to allow for Remote control, in words, or null when nothing is missing. */

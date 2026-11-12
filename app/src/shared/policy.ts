@@ -181,7 +181,7 @@ export const DEFAULT_POLICY: PolicyConfig = {
 
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** Actions that only look. No approval mode turns them into asks, and look-only helpers may use them. */
-export const READ_ONLY_KINDS = new Set<Action['kind']>(['observe', 'read_page', 'watch', 'point', 'wait'])
+export const READ_ONLY_KINDS = new Set<Action['kind']>(['observe', 'read_page', 'read_document', 'watch', 'point', 'wait'])
 /** What an editor reports for a place where typing just edits text. Anything else isn't identified. */
 const TEXT_ROLES = new Set(['AXTextArea', 'AXTextField', 'AXComboBox', 'AXSearchField'])
 /** An editor's terminal label: "Terminal" or "Terminal 1, zsh", but not a file called terminal.ts. */
@@ -325,6 +325,7 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
   switch (action.kind) {
     case 'observe':
     case 'read_page':
+    case 'read_document':
     case 'point':
     case 'wait':
       return allow('read_only')

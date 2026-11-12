@@ -11,7 +11,9 @@ import { ApprovalPreview } from '../shared/ApprovalPreview'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { AttachmentChips } from '../shared/AttachmentChips'
 import { STUDY_SECONDS, type StudySeconds } from '@shared/study'
+import { routineRunOf } from '@shared/routine-run'
 import { isLookMode, visibleTools, type ModeId } from '@shared/tools'
+import { RoutineRun } from './RoutineRun'
 import { ToolIcon } from '../shared/ToolIcon'
 import { BoltIcon, CheckIcon, CloseIcon, CopyIcon, MicIcon, PaperclipIcon, PlusIcon, SendIcon, SpeakerIcon, StopIcon } from '../shared/icons'
 import { useAttachments } from '../shared/useAttachments'
@@ -156,6 +158,8 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
     att.add(e.dataTransfer.files)
   }
   const [dropNote, setDropNote] = useState(false)
+  // The routine run whose screen was closed with Back to chat; the next run is a different one.
+  const [closedRun, setClosedRun] = useState<string | null>(null)
   useEffect(() => {
     if (!dropNote) return
     const t = setTimeout(() => setDropNote(false), 4000)
@@ -195,6 +199,18 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   // Errands examples only for an agent with no role of its own; a custom role gets neutral ones.
   const starters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
 
+  // A routine's run is a new incognito chat of its own: it gets the whole screen, not a corner of the agent's chat.
+  const run = routineRunOf(snap.proactive.offRecord[session.id])
+  if (run && closedRun !== run.id) {
+    return (
+      <RoutineRun
+        run={run}
+        session={session}
+        onClose={() => setClosedRun(run.id)}
+        approval={session.approval ? <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} composerEmpty /> : null}
+      />
+    )
+  }
   return (
     <div className="chat">
       <ChatBar session={session} />
@@ -319,8 +335,8 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         .map((c) => (
           <RecipeCard key={c.id} card={c} session={session} />
         ))}
-      {(snap.proactive.offRecord[session.id]?.length ?? 0) > 0 && (
-        <details className="offrecord" open={snap.proactive.offRecord[session.id]!.some((m) => m.role === 'user' && m.text.startsWith('Routine: ')) || undefined}>
+      {(snap.proactive.offRecord[session.id]?.length ?? 0) > 0 && !run && (
+        <details className="offrecord">
           <summary>Incognito · forgotten when you close the lid</summary>
           <ul className="offrecord__list">
             {snap.proactive.offRecord[session.id]!.map((m) => (

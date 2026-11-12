@@ -5,7 +5,7 @@
  * Pure.
  */
 
-export const GROUP_IDS = ['hand', 'productivity', 'focus', 'health', 'shortcuts'] as const
+export const GROUP_IDS = ['hand', 'productivity', 'clipboard', 'focus', 'health', 'shortcuts'] as const
 export type GroupId = (typeof GROUP_IDS)[number]
 
 export interface GroupInfo {
@@ -18,8 +18,9 @@ export interface GroupInfo {
 }
 
 export const GROUPS: readonly GroupInfo[] = [
-  { id: 'hand', name: 'Helping hand', blurb: 'Spots work you repeat and offers to take over.', notices: 'how often you copy between apps. Never what you copy.' },
+  { id: 'hand', name: 'Helping hand', blurb: 'Spots work you repeat and offers to take over.', notices: 'how often you copy between apps (never what you copy, unless you turn on Clipboard), whether the window in front is a dialog, and when you pause while typing in a web form. Never what is in the window or what you type.' },
   { id: 'productivity', name: 'Productivity', blurb: 'Keeps your day moving.', notices: 'when an agent finishes and, if you turn on your calendar, event times and video links.' },
+  { id: 'clipboard', name: 'Clipboard', blurb: 'Offers a next step when you copy a tracking number, a date, an address or an error.', notices: 'what you copy, but only for a moment, only on this Mac, and only when it looks like one of those four. Anything else is dropped unread, and a copy from a password manager is never looked at.' },
   { id: 'focus', name: 'Focus', blurb: 'Protects deep work.', notices: 'which app and browser tab are in front, and whether your mic or camera is on.' },
   { id: 'health', name: 'Health', blurb: 'Looks after you.', notices: 'how long you’ve worked and the time of day.' },
   { id: 'shortcuts', name: 'Shortcut tips', blurb: 'Teaches Klip’s own keyboard shortcuts, only when you’d use one.', notices: 'how you open Klip’s own windows. Nothing outside Klip.' },
@@ -28,13 +29,19 @@ export const GROUPS: readonly GroupInfo[] = [
 export type GroupSwitches = Record<GroupId, boolean>
 
 /** A fresh install: the two groups whose tips ship on today. */
-export const DEFAULT_GROUPS: GroupSwitches = { hand: true, productivity: true, focus: false, health: false, shortcuts: false }
+export const DEFAULT_GROUPS: GroupSwitches = { hand: true, productivity: true, clipboard: false, focus: false, health: false, shortcuts: false }
 
 /** Built-in tip id to its group. A tip that isn't here (the user's own) belongs to none. */
 export const GROUP_OF: Readonly<Record<string, GroupId>> = {
   'builtin-copy-loop': 'hand',
   'builtin-stuck': 'hand',
   'builtin-explain-error': 'hand',
+  'builtin-dialog-waiting': 'hand',
+  'builtin-unfinished-form': 'hand',
+  'builtin-clip-tracking': 'clipboard',
+  'builtin-clip-date': 'clipboard',
+  'builtin-clip-address': 'clipboard',
+  'builtin-clip-error': 'clipboard',
   'builtin-agent-finished': 'productivity',
   'builtin-agent-needs-you': 'productivity',
   'builtin-agent-waiting-long': 'productivity',
@@ -51,8 +58,9 @@ export const GROUP_OF: Readonly<Record<string, GroupId>> = {
 
 /** What turning a group on enables when none of its tips is on yet. */
 export const STARTER_TIPS: Readonly<Record<GroupId, readonly string[]>> = {
-  hand: ['builtin-copy-loop', 'builtin-stuck'],
+  hand: ['builtin-copy-loop', 'builtin-stuck', 'builtin-dialog-waiting', 'builtin-unfinished-form'],
   productivity: ['builtin-agent-finished', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'],
+  clipboard: ['builtin-clip-tracking', 'builtin-clip-date', 'builtin-clip-address', 'builtin-clip-error'],
   focus: ['builtin-doomscroll', 'builtin-meeting-quiet'],
   health: ['builtin-focus-streak', 'builtin-wind-down'],
   shortcuts: ['builtin-tip-panel', 'builtin-tip-hide', 'builtin-tip-stop'],
@@ -81,7 +89,7 @@ export function parseGroups(v: unknown, base: GroupSwitches = DEFAULT_GROUPS): G
  * so the set of tips that can fire is the same as before. Nothing is switched on or off.
  */
 export function groupsFromEnabled(enabledIds: Iterable<string>): GroupSwitches {
-  const out: GroupSwitches = { hand: false, productivity: false, focus: false, health: false, shortcuts: false }
+  const out: GroupSwitches = { hand: false, productivity: false, clipboard: false, focus: false, health: false, shortcuts: false }
   for (const id of enabledIds) {
     const g = groupOf(id)
     if (g) out[g] = true

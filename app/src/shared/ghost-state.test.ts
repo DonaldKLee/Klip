@@ -13,6 +13,18 @@ const eventArb: fc.Arbitrary<GhostEvent> = fc.oneof(
   fc.record({ type: fc.constant('action.requested' as const), id: ids, kind: fc.constantFrom('observe', 'click', 'type') }),
   fc.record({ type: fc.constant('action.decided' as const), id: ids, decision: fc.constantFrom('allow' as const, 'ask' as const, 'deny' as const) }),
   fc.record({ type: fc.constant('action.progress' as const), id: ids, phase: fc.constantFrom('moving' as const, 'acting' as const), to: point, durationMs: fc.option(fc.integer({ min: 0, max: 1000 })) }),
+  fc.record({
+    type: fc.constant('action.progress' as const),
+    id: ids,
+    phase: fc.constant('scanning' as const),
+    to: fc.constant(null),
+    durationMs: fc.constant(null),
+    scan: fc.record({
+      region: fc.record({ x: fc.integer({ min: 0, max: 800 }), y: fc.integer({ min: 0, max: 600 }), width: fc.integer({ min: 100, max: 1200 }), height: fc.integer({ min: 100, max: 800 }) }),
+      fraction: fc.option(fc.double({ min: 0, max: 1, noNaN: true })),
+      label: fc.option(fc.constant('page 2 of 9')),
+    }),
+  }),
   fc.record({ type: fc.constant('action.finished' as const), id: ids, ok: fc.boolean() }),
   fc.record({ type: fc.constant('approval.resolved' as const), id: ids, approved: fc.boolean() }),
   fc.constantFrom('user_key', 'user_mouse', 'stop_button').map((reason) => ({ type: 'aborted' as const, reason })),
@@ -181,5 +193,47 @@ describe('watching', () => {
 
   it('without an active task it ignores a watch', () => {
     expect(run([{ type: 'backend.ready' }, { type: 'action.progress', id: 'w1', phase: 'acting', to: null, durationMs: null, elapsedMs: 5000 }]).status).toBe('idle')
+  })
+})
+
+
+describe('a read made visible (D60)', () => {
+  const scan = { region: { x: 100, y: 80, width: 900, height: 700 }, fraction: null, label: null }
+  const reading = (kind = 'read_document') => run([{ type: 'backend.ready' }, { type: 'task.started' }, { type: 'action.requested', id: 'r1', kind }]).at(-1)!
+
+  it('a scan keeps the ghost observing, never possessing, and perches it on the window', () => {
+    const s = reduceGhost(reading(), { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null, scan })
+    expect(s.status).toBe('observing')
+    expect(isPossessing(s)).toBe(false)
+    expect(s.scan).toEqual(scan)
+    expect(s.perch).toEqual({ x: 550, y: 430 })
+  })
+
+  it('real progress shows in the one-line message', () => {
+    const s = reduceGhost(reading(), { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null, scan: { ...scan, fraction: 0.4, label: 'page 4 of 10' } })
+    expect(s.message).toBe('Reading the document · page 4 of 10')
+  })
+
+  it('ends with the action, and a stray or wrong-id scan changes nothing', () => {
+    const during = reduceGhost(reading(), { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null, scan })
+    expect(reduceGhost(during, { type: 'action.finished', id: 'r1', ok: true }).scan).toBeNull()
+    expect(reduceGhost(reading(), { type: 'action.progress', id: 'other', phase: 'scanning', to: null, durationMs: null, scan })).toEqual(reading())
+    const idle = run([{ type: 'backend.ready' }]).at(-1)!
+    expect(reduceGhost(idle, { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null, scan })).toEqual(idle)
+  })
+
+  it('a scan message without a region is ignored, and Esc or the end of the task clears it', () => {
+    expect(reduceGhost(reading(), { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null })).toEqual(reading())
+    const during = reduceGhost(reading(), { type: 'action.progress', id: 'r1', phase: 'scanning', to: null, durationMs: null, scan })
+    expect(reduceGhost(during, { type: 'aborted', reason: 'user_key' }).scan).toBeNull()
+    expect(reduceGhost(during, { type: 'task.ended', outcome: 'ok' }).scan).toBeNull()
+  })
+
+  it('no event sequence leaves a scan on a ghost that has no task (property)', () => {
+    fc.assert(
+      fc.property(fc.array(eventArb, { maxLength: 40 }), (events) => {
+        for (const st of run(events)) if (!st.taskActive) expect(st.scan).toBeNull()
+      }),
+    )
   })
 })

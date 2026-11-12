@@ -279,3 +279,17 @@ export const CircleCheckIcon = () => (
     <path d="M8.3 12.4l2.6 2.6 4.8-5.2" />
   </svg>
 )
+
+export const WarnIcon = () => (
+  <svg {...base}>
+    <path d="M12 4.5l8.5 14.5h-17z" />
+    <path d="M12 10v4M12 16.8v.1" />
+  </svg>
+)
+
+export const ClipboardIcon = () => (
+  <svg {...base}>
+    <rect x="6" y="5" width="12" height="15" rx="2" />
+    <path d="M9.5 5V4h5v1M9.5 11h5M9.5 14.5h3" />
+  </svg>
+)

@@ -4,6 +4,7 @@
  */
 
 import type { Point } from './protocol'
+import { regionCenter, type ScanState } from './scan'
 
 export type GhostStatus =
   | 'offline' // no agent CLI available
@@ -38,6 +39,8 @@ export interface GhostState {
   actionKind: string | null
   /** Short public detail for the animation, such as "⌘A". Never typed text. */
   actionDetail: string | null
+  /** The window being read, while a read is in flight (D60). Geometry and a page label only. */
+  scan: ScanState | null
   /** One line for the panel and for screen readers. */
   message: string
 }
@@ -49,7 +52,7 @@ export type GhostEvent =
   | { type: 'task.ended'; outcome: 'ok' | 'error' | 'cancelled'; message?: string }
   | { type: 'action.requested'; id: string; kind: string; detail?: string | null }
   | { type: 'action.decided'; id: string; decision: 'allow' | 'ask' | 'deny' }
-  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null; elapsedMs?: number }
+  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting' | 'scanning'; to: Point | null; durationMs: number | null; elapsedMs?: number; scan?: ScanState }
   | { type: 'action.finished'; id: string; ok: boolean }
   | { type: 'approval.resolved'; id: string; approved: boolean }
   | { type: 'aborted'; reason: string }
@@ -64,12 +67,14 @@ export const INITIAL_GHOST: GhostState = {
   glideMs: null,
   actionKind: null,
   actionDetail: null,
+  scan: null,
   message: 'Looking for an agent CLI…',
 }
 
 const KIND_MESSAGES: Record<string, string> = {
   observe: 'Looking at your screen',
   read_page: 'Reading the page',
+  read_document: 'Reading the document',
   watch: 'Getting ready to watch',
   point: 'Pointing',
   click: 'Getting ready to click',
@@ -89,7 +94,7 @@ const ACTING_MESSAGES: Record<string, string> = {
   drag: 'Dragging',
 }
 
-const cleared = { actionId: null, target: null, actionKind: null, actionDetail: null } as const
+const cleared = { actionId: null, target: null, actionKind: null, actionDetail: null, scan: null } as const
 
 const ABORT_MESSAGES: Record<string, string> = {
   user_key: 'You pressed Esc, so the ghost let go.',
@@ -99,7 +104,7 @@ const ABORT_MESSAGES: Record<string, string> = {
 }
 
 function idleState(message = 'Ready. Click the ghost to give it a task.'): GhostState {
-  return { status: 'idle', taskActive: false, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, message }
+  return { status: 'idle', taskActive: false, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, scan: null, message }
 }
 
 /** A finished task: the ghost stays where it worked while its result line shows. */
@@ -119,7 +124,7 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
       return { ...INITIAL_GHOST, message: event.message }
     case 'task.started':
       if (state.status === 'offline') return state
-      return { status: 'thinking', taskActive: true, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, message: 'Thinking' }
+      return { status: 'thinking', taskActive: true, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, scan: null, message: 'Thinking' }
     case 'task.ended':
       if (!state.taskActive) return state
       if (event.outcome === 'ok') return finished(state, 'done', event.message ?? 'Done.')
@@ -140,11 +145,12 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
   switch (event.type) {
     case 'action.requested':
       return working(state, {
-        status: event.kind === 'observe' || event.kind === 'read_page' || event.kind === 'watch' ? 'observing' : 'thinking',
+        status: event.kind === 'observe' || event.kind === 'read_page' || event.kind === 'read_document' || event.kind === 'watch' ? 'observing' : 'thinking',
         actionId: event.id,
         target: null,
         actionKind: event.kind,
         actionDetail: event.detail ?? null,
+        scan: null,
         message: event.kind === 'point' && event.detail ? event.detail : (KIND_MESSAGES[event.kind] ?? 'Working'),
       })
     case 'action.decided':
@@ -159,10 +165,16 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
         : working(state, { status: 'thinking', ...cleared, message: 'You declined. Rethinking.' })
     case 'action.progress':
       if (event.id !== state.actionId) return state
+      // A read in flight: the ghost sweeps the window being read. It keeps no cursor, so it never counts as possession.
+      if (event.phase === 'scanning') {
+        if (!event.scan) return state
+        const base = KIND_MESSAGES[state.actionKind ?? ''] ?? 'Reading'
+        return working(state, { status: 'observing', target: null, scan: event.scan, perch: regionCenter(event.scan.region), message: event.scan.label ? `${base} · ${event.scan.label}` : base })
+      }
       // A watch only looks: no mouse, no keyboard. Its clock comes from the frames ghost-hands has really taken.
       if (state.actionKind === 'watch') return working(state, { status: 'observing', message: event.elapsedMs === undefined ? 'Watching' : `Watching · ${formatClock(event.elapsedMs)}` })
       return event.phase === 'moving'
-        ? working(state, { status: 'moving', target: event.to, perch: event.to ?? state.perch, glideMs: event.durationMs, message: 'Moving to the target' })
+        ? working(state, { status: 'moving', scan: null, target: event.to, perch: event.to ?? state.perch, glideMs: event.durationMs, message: 'Moving to the target' })
         : working(state, { status: 'acting', target: event.to ?? state.target, perch: event.to ?? state.target ?? state.perch, glideMs: event.durationMs, message: ACTING_MESSAGES[state.actionKind ?? ''] ?? 'Using your mouse and keyboard' })
     case 'action.finished':
       if (event.id !== state.actionId) return state

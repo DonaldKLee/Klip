@@ -7,6 +7,7 @@ import type { LookId, PeekEdge } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
 import type { ApprovalMode, HelperAsk } from './policy'
 import type { ActivityState } from './activity'
+import type { HeldBack } from './assistant-status'
 import type { ProactiveSettings, Wander } from './nudge'
 import type { WipeReason } from './privacy'
 import type { Action } from './protocol'
@@ -255,6 +256,8 @@ export interface AppSnapshot {
   allHidden: boolean
   /** The screen edge resting agents tuck into, head first. */
   peekEdge: PeekEdge
+  /** The user ticked "Don't show this again" on the Remote control notice. */
+  remoteNoticeSeen: boolean
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
   shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null }
@@ -357,6 +360,8 @@ export interface ProactiveView {
   /** Shown in Settings → Advanced only. */
   state: ActivityState
   lastSampleAt: number | null
+  /** The last suggestion held back and why (memory only), for the status line in Settings. */
+  heldBack: HeldBack | null
   nudge: NudgeView | null
   cue: CueView | null
   recent: RecentNudge[]
@@ -397,6 +402,10 @@ export interface RoutineFileView {
   id: string
   fileName: string
   name: string
+  /** The first line of its Goal: the one line the list shows. */
+  goal: string
+  /** The schedule in a few words: "Weekdays 08:30". */
+  when: string
   status: 'new' | 'changed' | 'off' | 'ready' | 'invalid'
   error: string | null
   schedule: string
@@ -508,6 +517,8 @@ export interface KiroGoApi {
   setAllHidden(hidden: boolean): Promise<void>
   /** The screen edge resting agents tuck into. */
   setPeekEdge(edge: PeekEdge): Promise<void>
+  /** Remember (or forget) that the Remote control notice need not be shown again. Informational only; it gates nothing. */
+  setRemoteNoticeSeen(seen: boolean): Promise<void>
   /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */
   startDictation(): Promise<void>
   stopDictation(): Promise<void>
@@ -523,6 +534,13 @@ export interface KiroGoApi {
   approveRoutineFile(id: string, enable: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   setRoutineFileEnabled(id: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   newRoutineFile(kind: 'daily' | 'weekly'): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The text of a routine file, for the editor. */
+  readRoutineFile(id: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /**
+   * Save the editor's text. `id` null makes a new file named after the routine. `then`: just save, save and turn on
+   * (the user is looking at this exact text), or save and run it once without changing whether it is on.
+   */
+  saveRoutineFile(id: string | null, text: string, then: 'save' | 'turn_on' | 'test'): Promise<{ ok: true; id: string } | { ok: false; error: string }>
   reloadRoutineFiles(): Promise<void>
   openRoutinesFolder(): Promise<void>
   openRoutineFile(id: string): Promise<void>

@@ -17,6 +17,7 @@ import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
+import { anyScanning } from '@shared/scan'
 import { MAX_GHOSTS, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
@@ -134,6 +135,7 @@ export class Controller {
   /** Name and costume per color, kept after a ghost closes. */
   private looks: RememberedLooks
   private allHidden: boolean
+  private remoteNoticeSeen: boolean
   /** The corner the ghosts rest in. */
   private dock: Dock = { side: 'right', displayId: null }
   /** The screen edge resting agents tuck into, head first. */
@@ -199,6 +201,7 @@ export class Controller {
     this.approvalMode = isApprovalMode(savedMode) ? savedMode : 'ask_risky'
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
+    this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
     const savedPeek = this.store.get<unknown>('peek', null)
     if (isPeek(savedPeek)) this.peek = savedPeek
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
@@ -655,6 +658,7 @@ export class Controller {
       maxGhosts: MAX_GHOSTS,
       displays: this.windows.displays(),
       peekEdge: this.peek.edge,
+      remoteNoticeSeen: this.remoteNoticeSeen,
       allHidden: this.allHidden,
       labs: this.labs,
       login: this.login,
@@ -716,6 +720,8 @@ export class Controller {
     queueMicrotask(() => {
       this.emitQueued = false
       this.windows.setForceClickThrough([...this.sessions.values()].some((s) => isPossessing(s.ghost)))
+      // While an agent reads a window, the chat fades so the window shows through (D60).
+      this.windows.dimPanel(anyScanning([...this.sessions.values()]))
       const t0 = performance.now()
       const snap = this.snapshot()
       this.meter?.build(performance.now() - t0)
@@ -1027,7 +1033,7 @@ export class Controller {
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1040,7 +1046,7 @@ export class Controller {
       return null
     }
     // Off the record: its own backend and folder, run without saving; the normal chat is untouched.
-    const off = kind.offRecord === true ? this.offRecord.entry(s.id, agent) : null
+    const off = kind.offRecord === true ? (kind.freshChat === true ? this.offRecord.fresh(s.id, agent) : this.offRecord.entry(s.id, agent)) : null
     const backend = off ? off.backend : s.backendFor(agent)
     const cwd = off ? off.dir : join(this.workDir, s.id)
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
@@ -1199,7 +1205,8 @@ export class Controller {
     if (!this.offRecord.available(agent)) return false
     // A routine's report is the point of it: when it ends, the chat comes up with the answer (like About my screen).
     if (opts.show) this.chatAfterLook.add(s.id)
-    const started = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true }) !== null
+    // Every tapped suggestion or routine is its own incognito chat: a new CLI conversation, so an earlier answer can't leak into it.
+    const started = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true, freshChat: true }) !== null
     if (!started) this.chatAfterLook.delete(s.id)
     return started
   }
@@ -1729,6 +1736,14 @@ export class Controller {
     this.emit()
   }
 
+  /** The Remote control notice: remember that the user ticked "Don't show this again", or show it again. Gates nothing. */
+  setRemoteNoticeSeen(seen: unknown): void {
+    if (typeof seen !== 'boolean') return
+    this.remoteNoticeSeen = seen
+    this.store.set('remoteNoticeSeen', seen)
+    this.emit()
+  }
+
   /** The Dock icon or a second launch: bring the panel up. Never hides it (the window that was just shown asks again). */
   showPanelFromApp(): void {
     if (!this.windows.panelOpen()) this.windows.showPanel(true)
@@ -1840,7 +1855,24 @@ export class Controller {
   }
 
   runRoutineFile(id: unknown, answers: unknown): { ok: true } | { ok: false; error: string } {
-    return this.proactive.runRoutineFile(id, answers)
+    const r = this.proactive.runRoutineFile(id, answers)
+    if (!r.ok) return r
+    // Show the run at once: it is a screen of its own, with the work going on in it.
+    if (r.helperId) this.openPanel(r.helperId)
+    return { ok: true }
+  }
+
+  readRoutineFile(id: unknown): { ok: true; text: string } | { ok: false; error: string } {
+    return typeof id === 'string' ? this.routineFiles.read(id) : { ok: false, error: 'Unknown routine.' }
+  }
+
+  /** The editor's buttons. Turning on or testing approves exactly this text: the user is looking at it. */
+  saveRoutineFile(id: unknown, text: unknown, then: unknown): { ok: true; id: string } | { ok: false; error: string } {
+    if ((id !== null && typeof id !== 'string') || typeof text !== 'string' || (then !== 'save' && then !== 'turn_on' && then !== 'test')) return { ok: false, error: 'Unknown routine.' }
+    const done = this.routineFiles.apply(id, text, then)
+    if (!done.ok || then !== 'test') return done
+    const run = this.runRoutineFile(done.id, '')
+    return run.ok ? done : run
   }
 
   /** Read aloud: one finished reply from an agent, looked up here so the renderer never chooses the text. */
@@ -1994,7 +2026,7 @@ export class Controller {
   private onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void {
     const s = this.sessions.get(sessionId)
     if (!s?.task?.requests.has(msg.id)) return
-    this.dispatch(s, { type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs })
+    this.dispatch(s, { type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs, ...(msg.scan ? { scan: msg.scan } : {}) })
   }
 
   private onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void {

@@ -32,6 +32,8 @@ function phrases(a: ActivityItem['action']): [string, string] {
       return [a.app?.name ? `Looked at${where}` : 'Looked at the screen', a.app?.name ? `Looking at${where}` : 'Looking at the screen']
     case 'read_page':
       return [`Read the page${a.app?.name ? ` in ${a.app.name}` : ''}`, 'Reading the page']
+    case 'read_document':
+      return [`Read the document${a.app?.name ? ` in ${a.app.name}` : ''}`, 'Reading the document']
     case 'point':
       return [`Pointed${a.caption ? ` (${a.caption})` : ''}`, `Pointing${a.caption ? ` (${a.caption})` : ''}`]
     case 'watch':

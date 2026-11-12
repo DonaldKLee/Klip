@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .clipboard import KINDS, MAX_SENT
 from .snapshot import AppInfo
 
 MAX_TITLE = 256
@@ -21,6 +22,22 @@ def clean_title(title: str | None) -> str | None:
         return None
     t = _CONTROL.sub(" ", title).strip()
     return t[:MAX_TITLE] if t else None
+
+
+# AXSubrole values macOS gives a window that is a question put to the user, not a document.
+DIALOG_SUBROLES = frozenset({"AXDialog", "AXSystemDialog"})
+
+
+def is_dialog(subrole: object, modal: object, child_roles: object = ()) -> bool:
+    """Whether the front window is a dialog, alert or sheet waiting on the user.
+
+    Structure only: a window's subrole, whether it is modal, and the roles (not the text)
+    of its direct children. No title, label or value is read."""
+    if isinstance(subrole, str) and subrole in DIALOG_SUBROLES:
+        return True
+    if modal is True:
+        return True
+    return isinstance(child_roles, (list, tuple)) and any(r == "AXSheet" for r in child_roles)
 
 
 MAX_EVENTS = 5
@@ -54,6 +71,15 @@ def clean_events(events: list[dict[str, Any]] | None) -> list[dict[str, Any]] | 
     return out
 
 
+def _clean_clip(clip: object) -> dict[str, str] | None:
+    if not isinstance(clip, dict) or set(clip) != {"kind", "text"}:
+        return None
+    kind, text = clip["kind"], clip["text"]
+    if kind not in KINDS or not isinstance(text, str) or not text or len(text) > MAX_SENT or _CONTROL.search(text):
+        return None
+    return {"kind": kind, "text": text}
+
+
 def build_sample(
     at_ms: int,
     app: AppInfo | None,
@@ -66,6 +92,8 @@ def build_sample(
     camera: bool | None = None,
     events: list[dict[str, Any]] | None = None,
     copies: int | None = None,
+    dialog: bool | None = None,
+    clip: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "sample",
@@ -82,5 +110,10 @@ def build_sample(
         "events": clean_events(events),
         # How many times anything was copied, so main can spot copy-and-switch loops. Never the content.
         "copies": copies if isinstance(copies, int) and not isinstance(copies, bool) and 0 <= copies < 2**53 else None,
+        # Whether the front window is a dialog or sheet (structure only, never its text). None: unknown.
+        "dialog": dialog if isinstance(dialog, bool) else None,
+        # Only on the sample right after a copy that looked like a tracking number, date, address or error
+        # (core/clipboard.py), and only when main asked for it. Never anything else from the clipboard.
+        "clip": _clean_clip(clip),
         "permissions": {"accessibility": bool(accessibility)},
     }

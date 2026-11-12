@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
     CREW_REFUSED = "CREW_REFUSED"
     RECIPE_REFUSED = "RECIPE_REFUSED"
     NOT_A_BROWSER = "NOT_A_BROWSER"
+    NO_DOCUMENT = "NO_DOCUMENT"
 
 
 class ToolError(Exception):

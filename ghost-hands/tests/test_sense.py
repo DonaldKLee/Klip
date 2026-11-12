@@ -181,3 +181,38 @@ def test_copy_count_passes_through_and_never_the_clipboard():
     # Only a number ever goes out: anything else becomes unknown.
     for bad in (-1, True, 2**60, "7"):
         assert build_sample(1, None, None, False, 1.0, None, True, copies=bad)["copies"] is None
+
+
+# ---- dialogs: structure only ------------------------------------------------------------
+
+from ghost_hands.core.sensing import is_dialog  # noqa: E402
+
+
+def test_dialog_is_decided_from_structure_alone():
+    assert is_dialog("AXDialog", None)
+    assert is_dialog("AXSystemDialog", False)
+    assert is_dialog("AXStandardWindow", True)
+    assert is_dialog("AXStandardWindow", None, ["AXGroup", "AXSheet"])
+    assert not is_dialog("AXStandardWindow", False, ["AXGroup", "AXButton"])
+    assert not is_dialog(None, None)
+
+
+@given(st.one_of(st.none(), st.text(max_size=20)), st.one_of(st.none(), st.booleans(), st.integers()), st.one_of(st.none(), st.text(), st.lists(st.text(max_size=12), max_size=50)))
+def test_dialog_never_raises_and_always_returns_a_bool(subrole, modal, children):
+    assert isinstance(is_dialog(subrole, modal, children), bool)
+
+
+def test_sample_carries_the_dialog_flag_and_nothing_else_about_it():
+    lp, out = loop(FakeSensors(dialog=True))
+    lp.configure({"watch": [BROWSER.bundle_id]})
+    lp.tick()
+    msg = json.loads(out.getvalue())
+    assert msg["dialog"] is True
+    assert "dialogTitle" not in msg
+
+
+def test_unknown_dialog_is_none_not_false():
+    lp, out = loop(FakeSensors(ax=False, dialog=True))
+    lp.tick()
+    assert json.loads(out.getvalue())["dialog"] is None
+    assert build_sample(1, None, None, False, 1.0, None, True, dialog="yes")["dialog"] is None

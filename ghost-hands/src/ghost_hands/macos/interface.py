@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from ..core.coords import DisplayGeometry, ImageGeometry
+from ..core.coords import DisplayGeometry, ImageGeometry, Rect
 from ..core.keys import KeyCombo
+from ..core.document import DocText
 from ..core.page import RawPage
 from ..core.placement import Placement
 from ..core.snapshot import AppInfo, RawElement
@@ -34,9 +35,21 @@ class Desktop(Protocol):
 
     def frontmost_pid(self) -> int: ...
 
-    def page(self, app: AppInfo) -> RawPage | None:
+    def page(self, app: AppInfo, whole: bool = False) -> RawPage | None:
         """The front tab of a browser from its AX tree, in reading order. Reads only: it
-        never clicks, types, scrolls or opens developer tools. None: no web area found."""
+        never clicks, types, scrolls or opens developer tools. None: no web area found.
+        `whole`: walk further, so a long page's offscreen text is included."""
+
+    def document_url(self, app: AppInfo) -> str | None:
+        """The address of the document in the app's front window (AXDocument), or of the web
+        page in it. A `file://` URL for a document saved on this Mac. Reads attributes only."""
+
+    def document_text(self, path: str, progress=None) -> "DocText":
+        """The text of an allowed document file (core/document.py has already checked the path).
+        `progress(done, total)` is called as pages are read, so the ghost can show real progress."""
+
+    def window_frame(self, app: AppInfo) -> Rect | None:
+        """The app's front window in screen points, for showing where a read is looking. Reads attributes only."""
 
     def cursor(self) -> tuple[float, float]: ...
 
@@ -89,6 +102,15 @@ class Sensors(Protocol):
 
     def is_full_screen(self, app: AppInfo) -> bool:
         """The app's focused window is full screen."""
+
+    def dialog_open(self, app: AppInfo) -> bool | None:
+        """The app's focused window is a dialog, alert or sheet. Structure only (subrole, modal,
+        child roles), never text. None: unknown."""
+
+    def clipboard_text(self) -> str | None:
+        """The clipboard's text, or None when there is none or it was marked concealed or
+        transient (a password manager). Called only right after a copy, and only when
+        Klip's main process turned clipboard nudges on."""
 
     def lid_closed(self) -> bool | None:
         """AppleClamshellState from the IO registry. None on Macs without a lid."""

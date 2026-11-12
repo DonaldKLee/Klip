@@ -60,9 +60,11 @@ export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null,
 /**
  * The pact's wording. Raise it whenever the pact starts listing something new that proactive
  * mode notices or keeps, so nobody is watched for more than they agreed to. 2: how often
- * you copy. 3: how you react to nudges, kept past a lid close.
+ * you copy. 3: how you react to nudges, kept past a lid close. 4: whether the window in front
+ * is a dialog, and pausing in a form-like web page after typing,
+ * and (only with the Clipboard group on) a copied tracking number, date, address or error line.
  */
-export const PACT_VERSION = 3
+export const PACT_VERSION = 4
 
 const CATEGORIES = ['work', 'comms', 'distracting', 'meeting', 'agent', 'other'] as const
 const BUNDLE_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/

@@ -47,6 +47,9 @@ PAGE_FIND_DEPTH = 14
 PAGE_MAX_NODES = 6000
 PAGE_MAX_DEPTH = 60
 PAGE_READ_S = 3.0
+# Reading the whole page (read_page with all_text): a long page needs a longer walk.
+PAGE_WHOLE_NODES = 40_000
+PAGE_WHOLE_READ_S = 8.0
 # xterm.js, the terminal in VS Code and the editors built on it. A DOM class, so it holds in every language.
 TERMINAL_CLASSES = frozenset({"xterm-helper-textarea"})
 APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", str(Path.home() / "Applications"))
@@ -183,12 +186,27 @@ def _child_text(node) -> str:
     return " ".join(t for t in out if t)
 
 
-def _collect_page(area, window: Rect | None, nodes: list[RawNode], deadline: float) -> None:
+def _scroll_positions(node) -> tuple[float | None, float | None]:
+    """A scroll area's place along each axis (0 start, 1 end) from its scroll bars; None where it does not scroll that way."""
+    out: list[float | None] = []
+    for attribute in ("AXVerticalScrollBar", "AXHorizontalScrollBar"):
+        bar = _ax_value(node, attribute)
+        pos = None
+        if bar is not None and not _is_ax_error(bar) and _ax_value(bar, "AXEnabled") is not False:
+            value = _ax_value(bar, "AXValue")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                pos = min(1.0, max(0.0, float(value)))
+        out.append(pos)
+    return out[0], out[1]
+
+
+def _collect_page(area, window: Rect | None, nodes: list[RawNode], deadline: float, max_nodes: int = PAGE_MAX_NODES) -> bool:
     """Depth first, so nodes come out in reading order. Reads attributes only. Password
-    fields and the values of text fields are skipped (security rule 4)."""
+    fields and the values of text fields are skipped (security rule 4). True if the whole
+    tree was walked, False if it stopped at the node or time limit."""
     stack = [(area, 0)]
     visited = 0
-    while stack and visited < PAGE_MAX_NODES and time.monotonic() < deadline:
+    while stack and visited < max_nodes and time.monotonic() < deadline:
         node, depth = stack.pop()
         visited += 1
         role = _text(_ax_value(node, "AXRole"))
@@ -211,6 +229,7 @@ def _collect_page(area, window: Rect | None, nodes: list[RawNode], deadline: flo
             children = _ax_value(node, "AXChildren")
             if children is not None and not _is_ax_error(children):
                 stack.extend((c, depth + 1) for c in reversed(list(children)))
+    return not stack
 
 
 def _active_displays() -> list[int]:
@@ -345,6 +364,9 @@ class QuartzDesktop:
                 continue
             raw, children = _raw_from_values(list(values))
             if raw is not None and raw.role in ACTIONABLE_ROLES:
+                if raw.role == "AXScrollArea":
+                    v, h = _scroll_positions(node)
+                    raw = replace(raw, scroll_v=v, scroll_h=h)
                 found.append(raw)
             # Do not descend into closed menus: their items are not on screen.
             if depth < MAX_AX_DEPTH and not (raw is not None and raw.role == "AXMenuBarItem"):
@@ -391,7 +413,7 @@ class QuartzDesktop:
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         return int(app.processIdentifier()) if app is not None else 0
 
-    def page(self, app: AppInfo) -> RawPage | None:
+    def page(self, app: AppInfo, whole: bool = False) -> RawPage | None:
         """Read the front tab of a browser. Only reads attributes: no actions are performed."""
         woke = self._wake_chromium(app.pid)
         root = AX.AXUIElementCreateApplication(app.pid)
@@ -408,8 +430,37 @@ class QuartzDesktop:
             return None
         frame = _frame_of(window)
         page = RawPage(url=_url_text(_ax_value(area, "AXURL")), title=_text(_ax_value(area, "AXTitle")) or _text(_ax_value(window, "AXTitle")))
-        _collect_page(area, frame, page.nodes, time.monotonic() + PAGE_READ_S)
+        if whole:
+            page.complete = _collect_page(area, frame, page.nodes, time.monotonic() + PAGE_WHOLE_READ_S, PAGE_WHOLE_NODES)
+        else:
+            page.complete = _collect_page(area, frame, page.nodes, time.monotonic() + PAGE_READ_S)
         return page
+
+    def document_url(self, app: AppInfo) -> str | None:
+        """The file or address of the document in the app's front window, as the window reports it
+        (AXDocument), else the address of a web page in it. Reads attributes only."""
+        self._wake_chromium(app.pid)
+        root = AX.AXUIElementCreateApplication(app.pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        if window is None:
+            return None
+        doc = _url_text(_ax_value(window, "AXDocument"))
+        if doc:
+            return doc
+        area = _find_web_area(window)
+        return _url_text(_ax_value(area, "AXURL")) or None if area is not None else None
+
+    def document_text(self, path: str, progress=None):
+        from .documents import extract
+
+        return extract(path, progress)
+
+    def window_frame(self, app: AppInfo) -> Rect | None:
+        root = AX.AXUIElementCreateApplication(app.pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        return _frame_of(window) if window is not None else None
 
     @staticmethod
     def _pid_app(element) -> AppInfo | None:

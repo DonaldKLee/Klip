@@ -79,9 +79,32 @@ class FakeDesktop:
     def frontmost_pid(self):
         return self.front
 
-    def page(self, app):
+    def page(self, app, whole=False):
         self.pages_read.append(app.bundle_id)
+        self.last_whole = whole
         return self.page_raw
+
+    # What read_document finds: the front window's document address, and the text of files by path.
+    doc_url: str | None = None
+    doc_texts: dict | None = None
+    docs_read: list = field(default_factory=list)
+    last_whole: bool = False
+
+    def document_url(self, app):
+        return self.doc_url
+
+    def document_text(self, path, progress=None):
+        self.docs_read.append(path)
+        doc = (self.doc_texts or {})[path]
+        if progress is not None:
+            for i in range(len(doc.pages)):
+                progress(i + 1, len(doc.pages))
+        return doc
+
+    window: Any = None  # a Rect for window_frame, or None
+
+    def window_frame(self, app):
+        return self.window
 
     def cursor(self):
         if self.on_cursor:
@@ -117,8 +140,12 @@ class FakeDesktop:
     def press(self, combo: KeyCombo):
         self.inputs.append(("press", combo.format()))
 
+    on_scroll: Any = None  # hook that changes what is on screen when a scroll lands
+
     def scroll(self, dx, dy):
         self.inputs.append(("scroll", dx, dy))
+        if self.on_scroll:
+            self.on_scroll(self)
 
     def resolve_app(self, name):
         return AppInfo(name, f"com.example.{name.lower()}", 0) if name != "Missing" else None
@@ -238,6 +265,11 @@ class FakeSensors:
     def is_full_screen(self, app):
         return self.full
 
+    dialog: bool | None = None
+
+    def dialog_open(self, app):
+        return self.dialog
+
     def lid_closed(self):
         return self.lid
 
@@ -248,6 +280,13 @@ class FakeSensors:
 
     def copies(self):
         return self.copy_count
+
+    clip_text: str | None = None
+    clip_reads: int = 0
+
+    def clipboard_text(self):
+        self.clip_reads += 1
+        return self.clip_text
 
     mic: bool | None = None
     camera: bool | None = None

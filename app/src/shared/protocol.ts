@@ -1,4 +1,5 @@
 import { MAX_NOTE_BYTES, MAX_NOTE_TITLE_CHARS, noteBytes } from './notes'
+import { parseScan, type ScanState } from './scan'
 
 /**
  * Bridge protocol between ghost-hands (Python) and the main process.
@@ -34,6 +35,8 @@ export type Action =
   | { kind: 'observe'; app: AppRef | null; screenshot: boolean }
   /** Read the front browser tab from its AX tree. Look-only, like observe. */
   | { kind: 'read_page'; app: AppRef | null }
+  /** Read the text of the document open in the front window (a PDF, a text or Word file saved on this Mac). Look-only, like read_page; the agent names no path. */
+  | { kind: 'read_document'; app: AppRef | null }
   /** Take `frames` screenshots over `seconds` and return them in memory. Look-only. The policy owns the caps. */
   | { kind: 'watch'; app: AppRef | null; frames: number; seconds: number }
   /** Guide mode: fly the ghost to a spot with a caption. Moves nothing of the user's. Look-only. */
@@ -76,7 +79,7 @@ export type InboundMessage =
    * it, because actions are stored and logged and the text must not be (security rule 8).
    */
   | { type: 'action.request'; id: string; action: Action; preview?: string }
-  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting'; to: Point | null; durationMs: number | null; elapsedMs?: number }
+  | { type: 'action.progress'; id: string; phase: 'moving' | 'acting' | 'scanning'; to: Point | null; durationMs: number | null; elapsedMs?: number; scan?: ScanState }
   | { type: 'action.result'; id: string; ok: boolean; summary: string; error: string | null }
   | { type: 'abort'; reason: string }
   | { type: 'crew.request'; id: string; request: CrewRequest }
@@ -178,11 +181,12 @@ const KEYS_RE = /^[a-z0-9+=\-[\]\\;',./`]{1,64}$/
 
 export function parseAction(v: unknown): Action {
   const o = obj(v, 'action')
-  const kind = oneOf(o, 'kind', ['observe', 'read_page', 'watch', 'point', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'save', 'wait'] as const)
+  const kind = oneOf(o, 'kind', ['observe', 'read_page', 'read_document', 'watch', 'point', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'save', 'wait'] as const)
   switch (kind) {
     case 'observe':
       return { kind, app: appOrNull(o.app), screenshot: bool(o, 'screenshot') }
     case 'read_page':
+    case 'read_document':
       return { kind, app: appOrNull(o.app) }
     case 'point':
       // The caption is shown beside the ghost. It comes from the agent, so it is plain text, one line, short.
@@ -291,7 +295,11 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
         const durationMs = data.durationMs === undefined ? null : int(data, 'durationMs', 0, 10_000)
         // How long a watch has run, for the ghost's "Watching · 0:42".
         const elapsedMs = data.elapsedMs === undefined ? null : int(data, 'elapsedMs', 0, 10 * 60_000)
-        return { ok: true, value: { type, id: id(o), phase: oneOf(o, 'phase', ['moving', 'acting'] as const), to, durationMs, ...(elapsedMs === null ? {} : { elapsedMs }) } }
+        const phase = oneOf(o, 'phase', ['moving', 'acting', 'scanning'] as const)
+        // A scan is geometry only. A malformed one is rejected whole, so it can never half-apply.
+        const scan = phase === 'scanning' ? parseScan(data) : null
+        if (phase === 'scanning' && scan === null) throw new Invalid('scan must have a region')
+        return { ok: true, value: { type, id: id(o), phase, to, durationMs, ...(elapsedMs === null ? {} : { elapsedMs }), ...(scan === null ? {} : { scan }) } }
       }
       case 'action.result':
         return {

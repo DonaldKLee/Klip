@@ -9,9 +9,13 @@
  * camera and calendar readings; calendar ones fire only if the user turned the calendar on.
  */
 
+import { CLIP_KINDS, type ClipKind } from './clip'
 import { ACTIVITY_STATES, BROWSERS, WEEKDAYS, hhmm, inQuietHours, type ActivityState, type Weekday } from './activity'
 
 export const RECIPE_LIMITS = { name: 60, say: 140, choiceLabel: 32, prompt: 600, steps: 5, choices: 3, conditions: 4, minCooldownMin: 5, maxCooldownMin: 7 * 24 * 60 } as const
+
+/** How many minute marks after a dialog trigger's own minute it is still tried. */
+export const DIALOG_RETRY_MIN = 5
 
 /** `bundleId: 'browser'` in a title trigger matches any known browser. */
 export const ANY_BROWSER = 'browser'
@@ -31,6 +35,12 @@ export type Trigger =
   | { on: 'meeting'; edge: 'start' | 'end' }
   /** Copying in one app and switching to another, again and again (shared/repetition.ts). */
   | { on: 'copyLoop' }
+  /** A dialog, alert or sheet has been open in front for this many minutes (shared/offers.ts). */
+  | { on: 'dialog'; forMin: number }
+  /** Typed into a form-looking page, then stopped (shared/offers.ts). */
+  | { on: 'form' }
+  /** Something just copied looks like a tracking number, a date, an address or an error (shared/clip.ts). */
+  | { on: 'clip'; kind: ClipKind }
   /** Klip's own windows opened or stopped the long way (shared/shortcut-tips.ts). */
   | { on: 'klip'; event: KlipEvent }
 
@@ -151,7 +161,7 @@ const states = (v: unknown, key: string) => [...new Set(list(v, key, ACTIVITY_ST
 
 function trigger(v: unknown): Trigger {
   const o = obj(v, 'when')
-  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'klip'] as const)) {
+  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'dialog', 'form', 'clip', 'klip'] as const)) {
     case 'state': {
       const t: Trigger = { on: 'state', state: oneOf(o.state, 'state', ACTIVITY_STATES.filter((s) => s !== 'unknown') as Exclude<ActivityState, 'unknown'>[]) }
       if (o.forMin !== undefined) t.forMin = int(o, 'forMin', 1, 240)
@@ -180,6 +190,12 @@ function trigger(v: unknown): Trigger {
       return { on: 'meeting', edge: oneOf(o.edge, 'edge', ['start', 'end'] as const) }
     case 'copyLoop':
       return { on: 'copyLoop' }
+    case 'dialog':
+      return { on: 'dialog', forMin: int(o, 'forMin', 1, 30) }
+    case 'form':
+      return { on: 'form' }
+    case 'clip':
+      return { on: 'clip', kind: oneOf(o.kind, 'kind', CLIP_KINDS) }
     case 'klip':
       return { on: 'klip', event: oneOf(o.event, 'event', KLIP_EVENTS) }
   }
@@ -359,6 +375,10 @@ export type TriggerEvent =
   | { type: 'meeting'; edge: 'start' | 'end' }
   /** App names cleaned for display (showName): for the bubble only, never for an agent. */
   | { type: 'copyLoop'; from: string; to: string; rounds: number }
+  | { type: 'dialog'; forMin: number }
+  | { type: 'form' }
+  /** The text is for the prompt the user taps, never for a bubble or a log. */
+  | { type: 'clip'; kind: ClipKind; text: string }
   | { type: 'klip'; event: KlipEvent }
 
 export interface MatchContext {
@@ -389,6 +409,13 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
       return e.type === 'meeting' && e.edge === t.edge
     case 'copyLoop':
       return e.type === 'copyLoop'
+    case 'dialog':
+      // Retried at each later minute mark for a few minutes, so a busy moment doesn't lose the offer for good; the cooldown stops repeats once shown.
+      return e.type === 'dialog' && e.forMin >= t.forMin && e.forMin <= t.forMin + DIALOG_RETRY_MIN
+    case 'form':
+      return e.type === 'form'
+    case 'clip':
+      return e.type === 'clip' && e.kind === t.kind
     case 'klip':
       return e.type === 'klip' && e.event === t.event
   }
@@ -486,6 +513,12 @@ export function describeTrigger(t: Trigger): string {
       return t.edge === 'start' ? 'When a call starts (mic or camera on)' : 'When a call ends'
     case 'copyLoop':
       return 'When you copy from one app into another over and over'
+    case 'dialog':
+      return `When a dialog has been waiting for you for ${t.forMin} minute${t.forMin === 1 ? '' : 's'}`
+    case 'form':
+      return 'When you stop partway through filling in a form on a web page'
+    case 'clip':
+      return `When you copy ${{ tracking: 'a tracking number', date: 'a date or time', address: 'a street address', error: 'an error message' }[t.kind]}`
     case 'klip':
       return { panel_clicks: 'When you keep opening this by clicking an agent', hide_menu: 'When you keep hiding agents from the menu bar', stop_button: 'When you keep stopping an agent with its Stop button' }[t.event]
   }

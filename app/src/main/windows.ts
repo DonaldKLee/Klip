@@ -11,6 +11,7 @@
  *   can drag it anywhere; it opens there again until Klip quits.
  */
 
+import { PANEL_OPACITY_SCANNING } from '@shared/scan'
 import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { dockHome, dockSideAt, peekArea, peekEdgeAt, peekHome, type Dock, type Peek } from '@shared/ghosts'
@@ -65,6 +66,9 @@ export class Windows {
   private overlays = new Map<number, BrowserWindow>()
   panel: BrowserWindow | null = null
   quickBar: BrowserWindow | null = null
+  /** Klip's own windows are faded while an agent reads a window (D60). */
+  private dimmed = false
+  private fades = new Map<BrowserWindow, NodeJS.Timeout>()
   private quickBarLoaded = false
   /** Called whenever the quick bar is put away, by the user or by Klip. */
   onQuickBarHide: (() => void) | null = null
@@ -176,6 +180,36 @@ export class Windows {
     return win
   }
 
+  /** Fade the chat and the quick bar while an agent scans a window, so what it reads shows through; back to full after. */
+  dimPanel(on: boolean): void {
+    if (on === this.dimmed) return
+    this.dimmed = on
+    for (const win of [this.panel, this.quickBar]) this.fadeTo(win, on ? PANEL_OPACITY_SCANNING : 1)
+  }
+
+  private fadeTo(win: BrowserWindow | null, to: number): void {
+    if (!win || win.isDestroyed()) return
+    const prior = this.fades.get(win)
+    if (prior) clearInterval(prior)
+    const from = win.getOpacity()
+    const STEPS = 6
+    let step = 0
+    const timer = setInterval(() => {
+      step++
+      if (win.isDestroyed()) {
+        clearInterval(timer)
+        this.fades.delete(win)
+        return
+      }
+      win.setOpacity(step >= STEPS ? to : from + ((to - from) * step) / STEPS)
+      if (step >= STEPS) {
+        clearInterval(timer)
+        this.fades.delete(win)
+      }
+    }, 30)
+    this.fades.set(win, timer)
+  }
+
   createPanel(): BrowserWindow {
     const size = this.panelSize()
     const win = new BrowserWindow({
@@ -209,6 +243,7 @@ export class Windows {
     for (const ev of ['show', 'hide'] as const) win.on(ev as 'show', () => this.onPanelShownOrHidden())
     load(win, 'panel')
     this.panel = win
+    if (this.dimmed) win.setOpacity(PANEL_OPACITY_SCANNING)
     return win
   }
 
@@ -256,6 +291,7 @@ export class Windows {
     })
     load(win, 'quickbar')
     this.quickBar = win
+    if (this.dimmed) win.setOpacity(PANEL_OPACITY_SCANNING)
     return win
   }
 

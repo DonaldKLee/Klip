@@ -8,11 +8,12 @@
  * user approves it again. This class never writes a file except a starter the user asked for.
  */
 
-import { createHash } from 'node:crypto'
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RoutineFileView } from '@shared/ipc'
-import { ID_RULE, ROUTINE_FILE_LIMITS, describeSchedule, parseRoutineFile, readInputs, recipeIdOf, routineCard, routineIdOf, routinePrompt, starterText, toRecipe, type RoutineFile } from '@shared/routine-file'
+import { routineRunLabel } from '@shared/routine-run'
+import { ID_RULE, ROUTINE_FILE_LIMITS, describeSchedule, goalLine, shortSchedule, parseRoutineFile, readInputs, recipeIdOf, routineCard, routineIdOf, routinePrompt, starterText, toRecipe, type RoutineFile } from '@shared/routine-file'
 import type { Recipe } from '@shared/recipes'
 
 /** The disk, as far as this class uses it. A fake in tests. */
@@ -22,6 +23,8 @@ export interface RoutineFs {
   read(path: string): string
   /** Fails if the file already exists. */
   create(path: string, text: string): void
+  /** Replaces the file whole or not at all. */
+  write(path: string, text: string): void
   mkdir(dir: string): void
 }
 
@@ -39,6 +42,11 @@ export const realRoutineFs: RoutineFs = {
   },
   read: (path) => readFileSync(path, 'utf8'),
   create: (path, text) => writeFileSync(path, text, { flag: 'wx', mode: 0o600 }),
+  write: (path, text) => {
+    const tmp = `${path}.${randomBytes(4).toString('hex')}.tmp`
+    writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 })
+    renameSync(tmp, path)
+  },
   mkdir: (dir) => void mkdirSync(dir, { recursive: true, mode: 0o700 }),
 }
 
@@ -168,7 +176,7 @@ export class RoutineFiles {
     return k.enabled ? 'ready' : 'off'
   }
 
-  private save(): void {
+  private persist(): void {
     this.store.set('routineFiles', this.kept)
   }
 
@@ -180,6 +188,8 @@ export class RoutineFiles {
         id: i.id,
         fileName: i.fileName,
         name: f?.name ?? i.id,
+        goal: f ? goalLine(f) : '',
+        when: f ? shortSchedule(f.schedule) : '',
         status: this.status(i),
         error: i.error,
         schedule: f ? describeSchedule(f.schedule) : '',
@@ -218,7 +228,7 @@ export class RoutineFiles {
     const k = i ? this.kept[i.id] : undefined
     if (!i || !k) return
     k.offeredOn = date
-    this.save()
+    this.persist()
   }
 
   /** Whether this file can be run now: valid, and the text is the text the user approved. */
@@ -234,7 +244,7 @@ export class RoutineFiles {
   prompt(id: string, answers: string, today: string): { display: string; prompt: string; glance: boolean } | null {
     const i = this.items.find((x) => x.id === id)
     if (!i?.file || !this.runnable(id)) return null
-    return { display: `Routine: ${i.file.name}${answers.trim() ? ` (${answers.trim().slice(0, 120)})` : ''}`, prompt: routinePrompt(i.file, answers, today), glance: i.file.desktop === 'look' }
+    return { display: routineRunLabel(i.file.name), prompt: routinePrompt(i.file, answers, today), glance: i.file.desktop === 'look' }
   }
 
   has(id: string): boolean {
@@ -246,7 +256,7 @@ export class RoutineFiles {
     const i = this.items.find((x) => x.id === id)
     if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
     this.kept[id] = { approved: i.hash, enabled: enable, offeredOn: this.kept[id]?.offeredOn ?? null }
-    this.save()
+    this.persist()
     this.changed()
     return { ok: true }
   }
@@ -258,7 +268,7 @@ export class RoutineFiles {
     if (on && (!k || k.approved !== i.hash)) return { ok: false, error: 'Review and approve this routine first.' }
     if (!k) return { ok: true }
     k.enabled = on
-    this.save()
+    this.persist()
     this.changed()
     return { ok: true }
   }
@@ -284,6 +294,70 @@ export class RoutineFiles {
       return { ok: true, id }
     }
     return { ok: false, error: 'Klip couldn’t make a new file in the routines folder.' }
+  }
+
+  /** The text of a file, as the editor shows it. */
+  read(id: string): { ok: true; text: string } | { ok: false; error: string } {
+    const i = this.items.find((x) => x.id === id)
+    if (!i) return { ok: false, error: 'That file is gone.' }
+    try {
+      return { ok: true, text: this.disk.read(join(this.dir, i.fileName)) }
+    } catch {
+      return { ok: false, error: 'Klip couldn’t read this file.' }
+    }
+  }
+
+  /**
+   * Save text from the editor. It must be a valid routine, so the folder never gets a file Klip
+   * can't read from here. `id` null makes a new file named after the routine (`weekly-agenda`,
+   * then `weekly-agenda-2`). The user pressed Save on this text; approval is a separate step.
+   */
+  save(id: string | null, text: string): { ok: true; id: string } | { ok: false; error: string } {
+    let target = id
+    if (target === null) {
+      const probe = parseRoutineFile('draft', text)
+      const base = (probe.ok ? probe.file.name : 'routine').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'routine'
+      for (let n = 1; n <= 50 && target === null; n++) {
+        const candidate = n === 1 ? base : `${base}-${n}`
+        if (!this.items.some((x) => x.id === candidate)) target = candidate
+      }
+      if (target === null) return { ok: false, error: 'Klip couldn’t pick a file name. Rename a routine and try again.' }
+    } else if (!this.items.some((x) => x.id === target)) {
+      return { ok: false, error: 'That file is gone.' }
+    }
+    const parsed = parseRoutineFile(target, text)
+    if (!parsed.ok) return { ok: false, error: parsed.error }
+    try {
+      const path = join(this.dir, `${target}.md`)
+      if (id === null) {
+        this.disk.mkdir(this.dir)
+        this.disk.create(path, text.endsWith('\n') ? text : `${text}\n`)
+      } else this.disk.write(path, text.endsWith('\n') ? text : `${text}\n`)
+    } catch {
+      return { ok: false, error: 'Klip couldn’t save the file.' }
+    }
+    this.reload()
+    return { ok: true, id: target }
+  }
+
+  /**
+   * The editor's buttons. `save` keeps a routine that was already approved approved (the user is the one
+   * editing, in Klip, looking at all of it) and leaves a never-approved one as a file to review. `turn_on`
+   * approves this text and switches it on. `test` approves this text, leaving it on or off as it was, so it
+   * can be run once. Nothing here is reachable from a file or from the agent.
+   */
+  apply(id: string | null, text: string, then: 'save' | 'turn_on' | 'test'): { ok: true; id: string } | { ok: false; error: string } {
+    const before = id === null ? null : this.kept[id]
+    const saved = this.save(id, text)
+    if (!saved.ok) return saved
+    const wasOn = before?.enabled === true
+    const approved = then === 'turn_on' ? this.approve(saved.id, true) : then === 'test' || before?.approved ? this.approve(saved.id, wasOn) : { ok: true as const }
+    return approved.ok ? saved : approved
+  }
+
+  /** Whether an approved copy is switched on: the editor's Test keeps this as it was. */
+  isEnabled(id: string): boolean {
+    return this.kept[id]?.enabled === true
   }
 
   fileName(id: string): string | null {

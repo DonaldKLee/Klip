@@ -24,6 +24,7 @@ def observe_and_get(act, label):
 ALL_TOOLS = [
     lambda a: a.observe(),
     lambda a: a.read_page(),
+    lambda a: a.read_document(),
     lambda a: a.watch(3, 3),
     lambda a: a.point_at("s1", "e1", "hi"),
     lambda a: a.save_note("Brief", "text"),

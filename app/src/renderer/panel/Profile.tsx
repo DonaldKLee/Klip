@@ -7,6 +7,7 @@ import { GENERAL, MAX_TRAITS, PACES, TRAITS, isGeneral, toggleTrait, type PaceId
 import { Ghost } from '../ghost/Ghost'
 import { ChevronIcon, PencilIcon } from '../shared/icons'
 import { ModelPicker } from './ModelPicker'
+import { enableRemote } from '../shared/RemoteToggle'
 import { moodOf, useNow } from '../shared/useMood'
 
 const MODEL_NAMES = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' } as const
@@ -201,7 +202,7 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
               {session.name} can click, type, scroll and open apps. Off, it only looks at the screen and answers. <span className="switch__also">Also in the message box.</span>
             </span>
           </span>
-          <input type="checkbox" role="switch" checked={!session.lookOnly} onChange={(e) => void (e.target.checked ? window.kirogo.enableRemoteControl(session.id) : window.kirogo.setGhostLookOnly(session.id, true))} />
+          <input type="checkbox" role="switch" checked={!session.lookOnly} onChange={(e) => (e.target.checked ? enableRemote(snap, session) : void window.kirogo.setGhostLookOnly(session.id, true))} />
         </label>
       </section>
 

@@ -7,6 +7,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { PEEK_EDGES, type PeekEdge } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES } from '@shared/policy'
+import { REMOTE_FINE_PRINT, remoteStopLine } from '@shared/remote-notice'
+import { formatAccelerator } from '../shared/describe'
 import { capitalizeLabel, describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
 import { relativeTime } from '@shared/chats'
 import { FACTS, spell } from '@shared/facts'
@@ -39,7 +41,7 @@ const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: 'Klip', pages: ['proactive', 'voice', 'mac', 'labs'] },
 ]
 
-export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void }) {
+export function Settings({ snap, session, page, onPage, onEditRoutine }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void; onEditRoutine: (id: string | null) => void }) {
   const top = useRef<HTMLDivElement>(null)
   const current = page ?? 'agent'
   useEffect(() => {
@@ -80,7 +82,7 @@ export function Settings({ snap, session, page, onPage }: { snap: AppSnapshot | 
       <div className="prefs__page" ref={top}>
         <h2 className="prefs__title">{info.title}</h2>
         <p className="prefs__lede">{info.about}</p>
-        <PageBody page={current} snap={snap} session={session} />
+        <PageBody page={current} snap={snap} session={session} onEditRoutine={onEditRoutine} />
       </div>
     </div>
   )
@@ -95,7 +97,7 @@ function needsAttention(id: SettingsPage, snap: AppSnapshot): boolean {
   return false
 }
 
-function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null }) {
+function PageBody({ page, snap, session, onEditRoutine }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null; onEditRoutine: (id: string | null) => void }) {
   switch (page) {
     case 'agent':
       return (
@@ -162,7 +164,7 @@ function PageBody({ page, snap, session }: { page: SettingsPage; snap: AppSnapsh
     case 'approvals':
       return <ApprovalsPage snap={snap} />
     case 'proactive':
-      return <TipsPage snap={snap} />
+      return <TipsPage snap={snap} onEditRoutine={onEditRoutine} />
     case 'voice':
       return <VoicePage snap={snap} />
     case 'mac':
@@ -258,8 +260,15 @@ function SkillsRow({ snap }: { snap: AppSnapshot }) {
 }
 
 /** The assistant: Suggestions (what Klip offers, as choices), then Routines (what you set up, and the rules behind the suggestions). */
-function TipsPage({ snap }: { snap: AppSnapshot }) {
-  const [tab, setTab] = useState<'tips' | 'routines'>('tips')
+// Coming back from the routine editor lands on Routines again, not on Suggestions.
+let lastTab: 'tips' | 'routines' = 'tips'
+
+function TipsPage({ snap, onEditRoutine }: { snap: AppSnapshot; onEditRoutine: (id: string | null) => void }) {
+  const [tab, setTabState] = useState<'tips' | 'routines'>(lastTab)
+  const setTab = (t: 'tips' | 'routines') => {
+    lastTab = t
+    setTabState(t)
+  }
   return (
     <>
       <div
@@ -281,7 +290,7 @@ function TipsPage({ snap }: { snap: AppSnapshot }) {
         ))}
       </div>
       <div id="tips-panel" role="tabpanel" aria-labelledby={`tips-tab-${tab}`}>
-        {tab === 'tips' ? <Proactive snap={snap} onOpenRoutines={() => setTab('routines')} /> : <Routines snap={snap} />}
+        {tab === 'tips' ? <Proactive snap={snap} onOpenRoutines={() => setTab('routines')} /> : <Routines snap={snap} onEdit={onEditRoutine} />}
       </div>
     </>
   )
@@ -373,6 +382,16 @@ function PermissionsPage({ snap }: { snap: AppSnapshot }) {
         {row('screenRecording', 'Screen Recording', 'See the screen to decide where to click.')}
       </ul>
       {s.ghostHandsProblem && <p className="section__error">{s.ghostHandsProblem}</p>}
+      <h3 className="ihead ihead--section">Fine print</h3>
+      <div className="fineprint">
+        <p>{REMOTE_FINE_PRINT}</p>
+        <p>{remoteStopLine(snap.shortcuts.stopAll ? formatAccelerator(snap.shortcuts.stopAll) : null)}</p>
+        {snap.remoteNoticeSeen && (
+          <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.setRemoteNoticeSeen(false)}>
+            Show the notice again
+          </button>
+        )}
+      </div>
     </>
   )
 }

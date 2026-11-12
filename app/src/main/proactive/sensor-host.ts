@@ -16,6 +16,8 @@ export interface SensorConfig {
   excludePids: readonly number[]
   /** Read calendar event times; the helper asks macOS for access the first time. */
   calendar: boolean
+  /** Look at a copy that might be a tracking number, date, address or error. Off unless the Clipboard group and one of its tips are on. */
+  clipboard: boolean
 }
 
 /** What the proactive service needs from a sensor: a fake replaces it in tests. */
@@ -31,7 +33,7 @@ const BACKOFF_S = [2, 4, 8, 16, 32, 60]
 
 export class SensorHost implements SensorSource {
   private child: ChildProcess | null = null
-  private config: SensorConfig = { watch: [], excludePids: [], calendar: false }
+  private config: SensorConfig = { watch: [], excludePids: [], calendar: false, clipboard: false }
   private wanted = false
   private failures: number[] = []
   private attempt = 0
@@ -61,7 +63,7 @@ export class SensorHost implements SensorSource {
 
   configure(config: SensorConfig): void {
     this.config = config
-    this.send({ cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar })
+    this.send({ cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar, clipboard: config.clipboard })
   }
 
   /** Synchronous: the helper is killed before this returns, so it holds no sample either. */
@@ -99,7 +101,7 @@ export class SensorHost implements SensorSource {
     const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--sense'], { env: childEnv(pythonEnv()), stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     this.badLines = 0
-    this.send({ cmd: 'config', watch: this.config.watch, exclude_pids: this.config.excludePids, calendar: this.config.calendar })
+    this.send({ cmd: 'config', watch: this.config.watch, exclude_pids: this.config.excludePids, calendar: this.config.calendar, clipboard: this.config.clipboard })
     let buffer = ''
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => {

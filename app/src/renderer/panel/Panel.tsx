@@ -8,6 +8,7 @@ import { personalityLabel } from '@shared/traits'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { formatAccelerator } from '../shared/describe'
 import { KlipLogo } from '../shared/KlipLogo'
+import { RemoteNotice } from '../shared/RemoteNotice'
 import { BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText, useNow, windowOf } from '../shared/useMood'
@@ -18,6 +19,7 @@ import { Chat } from './Chat'
 import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
 import { NewHelper } from './NewHelper'
+import { RoutineEditor } from './RoutineEditor'
 import { Settings, type SettingsPage } from './Settings'
 import { Shortcuts } from './Shortcuts'
 import { Wardrobe } from './Wardrobe'
@@ -29,7 +31,7 @@ const VIEWS = [
 ] as const
 
 /** Views without a nav button: a helper's profile, the template gallery, the shortcut sheet. */
-const OTHER_TITLES = { new: 'New agent', shortcuts: 'Shortcuts' } as const
+const OTHER_TITLES = { new: 'New agent', shortcuts: 'Shortcuts', routine: 'Routine' } as const
 
 type ViewId = 'chat' | 'ghost' | keyof typeof OTHER_TITLES | (typeof VIEWS)[number]['id']
 
@@ -51,6 +53,8 @@ export function Panel() {
   const snap = useSnapshot()
   const [view, setView] = useState<ViewId>('chat')
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)
+  // The routine being edited: a file's id, null for a new one. Only meaningful in the routine view.
+  const [editing, setEditing] = useState<string | null>(null)
   const backRef = useRef<HTMLButtonElement>(null)
 
   // Opened from a ghost, ⌥⌘G or the Dock: show the requested view with the cursor in the
@@ -110,7 +114,8 @@ export function Panel() {
 
   useEffect(() => {
     if (view !== 'chat') backRef.current?.focus()
-    if (view === 'chat') return
+    // The editor is a text box: Esc there must not throw away what was typed.
+    if (view === 'chat' || view === 'routine') return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       setView('chat')
@@ -120,7 +125,7 @@ export function Panel() {
   }, [view, settingsPage])
 
   const session = snap?.sessions.find((s) => s.id === snap.selectedId) ?? snap?.sessions[0] ?? null
-  const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' ? { label: OTHER_TITLES[view] } : VIEWS.find((v) => v.id === view)
+  const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' || view === 'routine' ? { label: OTHER_TITLES[view] } : VIEWS.find((v) => v.id === view)
   const fresh = Boolean(snap?.wardrobe.fresh)
   const now = useNow()
   const mood = snap && session ? moodOf(snap, session, now) : null
@@ -134,7 +139,7 @@ export function Panel() {
     <div className="panel" data-view={view}>
       <header className="panel__header">
         {current ? (
-          <button ref={backRef} type="button" className="panel__back" onClick={() => setView('chat')} aria-label={`Back to chat from ${current.label}`}>
+          <button ref={backRef} type="button" className="panel__back" onClick={() => setView(view === 'routine' ? 'settings' : 'chat')} aria-label={view === 'routine' ? 'Back to routines' : `Back to chat from ${current.label}`}>
             <BackIcon />
             <span className="panel__view-title">{current.label}</span>
           </button>
@@ -248,8 +253,22 @@ export function Panel() {
         {view === 'style' && <Wardrobe snap={snap} session={session} />}
         {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
         {view === 'shortcuts' && <Shortcuts snap={snap} />}
-        {view === 'settings' && <Settings snap={snap} session={session} page={settingsPage} onPage={setSettingsPage} />}
+        {view === 'settings' && (
+          <Settings
+            snap={snap}
+            session={session}
+            page={settingsPage}
+            onPage={setSettingsPage}
+            onEditRoutine={(id) => {
+              setEditing(id)
+              setSettingsPage('proactive')
+              setView('routine')
+            }}
+          />
+        )}
+        {view === 'routine' && snap && <RoutineEditor key={editing ?? 'new'} snap={snap} id={editing} onClose={() => setView('settings')} />}
       </main>
+      <RemoteNotice snap={snap} />
     </div>
   )
 }

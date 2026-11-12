@@ -35,6 +35,7 @@ import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
 import { narration, readingMs } from './narration'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
+import { scanPosition, type ScanState } from '@shared/scan'
 
 const SIZE = DESKTOP_GHOST_SIZE
 /** Where a working ghost hovers relative to its target: up and to the right, clear of the cursor. */
@@ -81,12 +82,20 @@ function destination(ghost: GhostState, home: Pos, flush: boolean): { to: Pos; m
 }
 
 /** Drives one ghost's position and lean with requestAnimationFrame, writing to the DOM directly. */
-function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | null) {
+function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | null, scan: ScanState | null) {
   const outer = useRef<HTMLDivElement>(null)
   const lean = useRef<HTMLDivElement>(null)
   const state = useRef<{ pos: Pos | null; tween: Tween | null; lean: number; lastPos: Pos | null }>({ pos: null, tween: null, lean: 0, lastPos: null })
   const dragRef = useRef(dragging)
   dragRef.current = dragging
+  // A read in flight (D60): the ghost sweeps the window being read, following its real progress when there is any.
+  const scanRef = useRef(scan)
+  scanRef.current = scan
+  const scanStart = useRef(0)
+  const scanning = scan !== null
+  useEffect(() => {
+    if (scanning) scanStart.current = performance.now()
+  }, [scanning])
   // Whether the ghost is where it is meant to be: not being dragged and not on its way.
   const [arrived, setArrived] = useState(true)
   const arrivedRef = useRef(true)
@@ -98,7 +107,7 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
 
   // Retarget from wherever the ghost is right now, so a new destination never jumps. Letting
   // go of a drag always restarts the trip, even when the destination is the same spot as before.
-  const key = `${Math.round(dest.to.x)},${Math.round(dest.to.y)},${dragging ? 'drag' : ''}`
+  const key = `${Math.round(dest.to.x)},${Math.round(dest.to.y)},${dragging ? 'drag' : ''},${scanning ? 'scan' : ''}`
   useEffect(() => {
     const s = state.current
     if (dragRef.current) return
@@ -125,6 +134,13 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
       const s = state.current
       if (dragRef.current) {
         s.pos = dragRef.current
+        s.tween = null
+        markArrived(false)
+      } else if (scanRef.current && !reducedMotion() && s.pos) {
+        // Ease toward the sweep's next point so it glides, and wherever it is now becomes the start of the trip home.
+        const c = scanPosition(scanRef.current, now - scanStart.current)
+        const goal = clamp({ x: c.x - SIZE / 2, y: c.y - SIZE / 2 })
+        s.pos = { x: s.pos.x + (goal.x - s.pos.x) * 0.16, y: s.pos.y + (goal.y - s.pos.y) * 0.16 }
         s.tween = null
         markArrived(false)
       } else if (s.tween) {
@@ -202,6 +218,11 @@ export function Overlay() {
   return (
     <>
       {holder && <ControlTint session={holder} quickKey={snap.shortcuts.quickBar} />}
+      <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }} aria-hidden="true">
+        {snap.sessions.filter((s) => s.ghost.scan && onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
+          <ScanFrame key={s.id} scan={s.ghost.scan!} look={s.look} />
+        ))}
+      </div>
       {snap.voice && snap.voice.state !== 'idle' && <VoicePill voice={snap.voice} session={snap.sessions.find((s) => s.id === snap.voice.sessionId) ?? snap.sessions[0] ?? null} />}
       <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
         {snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
@@ -228,6 +249,20 @@ export function Overlay() {
         ))}
       </div>
     </>
+  )
+}
+
+/**
+ * The window an agent is reading: a soft frame, and a line that follows its real progress (pages
+ * read of pages) or sweeps while that is not known. It exists only while the read is in flight.
+ */
+function ScanFrame({ scan, look }: { scan: ScanState; look: string }) {
+  const { x, y, width, height } = scan.region
+  return (
+    <div className="scan" data-look={look} data-known={scan.fraction !== null || undefined} style={{ left: x, top: y, width, height, '--progress': scan.fraction ?? 0 } as CSSProperties}>
+      <span className="scan__line" />
+      {scan.label && <span className="scan__label">{scan.label}</span>}
+    </div>
   )
 }
 
@@ -332,7 +367,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   // At rest: no work, question, tip or drag. A resting agent tucks into its edge.
   const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
   const dest = destination(ghost, session.home, resting)
-  const motion = useGhostMotion(dest, drag)
+  const motion = useGhostMotion(dest, drag, ghost.scan)
   // An agent with nothing to say or do tucks into its edge, head first, but only once it is
   // actually there: anywhere else (dropped mid-screen, on its way home) its whole body shows.
   // Anything real (work, a question, a tip, a drag) brings it fully out and upright.

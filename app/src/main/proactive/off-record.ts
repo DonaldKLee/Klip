@@ -44,6 +44,12 @@ export class OffRecordChats {
     return fresh
   }
 
+  /** A new incognito chat: the old one, its CLI conversation and its folder are gone first, so nothing carries over. */
+  fresh(helperId: string, agent: BackendId): Entry {
+    this.drop(helperId)
+    return this.entry(helperId, agent)
+  }
+
   messages(helperId: string): ChatMessage[] {
     return this.entries.get(helperId)?.messages ?? []
   }

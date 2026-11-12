@@ -23,9 +23,10 @@ from .bridge import Bridge, Decision
 from .core.coords import drag_path, fit_image, glide_duration, glide_path, image_to_point, point_to_image
 from .core.errors import ErrorCode, ToolError
 from .core.keys import has_line_break, parse_combo
+from .core.document import build_document, check_path, file_path_from_url
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
-from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements
+from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
 from .macos.interface import Desktop
 
 # Before taking the cursor, wait until the user's hand is still: STILL_SAMPLES readings
@@ -51,6 +52,11 @@ MAX_CAPTION_CHARS = 80
 POINT_GLIDE_MIN_S = 0.4
 NOTE_FORMATS = ('md', 'txt')
 MAX_SCROLL = 25
+# A read is shown as a scan: the ghost sweeps the window being read. Even a quick read stays on screen this long, so it can be seen.
+SCAN_MIN_S = 0.6
+SCAN_PROGRESS_MIN_S = 0.12
+# After a scroll, wait for the content to settle before looking again.
+SCROLL_SETTLE_S = 0.25
 MAX_WAIT_S = 10.0
 STEP_S = 1 / 60
 # Press-hold-drag limits (docs/03-drag-gesture.md).
@@ -90,8 +96,10 @@ class Watched:
 
 
 class Actuator:
-    def __init__(self, desktop: Desktop, bridge: Bridge, sleep=time.sleep, exclude_pids: set[int] | None = None, blocked_apps: frozenset[str] | None = None) -> None:
+    def __init__(self, desktop: Desktop, bridge: Bridge, sleep=time.sleep, exclude_pids: set[int] | None = None, blocked_apps: frozenset[str] | None = None, home: str | None = None) -> None:
         self.desktop = desktop
+        # Where read_document may read: this folder and mounted drives (core/document.py).
+        self._home = home if home is not None else os.path.expanduser("~")
         self.bridge = bridge
         self.snapshots = SnapshotStore()
         self._sleep = sleep
@@ -242,10 +250,13 @@ class Actuator:
 
         def work() -> None:
             nonlocal jpeg, raw
+            started = time.monotonic()
+            self._scan(rid, app)
             if include_screenshot:
                 jpeg = self.desktop.capture_jpeg(image, self._exclude)
             if app is not None:
                 raw = self.desktop.elements(app, limit=MAX_ELEMENTS * 4)
+            self._dwell(started)
 
         self._run(rid, work, "observed the screen")
         elements = build_elements(raw, display, image)
@@ -262,15 +273,20 @@ class Actuator:
             **({"note": away} if away else {}),
             "screenshot_size": [image.width_px, image.height_px],
             "coordinates": "All boxes and x/y values are pixels in this screenshot. box is [x, y, width, height].",
-            "more": "Only what is visible is listed. To reach the rest, scroll (give scroll a snapshot_id and an element_id), or press_keys pagedown, space or escape; the instructions list more ways.",
+            "more": "Only what is visible is listed. A ScrollArea shows how far along it is and which ways it can still move: scroll it by passing its element_id. To READ a long page or file, do not scroll: use read_page with all_text=true (web pages) or read_document (PDF, Word, text files in the front window). The instructions list more ways.",
             "elements": [e.to_model() for e in elements],
         }
         return Observation(summary=summary, jpeg=jpeg)
 
-    def read_page(self) -> dict[str, Any]:
-        """URL, title, visible text and outline of the front browser tab. Reads the AX tree
+    def read_page(self, all_text: bool = False, offset: int = 0) -> dict[str, Any]:
+        """URL, title, text and outline of the front browser tab. By default only the text in view;
+        with `all_text` the whole page, in chunks (`offset` continues). Reads the AX tree
         only: no click, key, scroll or developer tools. The policy is asked first, so a blocked
         app is refused before anything is read and its name is not echoed back."""
+        if not isinstance(all_text, bool):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "all_text must be true or false")
+        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "offset must be a whole number, 0 or more")
         self.bridge.ensure_connected()
         self._require_permission("accessibility")
         app = self.desktop.target_app(self._exclude)
@@ -281,13 +297,61 @@ class Actuator:
             nonlocal page
             if app is None or not is_browser(app.bundle_id):
                 raise ToolError(ErrorCode.NOT_A_BROWSER, f"read_page reads Safari and Chromium browsers; the front app is {app.name if app else 'not known'}. Use observe_screen instead.")
-            page = self.desktop.page(app)
+            started = time.monotonic()
+            self._scan(rid, app)
+            page = self.desktop.page(app, whole=all_text)
+            self._dwell(started)
             if page is None:
                 raise ToolError(ErrorCode.ACTION_FAILED, f"no web page was found in {app.name}'s front window")
 
         self._run(rid, work, "read the page")
         assert page is not None
-        result = build_page(page)
+        result = build_page(page, whole=all_text, offset=offset)
+        result["app"] = app.name if app else None
+        return result
+
+    def read_document(self, page: int | None = None, offset: int = 0) -> dict[str, Any]:
+        """The text of the document open in the front window: a PDF page by page, or a text,
+        Word, RTF or HTML file in chunks. The agent never gives a path: it comes from the window's
+        own document, so only what the user is looking at can be read. The policy is asked first
+        (it is look-only, like read_page), nothing is opened, run or written, and a locked PDF
+        is not unlocked."""
+        if page is not None and (not isinstance(page, int) or isinstance(page, bool)):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "page must be a whole number, starting at 1")
+        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "offset must be a whole number, 0 or more")
+        self.bridge.ensure_connected()
+        self._require_permission("accessibility")
+        app = self.desktop.target_app(self._exclude)
+        rid = self._decide({"kind": "read_document", "app": app.to_dict() if app else None})
+        result: dict[str, Any] = {}
+
+        def work() -> None:
+            if app is None:
+                raise ToolError(ErrorCode.NO_DOCUMENT, "no app is in front")
+            path = file_path_from_url(self.desktop.document_url(app))
+            if path is None:
+                raise ToolError(
+                    ErrorCode.NO_DOCUMENT,
+                    f"the front window of {app.name} has no document file on this Mac (it may be a web page, a document that is not saved, or a file on a website). For a web page use read_page with all_text=true; otherwise use observe_screen.",
+                )
+            real = check_path(path, self._home)
+            started = time.monotonic()
+            self._scan(rid, app, 0.0)
+            last = [0.0]
+
+            def reading(done: int, total: int) -> None:
+                # Real progress: pages read so far. Throttled so a long document does not flood the bridge.
+                if total > 0 and (done == total or time.monotonic() - last[0] >= SCAN_PROGRESS_MIN_S):
+                    last[0] = time.monotonic()
+                    self._scan(rid, app, done / total, f"page {done} of {total}")
+                    self.bridge.check_abort()
+
+            doc = self.desktop.document_text(real, reading)
+            self._dwell(started)
+            result.update(build_document(os.path.basename(real), doc, page, offset))
+
+        self._run(rid, work, "read the document")
         result["app"] = app.name if app else None
         return result
 
@@ -690,9 +754,12 @@ class Actuator:
         rid = self._decide({"kind": "scroll", "app": app.to_dict() if app else None, "point": _pt(point), "direction": direction, "amount": amount})
         dx, dy = {"up": (0, amount), "down": (0, -amount), "left": (amount, 0), "right": (-amount, 0)}[direction]
         bounds = self.desktop.display()
+        moved: bool | None = None
 
         def work() -> None:
+            nonlocal moved
             self._ensure_frontmost(app)
+            before = self._view(app, bounds)
             if target is not None:
                 self._glide(rid, target, bounds)
                 self.bridge.progress(rid, "acting", {"at": _pt(target)})
@@ -702,10 +769,56 @@ class Actuator:
                 self._check_user(point)
                 self.bridge.progress(rid, "acting", {"at": _pt(anchor)})
             self.desktop.scroll(dx, dy)
+            # Say whether the view moved, so the agent knows it reached the end (or aimed at the wrong pane)
+            # instead of guessing or repeating. A fingerprint of what is on screen, before and after.
+            if before is not None:
+                self._sleep(SCROLL_SETTLE_S)
+                after = self._view(app, bounds)
+                moved = None if after is None else after != before
 
         result = self._run(rid, work, f"scrolled {direction} by {amount}")
         self.snapshots.invalidate()
+        if moved is True:
+            return f"{result}. The view changed."
+        if moved is False:
+            return f"{result}. The view did NOT change: this is probably the end, or this pane does not scroll. Aim at a different ScrollArea, press_keys pagedown or end, or read the text instead (read_page with all_text=true, or read_document)."
         return result
+
+    # ---- showing a read ---------------------------------------------------------
+
+    def _scan(self, rid: str, app: AppInfo | None, fraction: float | None = None, label: str | None = None) -> None:
+        """Tell Klip where a read is looking, so the ghost sweeps that window (cosmetic: geometry only,
+        never content). `fraction` is real progress (pages read of pages), or None while it is not known."""
+        try:
+            frame = self.desktop.window_frame(app) if app is not None else None
+        except Exception:
+            frame = None
+        if frame is None:
+            d = self.desktop.display()
+            region = {"x": d.origin_x, "y": d.origin_y, "width": d.width_pt, "height": d.height_pt}
+        else:
+            region = {"x": frame.x, "y": frame.y, "width": frame.width, "height": frame.height}
+        data: dict[str, Any] = {"region": region}
+        if fraction is not None:
+            data["fraction"] = round(min(1.0, max(0.0, fraction)), 3)
+        if label:
+            data["label"] = label[:40]
+        self.bridge.progress(rid, "scanning", data)
+
+    def _dwell(self, started: float) -> None:
+        """Keep a quick read visible for at least SCAN_MIN_S."""
+        left = SCAN_MIN_S - (time.monotonic() - started)
+        if left > 0:
+            self._sleep(left)
+
+    def _view(self, app: AppInfo | None, bounds):
+        """What is on screen now, as a fingerprint, or None when it cannot be read."""
+        if app is None:
+            return None
+        try:
+            return view_fingerprint(self.desktop.elements(app, limit=MAX_ELEMENTS * 2), bounds)
+        except Exception:
+            return None
 
     def open_app(self, name: str) -> str:
         self.bridge.ensure_connected()

@@ -15,6 +15,8 @@ ACTIONABLE_ROLES = frozenset(
         "AXLink", "AXMenuBarItem", "AXMenuButton", "AXMenuItem", "AXPopUpButton",
         "AXRadioButton", "AXSearchField", "AXSlider", "AXTab", "AXTabButton", "AXTextArea",
         "AXTextField", "AXCell", "AXRow", "AXImage",
+        # Regions that scroll. Without them the model cannot tell which pane to aim a scroll at, or how far it has gone.
+        "AXScrollArea",
     }
 )
 
@@ -45,6 +47,9 @@ class RawElement:
     enabled: bool = True
     # macOS reports it as a terminal; only set for the focused element.
     terminal: bool = False
+    # A scroll area's position along each axis, 0 (start) to 1 (end); None when it does not scroll that way.
+    scroll_v: float | None = None
+    scroll_h: float | None = None
 
     @property
     def secure(self) -> bool:
@@ -61,6 +66,8 @@ class Element:
     enabled: bool
     frame_pt: Rect
     frame_px: Rect
+    scroll_v: float | None = None
+    scroll_h: float | None = None
 
     def to_model(self) -> dict:
         """The element as listed to the model. Secure fields never expose a value."""
@@ -73,11 +80,26 @@ class Element:
         }
         if self.value and not self.secure:
             item["value"] = self.value
+        scroll = scroll_hint(self.scroll_v, self.scroll_h)
+        if scroll:
+            item["scroll"] = scroll
         if self.secure:
             item["secure"] = True
         if not self.enabled:
             item["enabled"] = False
         return item
+
+
+def scroll_hint(v: float | None, h: float | None) -> dict | None:
+    """How a scroll area can still move, in words the model can act on: which way, and how far along it is."""
+    out: dict = {}
+    for axis, pos, less, more in (("vertical", v, "up", "down"), ("horizontal", h, "left", "right")):
+        if pos is None:
+            continue
+        pos = min(1.0, max(0.0, pos))
+        can = [d for d, ok in ((less, pos > 0.01), (more, pos < 0.99)) if ok]
+        out[axis] = {"at": f"{round(pos * 100)}%", "can_scroll": can or ["nowhere"]}
+    return out or None
 
 
 def _clip(text: str, limit: int = MAX_LABEL_CHARS) -> str:
@@ -98,7 +120,11 @@ def build_elements(raw: list[RawElement], display: DisplayGeometry, image: Image
             continue
         label = _clip(r.label)
         value = "" if r.secure else _clip(r.value)
-        if not label and not value and r.role not in {"AXTextField", "AXTextArea", "AXSearchField"}:
+        if r.role == "AXScrollArea":
+            # Only a scroll area that really moves is worth listing: one with a position on some axis.
+            if r.scroll_v is None and r.scroll_h is None:
+                continue
+        elif not label and not value and r.role not in {"AXTextField", "AXTextArea", "AXSearchField"}:
             continue
         kept.append(
             Element(
@@ -110,14 +136,27 @@ def build_elements(raw: list[RawElement], display: DisplayGeometry, image: Image
                 enabled=r.enabled,
                 frame_pt=r.frame,
                 frame_px=rect_to_image(r.frame, display, image),
+                scroll_v=r.scroll_v,
+                scroll_h=r.scroll_h,
             )
         )
     kept.sort(key=lambda e: (round(e.frame_pt.y / 8), e.frame_pt.x))
     kept = kept[:MAX_ELEMENTS]
     return [
-        Element(e.id or f"e{i + 1}", e.role, e.label, e.value, e.secure, e.enabled, e.frame_pt, e.frame_px)
+        Element(e.id or f"e{i + 1}", e.role, e.label, e.value, e.secure, e.enabled, e.frame_pt, e.frame_px, e.scroll_v, e.scroll_h)
         for i, e in enumerate(kept)
     ]
+
+
+def view_fingerprint(raw: list[RawElement], display: DisplayGeometry) -> tuple:
+    """A cheap summary of what is on screen: what, and roughly where. Two equal fingerprints
+    before and after a scroll mean the view did not move (the end, or not scrollable there)."""
+    items = [
+        (r.role, r.label[:30], r.value[:30], round(r.frame.y / 4), round(r.frame.x / 8))
+        for r in raw
+        if r.role != "AXScrollArea" and r.frame.width >= 2 and r.frame.height >= 2 and display.contains(*r.frame.center)
+    ]
+    return tuple(sorted(items)[:400])
 
 
 @dataclass

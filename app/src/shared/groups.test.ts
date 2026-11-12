@@ -6,7 +6,7 @@ import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, allowNudge, parseProactiveSettings, 
 import { EMPTY_PREFS } from './prefs-memory'
 
 const builtinIds = BUILTIN_RECIPES.map((r) => r.id)
-const switches: fc.Arbitrary<GroupSwitches> = fc.record({ hand: fc.boolean(), productivity: fc.boolean(), focus: fc.boolean(), health: fc.boolean(), shortcuts: fc.boolean() })
+const switches: fc.Arbitrary<GroupSwitches> = fc.record({ hand: fc.boolean(), productivity: fc.boolean(), clipboard: fc.boolean(), focus: fc.boolean(), health: fc.boolean(), shortcuts: fc.boolean() })
 
 const ctx: NudgeContext = { now: 1_000_000, localDate: '2026-11-09', localMinutes: 12 * 60, state: 'active', fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: false, inCall: false, graceUntil: 0 }
 

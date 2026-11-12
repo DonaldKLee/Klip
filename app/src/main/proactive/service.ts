@@ -37,6 +37,9 @@ import type { AgentSignal } from '@shared/signals'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import type { SignalSource } from './signals'
 import { EMPTY_COPY_LOOP, showName, stepCopyLoop, type CopyLoopState } from '@shared/repetition'
+import { fillClip } from '@shared/clip'
+import { worthSaying, type HeldBack } from '@shared/assistant-status'
+import { EMPTY_DIALOG, EMPTY_FORM, stepDialog, stepForm, type DialogState, type FormState } from '@shared/offers'
 
 export const NUDGE_MS = 20_000
 const BLOCKED: ReadonlySet<string> = new Set(DEFAULT_POLICY.blockedApps)
@@ -137,6 +140,11 @@ export class ProactiveService {
   private calendarFired = new Set<string>()
   /** Recent copies and app switches, for spotting copy-and-switch loops. */
   private copyLoop: CopyLoopState = EMPTY_COPY_LOOP
+  /** A dialog left open, and a form left half-filled (shared/offers.ts). Memory only. */
+  private dialog: DialogState = EMPTY_DIALOG
+  /** The last suggestion held back, and why, so Settings can say why Klip is quiet. Memory only. */
+  private heldBack: HeldBack | null = null
+  private form: FormState = EMPTY_FORM
   private titles = new Set<string>()
   private forMin = 0
   private minute = ''
@@ -305,7 +313,14 @@ export class ProactiveService {
 
   private sensorConfig(): SensorConfig {
     // The pact names these: browsers, Mail and Calendar.
-    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar }
+    // The clipboard is looked at only with its group on and a tip that uses it switched on (D58); the sensor checks again.
+    const clipboard = this.settings.groups.clipboard && this.recipes.some((r) => r.enabled && r.when.on === 'clip')
+    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard }
+  }
+
+  /** Tell the sensor what it may look at now, after a switch changed. */
+  private reconfigure(): void {
+    if (this.active()) this.deps.sensors.configure(this.sensorConfig())
   }
 
   // ---- routines --------------------------------------------------------------------
@@ -339,6 +354,7 @@ export class ProactiveService {
       this.save({ ...this.settings, groups: { ...this.settings.groups, [g]: true } })
       this.deps.emit()
     }
+    this.reconfigure()
   }
 
   /** Taught and form routines go; a built-in goes back to how it ships. */
@@ -348,6 +364,7 @@ export class ProactiveService {
     this.deps.store.deleteRecipe(r.id)
     const builtin = BUILTIN_RECIPES.find((b) => b.id === r.id)
     this.recipes = builtin ? this.recipes.map((x) => (x.id === r.id ? builtin : x)) : this.recipes.filter((x) => x.id !== r.id)
+    this.reconfigure()
     this.deps.emit()
   }
 
@@ -418,6 +435,16 @@ export class ProactiveService {
     const looped = stepCopyLoop(this.copyLoop, { at: now, app: sample.app, copies: raw.copies ?? null }, BLOCKED)
     this.copyLoop = looped.state
     if (looped.loop) events.push({ type: 'copyLoop', from: showName(looped.loop.from.name), to: showName(looped.loop.to.name), rounds: looped.loop.rounds })
+    // A dialog nobody has answered, and a form that was being filled in and stopped. Blocked apps never count.
+    const front = sample.app && !BLOCKED.has(sample.app.bundleId) ? sample.app.bundleId : null
+    const dialogStep = stepDialog(this.dialog, { at: now, app: front, dialog: raw.dialog ?? null })
+    this.dialog = dialogStep.state
+    if (dialogStep.forMin !== null) events.push({ type: 'dialog', forMin: dialogStep.forMin })
+    const formStep = stepForm(this.form, { at: now, app: front, title: sample.title, keyIdleS: raw.keyIdleS })
+    this.form = formStep.state
+    if (formStep.offer) events.push({ type: 'form' })
+    // A copy that looks like a tracking number, date, address or error. Ignored unless the clipboard is on here too.
+    if (raw.clip && front && this.sensorConfig().clipboard) events.push({ type: 'clip', kind: raw.clip.kind, text: raw.clip.text })
     // N minutes before an event: once per event and minute mark.
     for (const e of this.events) {
       const m = Math.ceil((e.startAt - now) / 60_000)
@@ -506,7 +533,7 @@ export class ProactiveService {
     const clock = localClock(now)
     // A routine file shows at most once a day (a wake can happen many times).
     if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, clock.date)) return false
-    return allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
+    const verdict = allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
       now,
       localDate: clock.date,
       localMinutes: clock.minutes,
@@ -519,7 +546,9 @@ export class ProactiveService {
       graceUntil: this.graceUntil,
       focusActive: this.focus !== null,
       studyTitle: studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, now, this.last?.title ?? null),
-    }).ok
+    })
+    if (!verdict.ok && worthSaying(verdict.why)) this.heldBack = { name: r.name, why: verdict.why, at: now }
+    return verdict.ok
   }
 
   private gate(heldAt: number, r: Recipe): 'show' | 'hold' | 'drop' {
@@ -531,6 +560,7 @@ export class ProactiveService {
     for (const r of this.matches(this.focus ? [...mine, FOCUS_DRIFT] : mine, e)) {
       if (!this.allowed(r)) continue
       if (showsBubble(r) && attentionOf(r) === 'bubble' && this.gate(this.deps.now(), r) !== 'show') {
+        this.heldBack = { name: r.name, why: 'typing', at: this.deps.now() }
         if (!this.held || signalRank(signalOf(r)) > signalRank(signalOf(this.held.recipe))) this.held = { recipe: r, event: e, at: this.deps.now() }
         continue
       }
@@ -587,7 +617,10 @@ export class ProactiveService {
     const agentName = e.type === 'agent' ? (e.count !== undefined && e.count > 1 ? `${e.count} agents` : AGENT_NAMES[e.agent]) : undefined
     const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, ...loop }
     const text = say ? renderSay(say.text, vars) : r.name
-    if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3))
+    // {clip} in a prompt becomes what was copied, quoted as data; without a clip it is removed.
+    const clip = e.type === 'clip' ? { kind: e.kind, text: e.text } : null
+    const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: fillClip(o.then.prompt, clip) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: fillClip(o.then.question, clip) } } : o)
+    if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3).map(withClip))
     else if (!blocked) {
       if (say && attention === 'ambient') this.showCue(text)
       this.outcome(r.id, 'ran')
@@ -629,6 +662,8 @@ export class ProactiveService {
 
   private showNudge(r: Recipe, text: string, choices: Offer[]): void {
     const now = this.deps.now()
+    this.heldBack = null
+    if (r.when.on === 'form') this.form = { ...this.form, offered: true }
     this.nudge = { id: `${r.id}:${now}`, recipeId: r.id, helperId: this.settings.helperId!, text, choices: choices.map((c) => c.label), expiresAt: now + NUDGE_MS, why: describeTrigger(r.when) }
     this.nudgeChoices = choices
     this.addRecent(this.nudge.id, text)
@@ -697,7 +732,7 @@ export class ProactiveService {
    * "Run it now" on a routine file, from the panel. The user's click is the tap; the file must be
    * the exact text they approved. It works with the proactive assistant off, on any agent that can run unsaved.
    */
-  runRoutineFile(id: unknown, answers: unknown): Ok {
+  runRoutineFile(id: unknown, answers: unknown): Ok & { helperId?: string } {
     if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
     const text = typeof answers === 'string' ? answers.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '').slice(0, MAX_DETAILS_CHARS) : ''
     const run = this.deps.routineFiles?.prompt(id, text, localClock(this.deps.now()).date) ?? null
@@ -706,7 +741,7 @@ export class ProactiveService {
     if (!helperId || !this.deps.offRecord?.available(helperId)) return { ok: false, error: 'This agent’s AI app can’t run a routine without saving the chat. Pick another in Settings → Agent.' }
     if (this.deps.helpers().some((h) => h.id === helperId && h.busy)) return { ok: false, error: 'The agent is busy. Try again when it finishes.' }
     const started = this.deps.offRecord.start(helperId, run.display, run.prompt, { glance: run.glance, show: true })
-    return started ? { ok: true } : { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac) if the routine looks at it.' }
+    return started ? { ok: true, helperId } : { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac) if the routine looks at it.' }
   }
 
   /** The user's direction. Empty is fine: the tip starts as it is. Checked here, never trusted from the renderer. */
@@ -880,6 +915,9 @@ export class ProactiveService {
       this.inCall = null
       this.calendarFired = new Set()
       this.copyLoop = EMPTY_COPY_LOOP
+      this.dialog = EMPTY_DIALOG
+      this.form = EMPTY_FORM
+      this.heldBack = null
       this.uses = NO_USE
       this.titles = new Set()
       this.forMin = 0
@@ -930,6 +968,7 @@ export class ProactiveService {
       settings: this.settings,
       state: this.currentState(),
       lastSampleAt: this.last?.at ?? null,
+      heldBack: this.heldBack,
       nudge: this.nudge,
       cue: this.cue,
       recent: this.recent,

@@ -8,7 +8,7 @@ import { EMPTY_PREFS, recordReaction } from './prefs-memory'
 import { showsBubble, type Recipe, type SignalClass } from './recipes'
 import { templateFile, toRecipe } from './routine-file'
 
-const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, focus: true, health: true, shortcuts: true } }
+const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, clipboard: true, focus: true, health: true, shortcuts: true } }
 // Only routines that show a bubble: silent ones (a mood) may run in quiet hours.
 const bubbleRecipes = BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true, cooldownMin: 5 })).filter((r) => showsBubble(r) && attentionOf(r) === 'bubble')
 const guesses = bubbleRecipes.filter((r) => signalOf(r) !== 'fact')
@@ -348,7 +348,7 @@ describe('routine files in allowNudge', () => {
   it('is not held back by the tip budget, quiet hours or tip groups', () => {
     const full: DurableCounters = { date: '2026-11-02', shown: 99 }
     expect(allowNudge(file, [], full, EMPTY_PREFS, settings, free).ok).toBe(true)
-    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, groups: { hand: false, productivity: false, focus: false, health: false, shortcuts: false } }, { ...free, localMinutes: 23 * 60 }).ok).toBe(true)
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, groups: { hand: false, productivity: false, clipboard: false, focus: false, health: false, shortcuts: false } }, { ...free, localMinutes: 23 * 60 }).ok).toBe(true)
   })
 
   it('still waits whenever the Mac is not free, in every state', () => {

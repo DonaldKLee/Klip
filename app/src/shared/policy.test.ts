@@ -26,6 +26,7 @@ const pointArb = fc.record({ x: fc.double({ min: 0, max: 3000, noNaN: true }), y
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant('observe' as const), app: fc.option(appArb), screenshot: fc.boolean() }),
   fc.record({ kind: fc.constant('read_page' as const), app: fc.option(appArb) }),
+  fc.record({ kind: fc.constant('read_document' as const), app: fc.option(appArb) }),
   fc.record({ kind: fc.constant('click' as const), app: fc.option(appArb), target: targetArb, point: pointArb, button: fc.constantFrom('left' as const, 'right' as const), count: fc.constantFrom(1 as const, 2 as const) }),
   fc.record({ kind: fc.constant('type' as const), app: fc.option(appArb), target: targetArb, textLength: fc.integer({ min: 1, max: 2000 }), hasNewline: fc.boolean() }),
   fc.record({ kind: fc.constant('keys' as const), app: fc.option(appArb), target: targetArb, keys: fc.constantFrom('return', 'cmd+a', 'tab', 'cmd+q', 'cmd+shift+n') }),
@@ -396,7 +397,7 @@ describe('read_page and look-only scrolling (study-tools spec)', () => {
     fc.assert(
       fc.property(actionArb, modes, (action, mode) => {
         const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true }))
-        const lookOnlyKinds = ['observe', 'read_page', 'wait', 'scroll']
+        const lookOnlyKinds = ['observe', 'read_page', 'read_document', 'wait', 'scroll']
         if (!lookOnlyKinds.includes(action.kind)) expect(v.decision).toBe('deny')
       }),
     )
@@ -407,6 +408,33 @@ describe('read_page and look-only scrolling (study-tools spec)', () => {
       fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
         const v = evaluate(scrollAction({ name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true }))
         expect(v.rule).toBe('blocked_app')
+      }),
+    )
+  })
+})
+
+describe('read_document (D59)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const readDoc = (app: AppRef | null): Action => ({ kind: 'read_document', app })
+
+  it('is never an ask in any mode, and look-only helpers may use it', () => {
+    fc.assert(
+      fc.property(fc.option(appArb), modes, fc.boolean(), (app, mode, observeOnly) => {
+        const v = evaluate(readDoc(app), DEFAULT_POLICY, okCtx({ mode, observeOnly }))
+        expect(v.decision).not.toBe('ask')
+        if (v.decision === 'deny') expect(['blocked_app', 'self']).toContain(v.rule)
+        else expect(v.rule).toBe('read_only')
+      }),
+    )
+  })
+
+  it('is denied in a blocked app, in Klip, with no task, and while another agent has the desktop', () => {
+    fc.assert(
+      fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
+        expect(evaluate(readDoc({ name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+        expect(evaluate(readDoc({ name: 'Klip', bundleId: 'x', pid: SELF_PID }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('self')
+        expect(evaluate(readDoc(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
+        expect(evaluate(readDoc(SAFE_APPS[0]!), DEFAULT_POLICY, okCtx({ mode, desktopBusy: true })).rule).toBe('desktop_busy')
       }),
     )
   })

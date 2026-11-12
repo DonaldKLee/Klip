@@ -17,6 +17,8 @@ export function describeAction(action: Action): string {
       return `Look at the screen${where}`
     case 'read_page':
       return `Read the page${where}`
+    case 'read_document':
+      return `Read the open document${where}`
     case 'point':
       return `Point at something${action.caption ? `: ${action.caption}` : ''}${where}`
     case 'watch':

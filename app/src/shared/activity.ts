@@ -4,6 +4,8 @@
  * is only ever matched against lowercase substrings, never stored or shown.
  */
 
+import type { Clip } from './clip'
+import { parseClip } from './clip'
 import type { ParseResult } from './protocol'
 
 export type AppCategory = 'work' | 'comms' | 'distracting' | 'meeting' | 'agent' | 'other'
@@ -177,6 +179,10 @@ export interface SensorSample {
   events: CalendarEvent[] | null
   /** How many times anything was copied (a counter, never the clipboard). null: unknown. */
   copies: number | null
+  /** The front window is a dialog, alert or sheet (structure only, never its text). null: unknown. */
+  dialog: boolean | null
+  /** Set only on the sample right after a copy that looked like a tracking number, date, address or error line, and only when clipboard nudges are on. */
+  clip: Clip | null
 }
 
 export interface CalendarEvent {
@@ -242,7 +248,12 @@ export function parseSensorLine(line: string): ParseResult<SensorLine> {
   // An older helper sends no count: unknown.
   const copies = o.copies === undefined || o.copies === null ? null : Number.isSafeInteger(o.copies) && (o.copies as number) >= 0 ? (o.copies as number) : undefined
   if (copies === undefined) return { ok: false, error: 'bad copies' }
-  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies } }
+  // An older helper sends no flag: unknown.
+  const dialog = flag(o.dialog)
+  if (dialog === undefined) return { ok: false, error: 'bad dialog' }
+  const clip = parseClip(o.clip)
+  if (clip === undefined) return { ok: false, error: 'bad clip' }
+  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies, dialog, clip } }
 }
 
 /** Minutes after local midnight, and the local date and weekday, for a time. */

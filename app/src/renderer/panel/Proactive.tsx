@@ -1,5 +1,5 @@
 /**
- * Settings → Assistant → Suggestions (docs/12-proactive-settings-and-motion.md, section 3). Five groups of tips,
+ * Settings → Assistant → Suggestions (docs/12-proactive-settings-and-motion.md, section 3). Six groups of tips,
  * each one switch with its tips and its own settings inside; everything people rarely touch
  * sits under Advanced. The first time it is turned on, a short sheet lets the user pick
  * groups and says plainly what is watched, what never is, and when it is forgotten.
@@ -7,12 +7,13 @@
 
 import { useId, useState, type ReactNode } from 'react'
 import { BROWSERS } from '@shared/activity'
+import { assistantStatus } from '@shared/assistant-status'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf, type GroupId, type GroupSwitches } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
 import type { ProactiveSettings } from '@shared/nudge'
 import { WIPE_WORDS } from '@shared/privacy'
-import { ChevronIcon, CircleCheckIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
+import { ChevronIcon, CircleCheckIcon, ClipboardIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
 
 const STATE_WORDS: Record<string, string> = {
   unknown: 'Not sure yet',
@@ -28,7 +29,7 @@ const STATE_WORDS: Record<string, string> = {
 
 const DEFAULT_SITES = ['YouTube', 'Reddit', 'Instagram', 'TikTok', 'X']
 
-const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
+const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, clipboard: ClipboardIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
 
 /** How often, in the words people use. `perDay` stays the stored number. */
 const FREQUENCY: { label: string; perDay: number }[] = [
@@ -69,6 +70,8 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
   const custom = p.recipes.filter((r) => groupOf(r.recipe.id) === null)
   const customOn = custom.filter((r) => r.recipe.enabled).length
   const attention = p.recipes.filter((r) => r.recipe.enabled && r.problem).length
+  // A quiet assistant looks the same working as designed and broken: say which it is.
+  const status = assistantStatus({ on: s.on && !paused, sensing: p.sensing, problem: p.problem, lastSampleAt: p.lastSampleAt, now: Date.now(), accessibility: snap.setup.permissions?.accessibility ?? null, state: p.state, heldBack: p.heldBack })
 
   return (
     <>
@@ -122,6 +125,17 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
             <input type="checkbox" role="switch" aria-label="Study mode" checked={studying} onChange={(e) => void set({ studyUntil: e.target.checked ? Number.MAX_SAFE_INTEGER : null })} />
           </label>
         </li>
+        {status && (
+          <li className="irow irow--fact" role="status">
+            <span className="irow__text">
+              <span className="irow__label">Status</span>
+              <span className="irow__help" data-warn={status.tone === 'warn' || undefined}>
+                {status.line}
+                {status.held && <> {status.held}</>}
+              </span>
+            </span>
+          </li>
+        )}
       </ul>
 
       {pact && <PactSheet picks={picks} onPicks={setPicks} onCancel={() => setPact(false)} onAccept={() => void accept()} />}
