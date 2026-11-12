@@ -18,13 +18,14 @@ import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { anyScanning } from '@shared/scan'
-import { MAX_GHOSTS, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
+import { MAX_GHOSTS, withoutGuide, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
 import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalMode, isHelperAsk, isSendLike, type ApprovalMode } from '@shared/policy'
 import { approvalPreview } from '@shared/approval-preview'
 import { declinedNotice, retryMessageId } from '@shared/retry'
+import { extractRemoteOffer, offerMessageId, remoteOfferInstruction } from '@shared/remote-offer'
 import { liveSteps } from '@shared/steps'
 import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
 import { isStudySeconds, studyPrompt } from '@shared/study'
@@ -322,7 +323,7 @@ export class Controller {
   // ---- sessions --------------------------------------------------------------
 
   private loadSessions(): void {
-    const saved = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS)
+    const saved = this.store.get<SessionRecord[]>('sessions', []).filter((r) => r && typeof r.id === 'string' && isLook(r.look)).slice(0, MAX_GHOSTS).map(withoutGuide)
     const dock = this.store.get<unknown>('dock', null)
     // Before ghosts docked, each wandered from its own spot. Once: only the first stays out,
     // in the corner it was nearest.
@@ -997,7 +998,7 @@ export class Controller {
       // Not look-only by itself: what it may do follows the helper's own Remote control and approval setting,
       // plus a few scrolls when Remote control is off. The prompt only says what to expect (tenet 3).
       if (this.windows.quickBarVisible()) this.chatAfterLook.add(s.id)
-      const canAct = !s.record.lookOnly && s.record.guide !== true
+      const canAct = !s.record.lookOnly
       const started = this.startTask(s, `Break this down: ${breakdownQuestion(text)}`, breakdownPrompt(text, canAct), { breakdown: true, attachments })
       if (!started) this.chatAfterLook.delete(s.id)
       return
@@ -1094,7 +1095,7 @@ export class Controller {
     const personality = parsePersonality(s.record.personality)
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
     const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.guide === true ? '(Guide mode: you cannot click, type, scroll or open apps. Look with observe_screen, then use point_at to show the user each control with a short caption, and wait for them to click it themselves. Observe again to see what they did.)\n' : ''}${s.record.lookOnly && !task.glance && !task.breakdown ? '(You only look at the screen: Klip blocks every click, keystroke, scroll and app launch for you.)\n' : ''}${noScreen}`
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance && !task.breakdown ? `(Remote control is off: you can look with observe_screen and read_page, and use point_at to show the user a control with a short caption so they can click it themselves. Klip blocks every click, keystroke, scroll and app launch for you.)\n${remoteOfferInstruction()}` : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     // A plain task may use the user's skills. "/name …" at the start calls one: the call goes
     // first so the CLI reads it as a command, and the rest of the message follows.
@@ -1138,6 +1139,15 @@ export class Controller {
     this.releaseDesktop(s.id)
     s.approvals.cancelAll()
     s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+    // An agent that could only look or point may end with the marker: strip it, and offer the button (D61).
+    if (!off && !task.aborted && result.outcome === 'ok' && s.record.lookOnly === true) {
+      const lastGhost = [...s.messages].reverse().find((m) => m.role === 'ghost')
+      const last = s.messages.at(-1)
+      if (lastGhost && last === lastGhost) {
+        const r = extractRemoteOffer(lastGhost.text)
+        if (r.offer) s.messages = s.messages.map((m) => (m.id === lastGhost.id ? { ...m, text: r.text, offerRemote: true } : m))
+      }
+    }
     // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
     if (!off && s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
@@ -1278,6 +1288,25 @@ export class Controller {
     this.sendPrompt(s.id, s.lastSend.text, s.lastSend.options)
   }
 
+  /**
+   * The button under a reply that said it needs Remote control. The user's click turns Remote control on
+   * then the task is sent again. It works only for the newest offer, until the user writes again.
+   */
+  async enableRemoteAndContinue(sessionId: unknown): Promise<void> {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    const id = s ? offerMessageId(s.messages) : null
+    if (!s || s.task || !s.lastSend || !id) return
+    s.messages = s.messages.map((m) => (m.id === id ? { ...m, offerRemote: false } : m))
+    await this.enableRemoteControl(s.id)
+    if (this.screenAllowed()) {
+      this.emit()
+      this.sendPrompt(s.id, s.lastSend.text, s.lastSend.options)
+      return
+    }
+    // macOS still has to allow the screen: enableRemoteControl took the user there. Try again is one click once they have.
+    this.addMessage(s, 'system', 'Remote control is on. Allow Klip under Accessibility, then Screen Recording, in System Settings.', randomUUID(), [], { retry: true })
+  }
+
   clearQueued(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || s.queued.length === 0) return
@@ -1356,15 +1385,6 @@ export class Controller {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof role !== 'string') return
     s.record = { ...s.record, role: parseRole(role) }
-    this.saveSessions()
-    this.emit()
-  }
-
-  /** Guide mode on or off for one agent. Only the user's click gets here; the policy engine enforces it. */
-  setGhostGuide(sessionId: unknown, guide: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof guide !== 'boolean') return
-    s.record = { ...s.record, guide }
     this.saveSessions()
     this.emit()
   }
@@ -1831,6 +1851,12 @@ export class Controller {
     return this.routineFiles.setEnabled(id, on)
   }
 
+  /** Delete a routine file: to the Trash, with its approval forgotten. Only the user's click gets here. */
+  async deleteRoutineFile(id: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
+    return this.routineFiles.remove(id, (path) => shell.trashItem(path))
+  }
+
   newRoutineFile(kind: unknown): { ok: true } | { ok: false; error: string } {
     const r = this.routineFiles.create(kind)
     return r.ok ? { ok: true } : r
@@ -1931,7 +1957,6 @@ export class Controller {
       desktopBusy: active && !holds,
       desktopHolder: holder?.name,
       observeOnly: task?.glance === true || s?.record.lookOnly === true,
-      guide: s?.record.guide === true,
       // Only a look-only helper whose template says so, or a Break this down task the user started, may scroll (D42, D54); never a Glance, never on the agent's word.
       lookOnlyScroll: task?.glance !== true && (task?.breakdown === true || template(s?.record.template)?.lookOnlyScroll === true),
       scrollsThisTask: task?.scrolls ?? 0,

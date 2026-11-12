@@ -29,6 +29,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
   const [busy, setBusy] = useState<Then | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -192,6 +193,29 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
               Discard
             </button>
           </>
+        ) : removing ? (
+          <>
+            <span>Move this routine to the Trash?</span>
+            <button type="button" className="btn btn--secondary btn--small" onClick={() => setRemoving(false)} autoFocus>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger btn--small"
+              onClick={async () => {
+                const r = await window.kirogo.deleteRoutineFile(fileId!)
+                if (r.ok) {
+                  drafts.delete(key)
+                  onClose()
+                } else {
+                  setRemoving(false)
+                  setError(r.error)
+                }
+              }}
+            >
+              Move to Trash
+            </button>
+          </>
         ) : (
           <>
             <button type="button" className="btn btn--secondary btn--small" disabled={!can || !dirty} onClick={() => void run('save')}>
@@ -203,6 +227,11 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
             {!on && (
               <button type="button" className="btn btn--primary btn--small" disabled={!can} onClick={() => void run('turn_on')}>
                 {busy === 'turn_on' ? 'Saving…' : 'Save and turn on'}
+              </button>
+            )}
+            {fileId !== null && (
+              <button type="button" className="linkbtn reditor__delete" onClick={() => setRemoving(true)}>
+                Delete
               </button>
             )}
           </>

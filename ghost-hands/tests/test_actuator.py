@@ -35,6 +35,7 @@ ALL_TOOLS = [
     lambda a: a.press_keys("cmd+a"),
     lambda a: a.scroll("down"),
     lambda a: a.open_app("Finder"),
+    lambda a: a.quit_app("Finder"),
     lambda a: a.wait(1),
     lambda a: a.crew_delegate("find the total"),
     lambda a: a.crew_wait(),

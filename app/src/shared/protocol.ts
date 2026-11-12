@@ -58,6 +58,8 @@ export type Action =
       endHoldMs: number
     }
   | { kind: 'open_app'; app: AppRef }
+  /** Ask a running app to quit (so it can be opened again fresh). `force` ends it without letting it save, for an app that is frozen. */
+  | { kind: 'quit_app'; app: AppRef; force: boolean }
   /** Save a note into this task's own folder (D43). `name` is the title as asked; main picks the file name. */
   | { kind: 'save'; app: null; name: string; format: 'md' | 'txt'; bytes: number }
   | { kind: 'wait'; app: null; seconds: number }
@@ -181,7 +183,7 @@ const KEYS_RE = /^[a-z0-9+=\-[\]\\;',./`]{1,64}$/
 
 export function parseAction(v: unknown): Action {
   const o = obj(v, 'action')
-  const kind = oneOf(o, 'kind', ['observe', 'read_page', 'read_document', 'watch', 'point', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'save', 'wait'] as const)
+  const kind = oneOf(o, 'kind', ['observe', 'read_page', 'read_document', 'watch', 'point', 'click', 'type', 'keys', 'scroll', 'drag', 'open_app', 'quit_app', 'save', 'wait'] as const)
   switch (kind) {
     case 'observe':
       return { kind, app: appOrNull(o.app), screenshot: bool(o, 'screenshot') }
@@ -222,6 +224,8 @@ export function parseAction(v: unknown): Action {
       }
     case 'open_app':
       return { kind, app: app(o.app) }
+    case 'quit_app':
+      return { kind, app: app(o.app), force: bool(o, 'force') }
     case 'save': {
       if (o.app !== null && o.app !== undefined) throw new Invalid('save has no app')
       return { kind, app: null, name: str(o, 'name', MAX_NOTE_TITLE_CHARS, false), format: oneOf(o, 'format', ['md', 'txt'] as const), bytes: int(o, 'bytes', 1, MAX_NOTE_BYTES) }

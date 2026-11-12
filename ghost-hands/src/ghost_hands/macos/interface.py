@@ -75,7 +75,13 @@ class Desktop(Protocol):
     def resolve_app(self, name: str) -> AppInfo | None:
         """Find an installed app by name without launching it. pid is 0 if not running."""
 
+    def quit_app(self, app: AppInfo, force: bool) -> bool:
+        """Ask the app to quit (or end it, with `force`) and wait a few seconds. True once it has gone."""
+
     def open_app(self, app: AppInfo) -> AppInfo: ...
+
+    def quit_app(self, app: AppInfo, force: bool) -> bool:
+        """Ask the app to quit (or end it, with `force`) and wait a few seconds. True once it has gone."""
 
     def activate(self, app: AppInfo) -> None:
         """Bring the app forward and, when it has a window anywhere, onto this desktop."""

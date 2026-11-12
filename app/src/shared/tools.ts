@@ -3,13 +3,13 @@
  * chat's + menu both draw from it, so the names, the order and the one-line explanations are
  * the same in both. Pure, so it can be tested.
  *
- * - A setting stays on for the agent until turned off (Remote control, Guide me).
+ * - A setting stays on for the agent until turned off (Remote control).
  * - A mode applies to the next message (About my screen, Break this down, Study this), except
  *   Team up, which stays on until turned off.
  */
 
-export type ToolId = 'remote' | 'guide' | 'glance' | 'breakdown' | 'study' | 'crew'
-export type ModeId = Exclude<ToolId, 'remote' | 'guide'>
+export type ToolId = 'remote' | 'glance' | 'breakdown' | 'study' | 'crew'
+export type ModeId = Exclude<ToolId, 'remote'>
 
 export interface ToolInfo {
   id: ToolId
@@ -22,8 +22,7 @@ export interface ToolInfo {
 }
 
 export const TOOLS: readonly ToolInfo[] = [
-  { id: 'remote', name: 'Remote control', kind: 'setting', help: 'Lets this agent click, type and open apps on your Mac while you watch.' },
-  { id: 'guide', name: 'Guide me', kind: 'setting', help: 'Points at each control and waits for you to click it. It never clicks or types.' },
+  { id: 'remote', name: 'Remote control', kind: 'setting', help: 'Clicks, types and opens apps while you watch. Off, it only looks and points.' },
   { id: 'glance', name: 'About my screen', kind: 'mode', help: 'Takes one look at your screen and answers. It never clicks or types.' },
   { id: 'breakdown', name: 'Break this down', kind: 'mode', help: 'Looks at what is on your screen and writes a specs doc of how it is built.' },
   { id: 'study', name: 'Study this', kind: 'mode', help: 'Watches your screen for 15 to 60 seconds, then explains what it saw.' },

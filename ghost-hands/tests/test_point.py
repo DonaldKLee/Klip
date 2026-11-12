@@ -1,4 +1,4 @@
-"""point_at: guide mode. The ghost moves, the user clicks; the real mouse and keyboard stay still."""
+"""point_at: how an agent with Remote control off shows what to click. The ghost moves, the user clicks; the real mouse and keyboard stay still."""
 
 import pytest
 

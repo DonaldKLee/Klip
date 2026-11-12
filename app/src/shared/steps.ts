@@ -53,6 +53,8 @@ function phrases(a: ActivityItem['action']): [string, string] {
       return [`Dragged ${label(a.target?.label) || 'a spot on screen'}`, `Dragging ${label(a.target?.label) || 'a spot on screen'}`]
     case 'open_app':
       return [`Opened ${a.app.name}`, `Opening ${a.app.name}`]
+    case 'quit_app':
+      return [`Quit ${a.app.name}`, `Quitting ${a.app.name}`]
     case 'save':
       return ['Saved a note', 'Saving a note']
     case 'wait':

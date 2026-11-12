@@ -56,6 +56,8 @@ export interface Verdict {
 export interface PolicyConfig {
   /** Bundle ids the ghost may not observe or act in. */
   blockedApps: string[]
+  /** Apps an agent may never quit: the parts of macOS that hold the desktop together. */
+  noQuitApps: string[]
   /** Code editors, which have a terminal inside them. Bundle ids, plus prefixes for whole families. */
   editorApps: string[]
   editorAppPrefixes: string[]
@@ -107,11 +109,6 @@ export interface PolicyContext {
    * Set by Klip from the template, never by the agent. Scrolling is the only input it gets.
    */
   lookOnlyScroll?: boolean
-  /**
-   * Guide mode: the agent points and the user clicks. Every click, keystroke, scroll, drag and app
-   * launch is denied, in every approval mode. Set by Klip from the agent's own setting, never by the agent.
-   */
-  guide?: boolean
   /** Scrolls this task has already made, for the look-only cap. */
   scrollsThisTask?: number
   /** Notes this task has saved, and whether the user approved the first one (later ones then just save). */
@@ -156,6 +153,7 @@ export const BLOCKED_APPS: readonly { id: string; name: string }[] = [
 
 export const DEFAULT_POLICY: PolicyConfig = {
   blockedApps: BLOCKED_APPS.map((a) => a.id),
+  noQuitApps: ['com.apple.finder', 'com.apple.dock', 'com.apple.systemuiserver', 'com.apple.loginwindow', 'com.apple.controlcenter', 'com.apple.notificationcenterui'],
   editorApps: [
     'com.microsoft.VSCode',
     'com.microsoft.VSCodeInsiders',
@@ -176,7 +174,7 @@ export const DEFAULT_POLICY: PolicyConfig = {
     'reply all', 'empty', 'reset', 'merge', 'deploy', 'donate', 'subscribe',
   ],
   askKeys: ['return', 'cmd+return', 'cmd+q', 'cmd+delete', 'cmd+shift+delete', 'cmd+alt+escape', 'cmd+alt+delete', 'cmd+w', 'cmd+shift+w'],
-  limits: { maxActionsPerTask: 120, maxTaskMs: 10 * 60_000, maxConsecutiveErrors: 5, maxSendsPerTask: 10, maxLookOnlyScrolls: 6, maxNotesPerTask: MAX_NOTES_PER_TASK, maxNoteBytes: MAX_NOTE_BYTES, maxWatchFrames: 12, maxWatchSeconds: 60 },
+  limits: { maxActionsPerTask: 200, maxTaskMs: 15 * 60_000, maxConsecutiveErrors: 8, maxSendsPerTask: 10, maxLookOnlyScrolls: 6, maxNotesPerTask: MAX_NOTES_PER_TASK, maxNoteBytes: MAX_NOTE_BYTES, maxWatchFrames: 12, maxWatchSeconds: 60 },
 }
 
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
@@ -266,8 +264,6 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in Klip.')
-  // Guide mode comes before the modes can relax anything: only pointing, looking and notes are left.
-  if (ctx.guide && (INPUT_KINDS.has(action.kind) || action.kind === 'open_app')) return deny('guide_mode', 'Guide mode: the agent points, you click.')
   // A note touches nothing on the desktop, so a look-only task may save one (it asks first).
   if (ctx.observeOnly && !READ_ONLY_KINDS.has(action.kind) && action.kind !== 'save') {
     // The one input a look-only helper may have is a few scrolls, when its template says so.
@@ -337,6 +333,11 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
       return allow('read_only')
     case 'open_app':
       return config.askApps.includes(action.app.bundleId) ? ask('ask_app', `You asked to approve everything in ${appName(action.app)}.`) : allow('open_app')
+    case 'quit_app':
+      // Closing an app can lose what is not saved: it asks, as the quit shortcut does. Forcing it to quit asks in every mode.
+      if (config.noQuitApps.includes(action.app.bundleId)) return deny('no_quit', `${appName(action.app)} is part of macOS, so an agent can’t quit it.`)
+      if (action.force) return { ...ask('force_quit', `${appName(action.app)} will be ended without a chance to save. Anything unsaved in it is lost.`), firm: true }
+      return ask('quit_app', `Quitting ${appName(action.app)} can lose anything that isn’t saved.`)
     default:
       break
   }

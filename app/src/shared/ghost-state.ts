@@ -83,6 +83,7 @@ const KIND_MESSAGES: Record<string, string> = {
   scroll: 'Scrolling',
   drag: 'Getting ready to drag',
   open_app: 'Opening an app',
+  quit_app: 'Quitting an app',
   wait: 'Waiting for the screen to settle',
 }
 

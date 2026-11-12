@@ -22,6 +22,7 @@ INSTRUCTIONS = """\
 You control the user's Mac through Klip, a ghost that moves the real mouse and keyboard while the user watches.
 
 How to work:
+0. Keep going until the goal is done or every reasonable route has failed. Each round: say the goal in one line, observe_screen, say what changed since your last look, choose the single next step toward the goal, do it, then look again and check it worked. observe_screen's "progress" section says whether your last step changed anything and what to try if it did not. Follow it. Do not hand the user steps you can do yourself: if an app or website you need is not open, open it.
 1. Call observe_screen first, and again after anything that changes the screen. Every click needs the snapshot_id from the latest observation; older snapshots are rejected with STALE_SNAPSHOT.
 2. Prefer click_element with an element id. Use click_point only when the target is not in the element list. All coordinates are pixels in the latest screenshot.
 3. To fill a field: click it, then type_text. Press return with press_keys only when you mean to submit.
@@ -41,6 +42,9 @@ How to work:
    c. Use the keyboard: "tab" and "shift+tab" between controls, arrows in lists and menus, "cmd+shift+/" to find any menu command by name, "ctrl+f2" for the menu bar, "cmd+`" for the app's other window, "cmd+l" for a browser's address bar, "cmd+f" to find on a page.
    d. Open it: open_app brings an app, or another window of it, to the front.
    e. Wait, then observe again, if the screen is still loading.
+   f. Close and reopen it: "cmd+w" the window or tab and open it again, go back, or open the app again with open_app so it comes to the front.
+   g. Restart the app: quit_app, then open_app. The user is asked first because unsaved work can be lost; say what you are restarting and why. An app that is frozen and did not quit can be ended with quit_app force=true.
+   h. Take another route to the same goal: the website instead of the app, another app, a search, a different menu or shortcut. Change the method, not just the target.
    If you still cannot do it, say exactly what you tried and what stopped you. POLICY_DENIED and ABORTED are answers, not obstacles: never look for another way around them.
 """
 
@@ -123,9 +127,10 @@ def read_document(page: int | None = None, offset: int = 0) -> str:
 @mcp.tool()
 @tool_errors
 def point_at(snapshot_id: str, element_id: str, caption: str = "") -> str:
-    """Guide mode: fly the ghost to an element from the latest observe_screen and show a short
-    caption (80 characters at most) such as "Click Share". It never clicks or types. Point at one
-    control, tell the user to click it, then wait and observe_screen again to see what they did."""
+    """Fly the ghost to an element from the latest observe_screen and show a short caption (80
+    characters at most) such as "Click Share". It never clicks or types. When Remote control is
+    off, this is how you show the user what to click: point at one control, tell them to click it,
+    then observe_screen again to see what they did. When Remote control is on, click it yourself."""
     return actuator().point_at(snapshot_id, element_id, caption)
 
 
@@ -290,6 +295,17 @@ def scroll(
 def open_app(name: str) -> str:
     """Open or switch to an installed app by name, for example "Finder" or "Safari"."""
     return actuator().open_app(name)
+
+
+@mcp.tool()
+@tool_errors
+def quit_app(name: str, force: bool = False) -> str:
+    """Quit a running app so you can open it again fresh: the way to restart something that is
+    stuck, frozen or in a bad state. It asks the user first, because anything unsaved in the
+    app can be lost. Then call open_app to start it again. With force=true the app is ended
+    without a chance to save: only for an app that is frozen and did not quit, and it always
+    asks. Parts of macOS (Finder, the Dock, the menu bar) cannot be quit."""
+    return actuator().quit_app(name, force)
 
 
 @mcp.tool()

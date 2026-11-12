@@ -90,8 +90,6 @@ export interface SessionRecord {
   ask?: HelperAsk | null
   /** Only looks at the screen (enforced by the policy engine). */
   lookOnly?: boolean
-  /** Guide mode: the agent points and the user clicks. Only the user sets it, in the panel. */
-  guide?: boolean
 }
 
 export function makeBackend(id: BackendId): Backend {
@@ -179,7 +177,6 @@ export class Session {
       ask: isHelperAsk(this.record.ask) ? this.record.ask : null,
       mode: this.mode(global),
       lookOnly: this.record.lookOnly === true,
-      guide: this.record.guide === true,
       idleSince: this.ghost.status === 'idle' ? this.idleSince : null,
       ghost: this.ghost,
       messages: this.messages,

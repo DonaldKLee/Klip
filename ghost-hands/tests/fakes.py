@@ -150,6 +150,13 @@ class FakeDesktop:
     def resolve_app(self, name):
         return AppInfo(name, f"com.example.{name.lower()}", 0) if name != "Missing" else None
 
+    quits: list = field(default_factory=list)
+    quit_result: bool = True
+
+    def quit_app(self, app, force):
+        self.quits.append((app.bundle_id, force))
+        return self.quit_result
+
     def open_app(self, app):
         self.inputs.append(("open", app.bundle_id))
         return AppInfo(app.name, app.bundle_id, app.pid or 900)

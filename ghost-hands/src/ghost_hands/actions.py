@@ -26,6 +26,7 @@ from .core.keys import has_line_break, parse_combo
 from .core.document import build_document, check_path, file_path_from_url
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
+from .core.progress import ACTING_KINDS, Progress
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
 from .macos.interface import Desktop
 
@@ -47,7 +48,7 @@ MAX_TYPE_CHARS = 2000
 # Notes (D43). Limits match app/src/shared/notes.ts.
 MAX_NOTE_BYTES = 64 * 1024
 MAX_NOTE_TITLE_CHARS = 120
-# Guide mode: the caption shown beside the ghost while it points (app/src/shared/protocol.ts).
+# Pointing: the caption shown beside the ghost while it points (app/src/shared/protocol.ts).
 MAX_CAPTION_CHARS = 80
 POINT_GLIDE_MIN_S = 0.4
 NOTE_FORMATS = ('md', 'txt')
@@ -109,6 +110,9 @@ class Actuator:
         # The app the ghost is working in: from the latest observation or click. Keys and
         # text go here even if Klip's panel took focus while the user approved something.
         self._work_app: AppInfo | None = None
+        # Whether the last steps changed the screen, and what has been tried (core/progress.py).
+        self.progress = Progress()
+        self._pending_kind: object = None
 
     # ---- shared steps -----------------------------------------------------------
 
@@ -121,6 +125,8 @@ class Actuator:
         else:
             rid, decision = self.bridge.request(action, preview)
         self._raise_if_denied(decision)
+        self._pending_kind = action.get("kind")
+        self.progress.acted(self._pending_kind)
         return rid, decision.detail
 
     def _raise_if_denied(self, decision: Decision) -> None:
@@ -226,6 +232,8 @@ class Actuator:
             self.bridge.result(rid, False, str(exc), ErrorCode.ACTION_FAILED)
             raise ToolError(ErrorCode.ACTION_FAILED, str(exc)) from exc
         self.bridge.result(rid, True, summary)
+        if self._pending_kind in ACTING_KINDS:
+            self.progress.did(summary)
         return summary
 
     def _require_permission(self, name: str) -> None:
@@ -275,6 +283,8 @@ class Actuator:
             "coordinates": "All boxes and x/y values are pixels in this screenshot. box is [x, y, width, height].",
             "more": "Only what is visible is listed. A ScrollArea shows how far along it is and which ways it can still move: scroll it by passing its element_id. To READ a long page or file, do not scroll: use read_page with all_text=true (web pages) or read_document (PDF, Word, text files in the front window). The instructions list more ways.",
             "elements": [e.to_model() for e in elements],
+            # Did the last step work, and what next? Escalating advice when nothing has changed (core/progress.py).
+            "progress": self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None),
         }
         return Observation(summary=summary, jpeg=jpeg)
 
@@ -358,7 +368,7 @@ class Actuator:
     def point_at(self, snapshot_id: str, element_id: str, caption: str = "") -> str:
         """Fly the ghost to an element and say why, without touching the mouse or the keyboard.
 
-        For guide mode: Klip's policy denies every click and keystroke there, so the agent points
+        With Remote control off, Klip's policy denies every click and keystroke, so the agent points
         and the user clicks. The real cursor never moves; only the ghost does."""
         self.bridge.ensure_connected()
         if not isinstance(caption, str):
@@ -843,6 +853,35 @@ class Actuator:
         if not opened or opened[-1].pid <= 0:
             return f"opened {app.name}"
         return placement_note(app.name, self.desktop.window_placement(opened[-1].pid)) or f"opened {app.name}"
+
+    def quit_app(self, name: str, force: bool = False) -> str:
+        """Ask a running app to quit, so it can be opened again fresh. Needs the user's approval. With
+        `force`, end it without letting it save: only for an app that is frozen, and it always asks."""
+        self.bridge.ensure_connected()
+        if not isinstance(name, str) or not name.strip() or "/" in name:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "give an app name such as 'Preview' or 'Safari'")
+        if not isinstance(force, bool):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "force must be true or false")
+        app = self.desktop.resolve_app(name.strip())
+        if app is None:
+            raise ToolError(ErrorCode.APP_NOT_FOUND, f"no installed app named {name!r}")
+        if app.pid <= 0:
+            return f"{app.name} is not running, so there is nothing to quit. Use open_app to open it."
+        rid = self._decide({"kind": "quit_app", "app": app.to_dict(), "force": force})
+        quit_ok = False
+
+        def work() -> None:
+            nonlocal quit_ok
+            self._check_user(None)
+            quit_ok = self.desktop.quit_app(app, force)
+
+        self._run(rid, work, f"{'forced ' if force else 'asked '}{app.name} to quit")
+        self.snapshots.invalidate()
+        if self._work_app is not None and self._work_app.pid == app.pid:
+            self._work_app = None
+        if quit_ok:
+            return f"{app.name} quit. Use open_app to open it again."
+        return f"{app.name} is still open: it may be asking to save, or it may be frozen. Look at the screen. If a save dialog is showing, deal with it; if the app is frozen, quit_app with force=true."
 
     def wait(self, seconds: float) -> str:
         self.bridge.ensure_connected()

@@ -236,14 +236,11 @@ export function QuickBar() {
   const tools = visibleTools(snap.labs.crew)
   const KEYS: Partial<Record<ToolId, string>> = { remote: '⌘R', glance: '⌘G', breakdown: '⌘B', crew: '⌘E' }
   const remoteIsOn = target ? remoteOn(snap, target) : false
-  const guideIsOn = target?.guide === true
   const needsText = target ? remoteNeeds(snap, target) : null
-  const isOn = (id: ToolId): boolean => (id === 'remote' ? remoteIsOn && mode !== 'glance' && mode !== 'study' : id === 'guide' ? guideIsOn : mode === id)
+  const isOn = (id: ToolId): boolean => (id === 'remote' ? remoteIsOn && mode !== 'glance' && mode !== 'study' : mode === id)
   const pickTool = (id: ToolId) => {
     if (id === 'remote') remote()
-    else if (id === 'guide') {
-      if (target) void window.kirogo.setGhostGuide(target.id, !target.guide)
-    } else setMode((cur) => (cur === id ? 'task' : id))
+    else setMode((cur) => (cur === id ? 'task' : id))
   }
   // What is on shows as a chip beside the +; click one to turn it off.
   const chips = tools.filter((t) => isOn(t.id))
@@ -357,7 +354,7 @@ export function QuickBar() {
             aria-expanded={menuOpen}
             aria-controls="qb-modes-menu"
             aria-label={chips.length ? 'Tools, some are on' : 'Tools'}
-            title="Remote control, Guide me and other ways to ask"
+            title="Remote control and other ways to ask"
             data-needs={needsText && !remoteIsOn ? true : undefined}
             data-suggest={suggestScreen && chips.length === 0 ? true : undefined}
             onClick={() => setMenuOpen((o) => !o)}

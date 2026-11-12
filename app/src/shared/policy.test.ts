@@ -27,6 +27,7 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant('observe' as const), app: fc.option(appArb), screenshot: fc.boolean() }),
   fc.record({ kind: fc.constant('read_page' as const), app: fc.option(appArb) }),
   fc.record({ kind: fc.constant('read_document' as const), app: fc.option(appArb) }),
+  fc.record({ kind: fc.constant('quit_app' as const), app: appArb, force: fc.boolean() }),
   fc.record({ kind: fc.constant('click' as const), app: fc.option(appArb), target: targetArb, point: pointArb, button: fc.constantFrom('left' as const, 'right' as const), count: fc.constantFrom(1 as const, 2 as const) }),
   fc.record({ kind: fc.constant('type' as const), app: fc.option(appArb), target: targetArb, textLength: fc.integer({ min: 1, max: 2000 }), hasNewline: fc.boolean() }),
   fc.record({ kind: fc.constant('keys' as const), app: fc.option(appArb), target: targetArb, keys: fc.constantFrom('return', 'cmd+a', 'tab', 'cmd+q', 'cmd+shift+n') }),
@@ -204,10 +205,12 @@ describe('approval mode properties', () => {
     )
   })
 
-  it('run free never asks, and ask every time never allows input', () => {
+  it('run free asks only when the ask is firm, and ask every time never allows input', () => {
     fc.assert(
       fc.property(actionArb, (action) => {
-        expect(evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).not.toBe('ask')
+        const free = evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'run_free' }))
+        // A firm ask (forcing an app to quit, an unknown focus in an editor) stays an ask in every mode.
+        if (free.decision === 'ask') expect(free.firm).toBe(true)
         const every = evaluate(action, DEFAULT_POLICY, okCtx({ mode: 'ask_every' })).decision
         if (!READ_ONLY_KINDS.has(action.kind)) expect(every).not.toBe('allow')
       }),
@@ -413,6 +416,44 @@ describe('read_page and look-only scrolling (study-tools spec)', () => {
   })
 })
 
+describe('quit_app (D62)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const quit = (app: AppRef, force = false): Action => ({ kind: 'quit_app', app, force })
+  const preview: AppRef = { name: 'Preview', bundleId: 'com.apple.Preview', pid: 321 }
+
+  it('asks before quitting an app, except in Full access; forcing it asks in every mode', () => {
+    expect(evaluate(quit(preview), DEFAULT_POLICY, okCtx({ mode: 'ask_risky' })).decision).toBe('ask')
+    expect(evaluate(quit(preview), DEFAULT_POLICY, okCtx({ mode: 'ask_every' })).decision).toBe('ask')
+    expect(evaluate(quit(preview), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).decision).toBe('allow')
+    fc.assert(
+      fc.property(modes, (mode) => {
+        const v = evaluate(quit(preview, true), DEFAULT_POLICY, okCtx({ mode }))
+        expect(v.decision).toBe('ask')
+        expect(v.firm).toBe(true)
+      }),
+    )
+  })
+
+  it('never quits the parts of macOS, Klip, or a blocked app, in any mode, forced or not', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), fc.constantFrom(...DEFAULT_POLICY.noQuitApps, ...DEFAULT_POLICY.blockedApps), (mode, force, bundleId) => {
+        expect(evaluate(quit({ name: 'X', bundleId, pid: 5 }, force), DEFAULT_POLICY, okCtx({ mode })).decision).toBe('deny')
+      }),
+    )
+    expect(evaluate(quit({ name: 'Klip', bundleId: 'x', pid: SELF_PID }), DEFAULT_POLICY, okCtx({ mode: 'run_free' })).rule).toBe('self')
+  })
+
+  it('is denied for an agent with Remote control off, without a task, and past the action limit', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), (mode, force) => {
+        expect(evaluate(quit(preview, force), DEFAULT_POLICY, okCtx({ mode, observeOnly: true })).decision).toBe('deny')
+        expect(evaluate(quit(preview, force), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
+        expect(evaluate(quit(preview, force), DEFAULT_POLICY, okCtx({ mode, actionsThisTask: DEFAULT_POLICY.limits.maxActionsPerTask })).rule).toBe('limit_actions')
+      }),
+    )
+  })
+})
+
 describe('read_document (D59)', () => {
   const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
   const readDoc = (app: AppRef | null): Action => ({ kind: 'read_document', app })
@@ -546,36 +587,26 @@ describe('watch policy (study-tools spec)', () => {
   })
 })
 
-describe('guide mode and form filling (panel-polish stories 4 and 6)', () => {
+describe('pointing, look-only agents and form filling (panel-polish stories 4 and 6; Guide me folded into Remote control, D62)', () => {
   const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
   const point = (app: AppRef | null = SAFE_APPS[0]!): Action => ({ kind: 'point', app, point: { x: 5, y: 5 }, caption: 'Click Share' })
   const INPUT = ['click', 'type', 'keys', 'scroll', 'drag', 'open_app']
 
-  it('denies every click, keystroke, scroll, drag and app launch in every mode', () => {
+  it('a look-only agent (Remote control off) is denied every click, keystroke, scroll, drag and app launch in every mode', () => {
     fc.assert(
-      fc.property(actionArb, modes, fc.boolean(), (action, mode, observeOnly) => {
-        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, guide: true, observeOnly }))
+      fc.property(actionArb, modes, (action, mode) => {
+        const v = evaluate(action, DEFAULT_POLICY, okCtx({ mode, observeOnly: true }))
         if (INPUT.includes(action.kind)) expect(v.decision).toBe('deny')
       }),
     )
   })
 
-  it('guide mode allows pointing, looking and nothing more than a non-guide task would', () => {
+  it('pointing is look-only: never an ask, allowed with Remote control off or on, denied in blocked apps and without a task', () => {
     fc.assert(
-      fc.property(actionArb, modes, (action, mode) => {
-        const guided = evaluate(action, DEFAULT_POLICY, okCtx({ mode, guide: true }))
-        const plain = evaluate(action, DEFAULT_POLICY, okCtx({ mode }))
-        if (guided.decision !== 'deny') expect(guided.decision).toBe(plain.decision)
-      }),
-    )
-  })
-
-  it('pointing is look-only: never an ask, allowed in look-only and guide tasks, denied in blocked apps and without a task', () => {
-    fc.assert(
-      fc.property(modes, fc.boolean(), fc.boolean(), (mode, observeOnly, guide) => {
-        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, observeOnly, guide })).decision).toBe('allow')
-        expect(evaluate(point({ name: 'B', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, guide })).rule).toBe('blocked_app')
-        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, guide, taskActive: false })).rule).toBe('no_task')
+      fc.property(modes, fc.boolean(), (mode, observeOnly) => {
+        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, observeOnly })).decision).toBe('allow')
+        expect(evaluate(point({ name: 'B', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }), DEFAULT_POLICY, okCtx({ mode })).rule).toBe('blocked_app')
+        expect(evaluate(point(), DEFAULT_POLICY, okCtx({ mode, taskActive: false })).rule).toBe('no_task')
       }),
     )
   })
@@ -603,9 +634,9 @@ describe('untrusted text cannot steer the policy engine (security rules 3 and 6)
 
   it('a point caption never changes the decision or the rule', () => {
     fc.assert(
-      fc.property(modeAny, fc.boolean(), fc.boolean(), anyText, anyText, (mode, guide, observeOnly, a, b) => {
+      fc.property(modeAny, fc.boolean(), anyText, anyText, (mode, observeOnly, a, b) => {
         const at = (caption: string): Action => ({ kind: 'point', app: SAFE_APPS[0]!, point: { x: 5, y: 5 }, caption })
-        const ctx = okCtx({ mode, guide, observeOnly })
+        const ctx = okCtx({ mode, observeOnly })
         const x = evaluate(at(a), DEFAULT_POLICY, ctx)
         const y = evaluate(at(b), DEFAULT_POLICY, ctx)
         expect([x.decision, x.rule]).toEqual([y.decision, y.rule])

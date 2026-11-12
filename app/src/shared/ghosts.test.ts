@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { COSTUMES } from './achievements'
-import { HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, DESKTOP_GHOST_SIZE, changeLook, dockHome, dockSideAt, isDock, isPeek, isPeekEdge, moveItem, PEEK_EDGES, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, peekArea, peekEdgeAt, peekHome, peekTuck, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
+import { withoutGuide, HALLOWEEN_NAMES, LOOKS, MAX_GHOSTS, MAX_NAME_LENGTH, DESKTOP_GHOST_SIZE, changeLook, dockHome, dockSideAt, isDock, isPeek, isPeekEdge, moveItem, PEEK_EDGES, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, peekArea, peekEdgeAt, peekHome, peekTuck, pickIdentity, rememberLooks, validateName, visibleOnDesktop, type LookId, type RememberedLooks } from './ghosts'
 
 type Ghost = { name: string; look: LookId; costume: string | null }
 const roll = fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true })
@@ -263,5 +263,22 @@ describe('moveItem', () => {
     expect(moveItem(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a'])
     expect(moveItem(['a', 'b'], 'a', 9)).toEqual(['b', 'a'])
     expect(moveItem(['a', 'b'], 'z', 0)).toEqual(['a', 'b'])
+  })
+})
+
+describe('Guide me folded into Remote control (D62)', () => {
+  it('a saved agent that had Guide me on comes back with Remote control off, and loses the old field', () => {
+    expect(withoutGuide({ id: 'a', guide: true, lookOnly: false })).toEqual({ id: 'a', lookOnly: true })
+    expect(withoutGuide({ id: 'a', guide: true })).toEqual({ id: 'a', lookOnly: true })
+  })
+
+  it('an agent without it is unchanged apart from dropping a stale false field (property)', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.option(fc.boolean(), { nil: undefined }), (look, guide) => {
+        const out = withoutGuide({ id: 'a', lookOnly: look, ...(guide === undefined ? {} : { guide }) }) as { lookOnly: boolean; guide?: unknown }
+        expect('guide' in out).toBe(false)
+        expect(out.lookOnly).toBe(guide === true ? true : look)
+      }),
+    )
   })
 })

@@ -232,9 +232,9 @@ export default function Home() {
                 <div>
                   <h3 className="h3">Limits on every task</h3>
                   <ul>
-                    <li>120 actions</li>
-                    <li>10 minutes</li>
-                    <li>5 failures in a row</li>
+                    <li>200 actions</li>
+                    <li>15 minutes</li>
+                    <li>8 failures in a row</li>
                     <li>10 sends</li>
                   </ul>
                 </div>

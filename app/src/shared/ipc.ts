@@ -69,6 +69,8 @@ export interface ChatMessage {
   streaming?: boolean
   /** An agent stopped mid-task: the chat offers Try again on this message while it is the newest. Memory only. */
   retry?: boolean
+  /** The agent could only look or point and the task needs more: the chat offers a button that turns Remote control on and runs it again (D61). Memory only. */
+  offerRemote?: boolean
 }
 
 export interface ActivityItem {
@@ -151,8 +153,6 @@ export interface SessionView {
   mode: ApprovalMode
   /** Only looks at the screen; the policy engine denies every input action. */
   lookOnly: boolean
-  /** Guide mode: the agent points at each control and waits for the user to click it. */
-  guide: boolean
   /** When it last became idle (ms), for bored and sleeping moods; null while not idle. */
   idleSince: number | null
   ghost: GhostState
@@ -457,6 +457,8 @@ export interface KiroGoApi {
   stop(sessionId: string): Promise<void>
   /** Send the last message again after an agent stopped mid-task (only while that notice is the newest message). */
   retryLast(sessionId: string): Promise<void>
+  /** From the offer under a reply: turn Remote control on for this agent and send the task again. */
+  enableRemoteAndContinue(sessionId: string): Promise<void>
   /** Open or reveal a note the helper saved. Main rebuilds the path from these ids; a path is never sent. */
   openNote(sessionId: string, taskId: string, name: string): Promise<void>
   revealNote(sessionId: string, taskId: string, name: string): Promise<void>
@@ -482,7 +484,6 @@ export interface KiroGoApi {
   refreshModels(agent: BackendId, force?: boolean): Promise<void>
   clearHistory(sessionId: string): Promise<void>
   /** null: follow the setting in Settings. Run free is not a per-helper setting. */
-  setGhostGuide(sessionId: string, guide: boolean): Promise<void>
   setGhostAsk(sessionId: string, ask: HelperAsk | null): Promise<void>
   setGhostRole(sessionId: string, role: string): Promise<void>
   setGhostLookOnly(sessionId: string, lookOnly: boolean): Promise<void>
@@ -544,6 +545,8 @@ export interface KiroGoApi {
   reloadRoutineFiles(): Promise<void>
   openRoutinesFolder(): Promise<void>
   openRoutineFile(id: string): Promise<void>
+  /** Move a routine's file to the Trash and forget its approval. The caller asks the user first. */
+  deleteRoutineFile(id: string): Promise<{ ok: true } | { ok: false; error: string }>
   revealRoutineFile(id: string): Promise<void>
   runRoutineFile(id: string, answers: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Read one of an agent's replies aloud, or stop if that one is being read. Works with voice off. */

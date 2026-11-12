@@ -14,13 +14,13 @@ import { closeRemoteNotice, usePendingRemoteNotice } from './RemoteToggle'
 const ICONS = { acts: CursorIcon, sees: EyeIcon, tricks: WarnIcon } as const
 
 export function RemoteNotice({ snap, inline = false }: { snap: AppSnapshot | null; inline?: boolean }) {
-  const id = usePendingRemoteNotice()
-  const session = snap?.sessions.find((s) => s.id === id)
-  if (!snap || !id || !session) return null
-  return <Notice snap={snap} sessionId={id} inline={inline} />
+  const pending = usePendingRemoteNotice()
+  const session = snap?.sessions.find((s) => s.id === pending?.id)
+  if (!snap || !pending || !session) return null
+  return <Notice snap={snap} sessionId={pending.id} andContinue={pending.andContinue} inline={inline} />
 }
 
-function Notice({ snap, sessionId, inline }: { snap: AppSnapshot; sessionId: string; inline: boolean }) {
+function Notice({ snap, sessionId, andContinue, inline }: { snap: AppSnapshot; sessionId: string; andContinue: boolean; inline: boolean }) {
   const [skip, setSkip] = useState(false)
   const titleId = useId()
   const confirm = useRef<HTMLButtonElement>(null)
@@ -28,7 +28,7 @@ function Notice({ snap, sessionId, inline }: { snap: AppSnapshot; sessionId: str
 
   const accept = () => {
     if (skip) void window.kirogo.setRemoteNoticeSeen(true)
-    void window.kirogo.enableRemoteControl(sessionId)
+    void (andContinue ? window.kirogo.enableRemoteAndContinue(sessionId) : window.kirogo.enableRemoteControl(sessionId))
     closeRemoteNotice()
   }
   const stop = snap.shortcuts.stopAll ? formatAccelerator(snap.shortcuts.stopAll) : null

@@ -4,6 +4,7 @@ import { formatBytes } from '@shared/notes'
 import { isPracticeStarter } from '@shared/practice'
 import { EXPLAIN_ERROR_QUESTION, isExplainErrorStarter } from '@shared/starters'
 import { retryMessageId } from '@shared/retry'
+import { extractRemoteOffer, offerMessageId } from '@shared/remote-offer'
 import { shouldStick } from '@shared/scroll'
 import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
@@ -26,7 +27,7 @@ import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
-import { RemoteToggle, missingPermissions, remoteOn } from '../shared/RemoteToggle'
+import { RemoteToggle, missingPermissions, remoteAndContinue, remoteOn } from '../shared/RemoteToggle'
 import { helperWho } from '../shared/agent'
 
 /** Examples for a helper without a template (or a Blank one). */
@@ -195,6 +196,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const showWorking = running && !(last?.role === 'ghost' && last.streaming)
   const now = useNow()
   const retryId = retryMessageId(session.messages)
+  const offerId = offerMessageId(session.messages)
   const tpl = template(session.template)
   // Errands examples only for an agent with no role of its own; a custom role gets neutral ones.
   const starters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
@@ -292,8 +294,15 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                       </p>
                     )}
                     <div className="message__prose" data-streaming={m.streaming || undefined}>
-                      <Markdown text={m.text} />
+                      <Markdown text={extractRemoteOffer(m.text).text} />
                     </div>
+                    {m.id === offerId && !session.taskRunning && (
+                      <div className="message__offer">
+                        <button type="button" className="btn btn--primary btn--small" onClick={() => remoteAndContinue(snap, session)}>
+                          <ToolIcon id="remote" /> Turn on Remote control and do it
+                        </button>
+                      </div>
+                    )}
                     {!m.streaming && m.text.trim() !== '' && (
                       <div className="message__actions">
                         <CopyReply text={m.text} />
@@ -464,7 +473,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
 }
 
 /**
- * The "+" in the composer: Remote control, Guide me and Team up in one place, so the bar keeps
+ * The "+" in the composer: Remote control and Team up in one place, so the bar keeps
  * to attach, mic and send. A dot on the button says one of them is on. Esc closes it and
  * returns focus to the button.
  */
@@ -474,7 +483,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
   const button = useRef<HTMLButtonElement>(null)
   const tools = visibleTools(snap.labs.crew)
   const activeMode = tools.find((t) => t.kind === 'mode' && t.id === mode) ?? null
-  const anyOn = remoteOn(snap, session) || session.guide || activeMode !== null
+  const anyOn = remoteOn(snap, session) || activeMode !== null
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
@@ -502,7 +511,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={anyOn ? 'Tools, some are on' : 'Tools'}
-        title="Remote control, Guide me and other ways to ask"
+        title="Remote control and other ways to ask"
         onClick={() => setOpen((o) => !o)}
       >
         <PlusIcon />
@@ -519,7 +528,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
           {/* The same tools, in the same order and with the same one-liners, as the quick bar (shared/tools.ts). */}
           {tools.map((t) => {
             if (t.id === 'remote') return <RemoteToggle key={t.id} snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} />
-            const on = t.id === 'guide' ? session.guide : mode === t.id
+            const on = mode === t.id
             return (
               <div key={t.id} className="composer__tool">
                 <button
@@ -528,7 +537,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
                   aria-pressed={on}
                   disabled={disabled}
                   title={t.help}
-                  onClick={() => (t.id === 'guide' ? void window.kirogo.setGhostGuide(session.id, !session.guide) : onMode(t.id as ModeId))}
+                  onClick={() => onMode(t.id as ModeId)}
                 >
                   <ToolIcon id={t.id} /> {t.name}
                 </button>

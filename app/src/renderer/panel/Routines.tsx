@@ -92,7 +92,15 @@ function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => vo
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const [answer, setAnswer] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const review = f.status === 'new' || f.status === 'changed'
+  const remove = async () => {
+    const r = await window.kirogo.deleteRoutineFile(f.id)
+    if (!r.ok) {
+      setError(r.error)
+      setDeleting(false)
+    }
+  }
   const test = async (text: string) => {
     const r = await window.kirogo.runRoutineFile(f.id, text)
     setError(r.ok ? null : r.error)
@@ -124,7 +132,23 @@ function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => vo
           </button>
         )}
         {(f.status === 'ready' || f.status === 'off') && <input type="checkbox" role="switch" checked={f.status === 'ready'} onChange={(e) => void toggle(e.target.checked)} aria-label={`${f.name} on`} />}
+        {!deleting && (
+          <button type="button" className="linkbtn" onClick={() => setDeleting(true)} aria-label={`Delete ${f.name}`}>
+            Delete
+          </button>
+        )}
       </div>
+      {deleting && (
+        <p className="rrow__confirm" role="alert">
+          <span>Move “{f.name}” to the Trash?</span>
+          <button type="button" className="linkbtn" onClick={() => setDeleting(false)} autoFocus>
+            Cancel
+          </button>
+          <button type="button" className="linkbtn linkbtn--danger" onClick={() => void remove()}>
+            Move to Trash
+          </button>
+        </p>
+      )}
       {asking && (
         <form
           className="rrow__ask"

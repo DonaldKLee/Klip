@@ -573,6 +573,23 @@ class QuartzDesktop:
             time.sleep(0.1)
         return app
 
+    def quit_app(self, app: AppInfo, force: bool) -> bool:
+        running = NSRunningApplication.runningApplicationWithProcessIdentifier_(app.pid)
+        if running is None:
+            return True
+        if running.bundleIdentifier() != app.bundle_id:
+            return False  # the pid was reused by another app; never quit that one
+        if force:
+            running.forceTerminate()
+        else:
+            running.terminate()
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            if running.isTerminated():
+                return True
+            time.sleep(0.1)
+        return bool(running.isTerminated())
+
     def activate(self, app: AppInfo) -> None:
         """Bring the app forward with a window on this desktop, when it has one anywhere.
         macOS switches to the desktop (Space) holding the app's windows; this waits for

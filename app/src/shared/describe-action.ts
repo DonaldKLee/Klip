@@ -45,6 +45,8 @@ export function describeAction(action: Action): string {
     }
     case 'open_app':
       return `Open ${action.app.name}`
+    case 'quit_app':
+      return action.force ? `Force ${action.app.name} to quit` : `Quit ${action.app.name}`
     case 'save': {
       const title = action.name.trim().slice(0, 60)
       return `Save a note${title ? ` “${title}”` : ''} (${formatBytes(action.bytes)})`

@@ -4413,7 +4413,7 @@
   color: var(--danger-text);
 }
 
-/* The composer's "+" menu: Remote control, Guide me and Team up. */
+/* The composer's "+" menu: Remote control and Team up. */
 .composer__more {
   position: relative;
   display: inline-flex;
@@ -5014,4 +5014,21 @@
 }
 .fineprint p {
   margin: 0;
+}
+
+.message__offer {
+  margin-top: var(--space-2);
+}
+
+.rrow__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+.reditor__delete {
+  margin-left: auto;
 }

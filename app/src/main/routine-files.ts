@@ -296,6 +296,25 @@ export class RoutineFiles {
     return { ok: false, error: 'Klip couldn’t make a new file in the routines folder.' }
   }
 
+  /**
+   * Delete a routine: its file goes to the Trash (so it can be put back), and Klip forgets that the user ever
+   * approved or switched it on. A file put back, or written again with the same name and text, therefore
+   * starts as new and needs approving again. `trash` is the system's move-to-Trash, handed in so tests can fake it.
+   */
+  async remove(id: string, trash: (path: string) => Promise<void>): Promise<Ok> {
+    const i = this.items.find((x) => x.id === id)
+    if (!i) return { ok: false, error: 'That routine is already gone.' }
+    try {
+      await trash(join(this.dir, i.fileName))
+    } catch {
+      return { ok: false, error: 'Klip couldn’t move the file to the Trash. Is it open in another app?' }
+    }
+    delete this.kept[id]
+    this.persist()
+    this.reload()
+    return { ok: true }
+  }
+
   /** The text of a file, as the editor shows it. */
   read(id: string): { ok: true; text: string } | { ok: false; error: string } {
     const i = this.items.find((x) => x.id === id)

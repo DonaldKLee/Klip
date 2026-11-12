@@ -267,3 +267,12 @@ export function peekEdgeAt(area: Area, x: number, y: number): PeekEdge {
   ]
   return gaps.reduce((best, g) => (g[1] < best[1] ? g : best))[0]
 }
+
+/**
+ * Guide me was folded into Remote control (D62): an agent with Remote control off already looks and
+ * points. A saved agent that had Guide me on keeps being unable to act, so it comes back with Remote control off.
+ */
+export function withoutGuide<T extends object>(record: T): T {
+  const { guide, ...rest } = record as T & { guide?: unknown }
+  return guide === true ? ({ ...rest, lookOnly: true } as T) : (rest as T)
+}

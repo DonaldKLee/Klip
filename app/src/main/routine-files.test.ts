@@ -279,3 +279,69 @@ describe('RoutineFiles editor buttons', () => {
     expect(rf.views('d')[0]!.status).toBe('new')
   })
 })
+
+
+describe('deleting a routine', () => {
+  // The fake Trash takes the file out of the folder, the way the real one does.
+  const trashing = (files: Record<string, string>, log: string[] = []) => async (path: string) => {
+    log.push(path)
+    delete files[path.split('/').at(-1)!]
+  }
+
+  it('moves the file to the Trash, and the routine disappears from the list and from what runs', async () => {
+    const { rf, files } = setup({ 'a.md': GOOD, 'b.md': GOOD })
+    rf.approve('a', true)
+    const log: string[] = []
+    expect(await rf.remove('a', trashing(files, log))).toEqual({ ok: true })
+    expect(log).toEqual(['/routines/a.md'])
+    expect(rf.views('d').map((v) => v.id)).toEqual(['b'])
+    expect(rf.recipes()).toEqual([])
+    expect(rf.has('a')).toBe(false)
+    expect(rf.prompt('a', '', 'd')).toBeNull()
+  })
+
+  it('forgets the approval: the same file put back, or written again, starts as new', async () => {
+    const { rf, files, store } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    await rf.remove('a', trashing(files))
+    expect((store.get<Record<string, unknown>>('routineFiles', {})).a).toBeUndefined()
+    files['a.md'] = GOOD
+    rf.reload()
+    expect(rf.views('d')[0]).toMatchObject({ id: 'a', status: 'new' })
+    expect(rf.recipes()).toEqual([])
+  })
+
+  it('an unknown routine is refused and touches nothing', async () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    const log: string[] = []
+    expect(await rf.remove('nope', trashing(files, log))).toEqual({ ok: false, error: 'That routine is already gone.' })
+    expect(await rf.remove('../a', trashing(files, log))).toEqual({ ok: false, error: 'That routine is already gone.' })
+    expect(log).toEqual([])
+  })
+
+  it('a Trash that fails keeps the routine and its approval', async () => {
+    const { rf } = setup({ 'a.md': GOOD })
+    rf.approve('a', true)
+    const r = await rf.remove('a', async () => {
+      throw new Error('busy')
+    })
+    expect(r.ok).toBe(false)
+    expect(rf.views('d')[0]!.status).toBe('ready')
+  })
+
+  it('an unreadable file can be deleted too, and only the path inside the routines folder is ever trashed', async () => {
+    const { rf, files } = setup({ 'Bad Name.md': 'not a routine' })
+    const log: string[] = []
+    expect(rf.views('d')[0]!.status).toBe('invalid')
+    expect(await rf.remove('Bad Name.md', trashing(files, log))).toEqual({ ok: true })
+    expect(log).toEqual(['/routines/Bad Name.md'])
+    expect(rf.views('d')).toEqual([])
+  })
+
+  it('tells the screen the list changed', async () => {
+    const { rf, files, changes } = setup({ 'a.md': GOOD })
+    const before = changes.n
+    await rf.remove('a', trashing(files))
+    expect(changes.n).toBeGreaterThan(before)
+  })
+})

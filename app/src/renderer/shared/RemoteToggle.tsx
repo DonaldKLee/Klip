@@ -26,13 +26,18 @@ export function remoteOn(snap: AppSnapshot, s: SessionView): boolean {
 
 // The agent the notice is waiting on. Each window (panel, quick bar) has its own copy of this
 // module, so the notice shows in the window where the user asked.
-let pending: string | null = null
+export interface PendingNotice {
+  id: string
+  /** Opened from the offer under a reply: after "I understand", send the task again too. */
+  andContinue: boolean
+}
+let pending: PendingNotice | null = null
 const listeners = new Set<() => void>()
-function setPending(id: string | null): void {
-  pending = id
+function setPending(p: PendingNotice | null): void {
+  pending = p
   listeners.forEach((l) => l())
 }
-export function usePendingRemoteNotice(): string | null {
+export function usePendingRemoteNotice(): PendingNotice | null {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
@@ -47,8 +52,14 @@ export function closeRemoteNotice(): void {
 
 /** Turn Remote control on, after the first-use notice unless the user has dismissed it for good. */
 export function enableRemote(snap: AppSnapshot, s: SessionView): void {
-  if (needsRemoteNotice(snap.remoteNoticeSeen, true)) setPending(s.id)
+  if (needsRemoteNotice(snap.remoteNoticeSeen, true)) setPending({ id: s.id, andContinue: false })
   else void window.kirogo.enableRemoteControl(s.id)
+}
+
+/** The button under a reply that needs Remote control: turn it on, then send the task again. Same first-use notice. */
+export function remoteAndContinue(snap: AppSnapshot, s: SessionView): void {
+  if (needsRemoteNotice(snap.remoteNoticeSeen, true)) setPending({ id: s.id, andContinue: true })
+  else void window.kirogo.enableRemoteAndContinue(s.id)
 }
 
 export function toggleRemote(snap: AppSnapshot, s: SessionView): void {

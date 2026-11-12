@@ -13,20 +13,20 @@ describe('tools list', () => {
   })
 
   it('keeps the settings first, then the modes, in one fixed order', () => {
-    expect(TOOLS.map((t) => t.id)).toEqual(['remote', 'guide', 'glance', 'breakdown', 'study', 'crew'])
-    expect(TOOLS.filter((t) => t.kind === 'setting').map((t) => t.id)).toEqual(['remote', 'guide'])
+    expect(TOOLS.map((t) => t.id)).toEqual(['remote', 'glance', 'breakdown', 'study', 'crew'])
+    expect(TOOLS.filter((t) => t.kind === 'setting').map((t) => t.id)).toEqual(['remote'])
   })
 
   it('shows Team up only with its lab on', () => {
     expect(visibleTools(false).map((t) => t.id)).not.toContain('crew')
     expect(visibleTools(true).map((t) => t.id)).toContain('crew')
-    expect(visibleTools(true).map((t) => t.id).slice(0, 5)).toEqual(visibleTools(false).map((t) => t.id))
+    expect(visibleTools(true).map((t) => t.id).slice(0, 4)).toEqual(visibleTools(false).map((t) => t.id))
   })
 
   it('knows which modes only look', () => {
     expect(['glance', 'breakdown', 'study'].every((id) => isLookMode(id as 'glance'))).toBe(true)
     expect(isLookMode('crew')).toBe(false)
     expect(isLookMode(null)).toBe(false)
-    expect(toolInfo('guide').kind).toBe('setting')
+    expect(toolInfo('remote').kind).toBe('setting')
   })
 })
