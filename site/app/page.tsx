@@ -14,7 +14,16 @@ const THEN_NOW: [string, string][] = [
   ['Guessed from keywords, like typing “Dear”.', 'Tap Look and your agent reads your actual screen, then answers about what’s there.'],
   ['Never learned that you said no.', 'Each time you say less often, a tip rests longer: a day, 3 days, a week, then a month.'],
   ['On by default, everywhere, and hard to turn off.', 'Tips stay off until you read a short pact and switch them on. Off again in one click.'],
-  ['Offered help, then left the work to you.', 'Say yes and a Klip does the task: it moves the mouse and types while you watch.'],
+  ['Offered help, then left the work to you.', 'Say yes and a Klip does the task. With Remote control on, it clicks and types while you watch.'],
+]
+
+const CAN: [string, string][] = [
+  ['Remote control', 'Clicks, types and opens apps while you watch. Off, it only looks and points.'],
+  ['About my screen', 'One look at your screen, then an answer. It never clicks.'],
+  ['Break this down', 'Looks at a website or design and writes up how it’s built.'],
+  ['Study this', 'Watches your screen for up to a minute, then explains what it saw.'],
+  ['Reads pages and PDFs', 'Reads a whole page or document, so it doesn’t have to scroll through it.'],
+  ['Helps when you’re stuck', 'Spots a dialog left open, a half-filled form, or a copied tracking number or error, and offers one step.'],
 ]
 
 const LINEUP: { look: LookId; name: string; agent: AgentId; status: Status; badge: Badge | null; costume?: CostumeId; hair?: HairId }[] = [
@@ -30,6 +39,7 @@ const FAQ: [string, React.ReactNode][] = [
   ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
   ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
   ['How do I stop it?', 'Press Esc, or Stop in the top right corner, and it lets go within a second. Moving your mouse does not end a task, so you can approve a card. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
+  ['Can I let it only look?', 'Yes. With Remote control off, a Klip can read your screen and point at what to click, but it can’t click, type or open anything. Turn Remote control on when you want it to do the work.'],
   ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
   ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
   ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],
@@ -57,7 +67,7 @@ export default function Home() {
               <span className="display__two">Want a hand?</span>
             </h1>
             <p className="lead">
-              Klip brings back the paperclip from 1997, and this time it actually helps. Little agents notice what you’re working on, offer once, then click and type in your real Mac apps while you watch. Anything risky waits for your OK.
+              Klip brings back the paperclip from 1997, and this time it does the work. Little agents offer help, then click and type in your real Mac apps while you watch. Anything risky waits for your OK.
             </p>
             <div className="hero__actions">
               <DownloadButton />
@@ -95,7 +105,7 @@ export default function Home() {
                 </span>
               </div>
               <h3 className="h3"><span className="step__n">1</span>Notices</h3>
-              <p>With tips switched on, it notices when you copy from one app into another again and again. It counts the copies; it never reads them.</p>
+              <p>With tips on, it notices a dialog left open, a form you stopped filling in, or you copying between apps again and again.</p>
             </li>
             <li className="step">
               <div className="step__art step__art--dusk" aria-hidden="true">
@@ -136,6 +146,26 @@ export default function Home() {
               <p>It stops before Send, Submit, Pay or Delete and waits for you. No answer in 60 seconds counts as no.</p>
             </li>
           </ol>
+        </section>
+
+        {/* ---- What it does ---- */}
+        <section className="section" id="tools" aria-labelledby="tools-title">
+          <FrameLabel>What it does</FrameLabel>
+          <div className="section__head">
+            <h2 id="tools-title" className="h2">Ask, look or let it drive.</h2>
+            <p className="lead">
+              Press <span className="keys"><kbd>⌥</kbd><kbd>Space</kbd></span> in any app for the quick bar. Pick a tool, type, press Return.
+            </p>
+          </div>
+          <ul className="can">
+            {CAN.map(([name, text]) => (
+              <li key={name} className="can__one">
+                <h3 className="h3">{name}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="note can__note">Also: talk instead of type (<span className="keys"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>Space</kbd></span>), and write a routine in a short document for Klip to offer at the time you pick.</p>
         </section>
 
         {/* ---- Then and now: a whiteboard of everything the paperclip got wrong ---- */}
@@ -215,9 +245,9 @@ export default function Home() {
           <FrameLabel>You’re in charge</FrameLabel>
           <div className="safety">
             <div className="safety__copy">
-              <h2 id="safety-title" className="h2">Move your mouse. It lets go.</h2>
+              <h2 id="safety-title" className="h2">Press Esc. It lets go.</h2>
               <p className="lead">
-                Press Esc or touch the mouse and the Klip lets go within a second. <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>.</kbd></span> stops every agent at once. Try it on Cinder.
+                Press Esc, or click Stop, and the Klip lets go within a second. Your mouse stays yours, so you can still click Approve. <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>.</kbd></span> stops every agent at once. Try it on Cinder.
               </p>
               <div className="rules" data-roam="These rules are in code. I can’t talk my way past them either.">
                 <div>
@@ -241,7 +271,7 @@ export default function Home() {
               </div>
               <p className="note">The rules run in Klip’s code, outside the model. Nothing it reads on screen can change them.</p>
             </div>
-            <div data-roam="Go on, wiggle your mouse at Cinder.">
+            <div data-roam="Go on, press Esc on Cinder.">
               <TakeOver />
             </div>
           </div>

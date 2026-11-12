@@ -8,7 +8,7 @@ import './globals.css'
 // Rounded and heavy like Klip's wordmark and the app's SF Pro Rounded headings.
 const display = M_PLUS_Rounded_1c({ subsets: ['latin'], weight: ['500', '700', '800'], variable: '--font-display', display: 'swap' })
 
-const description = 'Clippy is back, and this time it does the work. Little agents notice what you’re doing on your Mac, offer once, then click and type in your real apps while you watch. Anything risky waits for your OK.'
+const description = 'Clippy is back, and this time it does the work. Little agents offer help, then click and type in your real Mac apps while you watch. Anything risky waits for your OK.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -35,7 +35,7 @@ export const viewport: Viewport = {
 const CONTRACT = `<!--
 THESIS: Klip's site is a shared design canvas the Klips are working in, like collaborators in Figma: they move, select, comment, nudge and do the demo task in front of you. Refuses the hero-plus-feature-grid SaaS page.
 OWN-WORLD: light dotted canvas (dark at night), white rounded frames with small frame labels, drenched frames in Klip's look colors (dusk violet, amber), chunky buttons with a pressed edge, the app's own name tags, nudges and approval bubbles, multiplayer cursors in look colors, layered SVG Klips.
-STORY: the visitor sees a helper notice, offer, do the task and ask before submitting; learns it's Clippy done right; dresses one up; tries taking the mouse back; downloads.
+STORY: the visitor sees a helper notice, offer, do the task and ask before submitting; learns it's Clippy done right; dresses one up; presses Esc to take control back; downloads.
 FIRST VIEWPORT: file-style top bar with the crew facepile and Download; left, "It looks like you're busy. Want a hand?" with a selection box on "busy", lead, Download; right, the live expense demo.
 FORM: brief-pinned multiplayer canvas (user named Figma, OpenClaw, Duolingo); no roll.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

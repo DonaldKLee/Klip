@@ -1297,6 +1297,34 @@ kbd {
   box-shadow: var(--shadow-1);
 }
 
+/* What it does */
+.can {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-5);
+  list-style: none;
+}
+
+.can__one {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2);
+  padding: var(--s-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--frame);
+  box-shadow: var(--shadow-1);
+}
+
+.can__one p {
+  color: var(--text-2);
+  font-size: 0.9875rem;
+}
+
+.can__note {
+  margin-top: var(--s-6);
+}
+
 /* How it helps */
 .steps {
   display: grid;
@@ -2041,6 +2069,13 @@ kbd {
   box-shadow: var(--shadow-1);
 }
 
+.takeover__stop {
+  position: absolute;
+  top: var(--s-3);
+  right: var(--s-4);
+  z-index: 2;
+}
+
 .takeover[data-stopped] .takeover__hint {
   background: #2f9d5c;
   color: #fff;
@@ -2545,6 +2580,10 @@ kbd {
 /* ---- Responsive -------------------------------------------------------------------- */
 
 @media (max-width: 1180px) {
+  .can {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .topbar__links {
     display: none;
   }
@@ -2574,6 +2613,10 @@ kbd {
 }
 
 @media (max-width: 760px) {
+  .can {
+    grid-template-columns: 1fr;
+  }
+
   .topbar__inner {
     gap: var(--s-3);
     padding: 0 var(--s-4);

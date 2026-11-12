@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * "Move your mouse. It lets go." A helper drags receipts into a folder; the moment the
- * visitor's pointer moves over it (or they press Esc), it lets go and says so, the way the
- * app gives the mouse back within a second.
+ * "Press Esc. It lets go." A helper drags receipts into a folder; the moment the visitor
+ * presses Esc or clicks Stop, it lets go and says so, the way the app gives the mouse back
+ * within a second. Moving the mouse does not stop it, as in the app.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -33,15 +33,17 @@ export function TakeOver() {
     <div
       className="takeover"
       data-stopped={stopped || undefined}
-      onPointerMove={stop}
       onKeyDown={(e) => e.key === 'Escape' && stop()}
       tabIndex={0}
       role="group"
-      aria-label="Demo: Cinder is dragging receipts into a folder. Move your pointer over it or press Escape to take over."
+      aria-label="Demo: Cinder is dragging receipts into a folder. Press Escape or choose Stop to take over."
     >
       <span className="takeover__hint" aria-hidden="true">
-        {stopped ? 'You have the mouse' : 'Move your pointer here'}
+        {stopped ? 'You have the mouse' : 'Press Esc, or Stop'}
       </span>
+      <button type="button" className="btn btn--quiet btn--small takeover__stop" onClick={stop}>
+        Stop
+      </button>
       <div className="takeover__folder" aria-hidden="true">
         <svg viewBox="0 0 80 64" width="96" height="77">
           <path d="M4 12a6 6 0 0 1 6-6h18l7 8h35a6 6 0 0 1 6 6v34a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#5db8f0" />
@@ -63,7 +65,7 @@ export function TakeOver() {
         </span>
       </div>
       <p className="takeover__say" aria-live="polite">
-        {stopped ? (times > 2 ? 'Still yours. I’ll wait until you’re done.' : 'You moved the mouse, so I let go.') : ''}
+        {stopped ? (times > 2 ? 'Still yours. I’ll wait until you’re done.' : 'You stopped me, so I let go.') : ''}
       </p>
     </div>
   )
