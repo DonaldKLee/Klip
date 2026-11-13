@@ -185,7 +185,7 @@ function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProf
     case 'app':
       return (
         <>
-          <AppPage snap={snap} />
+          <AppPage snap={snap} onOpenLocal={() => onPage('local')} />
           <h3 className="ihead ihead--section ihead--scope">Usage</h3>
           <p className="scope-note">What’s left on each app you’re signed in to, whichever one is the default.</p>
           <UsagePage snap={snap} />
@@ -340,7 +340,7 @@ function listNames(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-function AppPage({ snap }: { snap: AppSnapshot }) {
+function AppPage({ snap, onOpenLocal }: { snap: AppSnapshot; onOpenLocal: () => void }) {
   const s = snap.setup
   const [rechecking, setRechecking] = useState(false)
   const checking = s.checking || rechecking
@@ -370,7 +370,10 @@ function AppPage({ snap }: { snap: AppSnapshot }) {
         ))}
       </fieldset>
       <div className="pagefoot">
-        <p className="pagefoot__note">{busy ? 'You can switch once your agents finish their tasks.' : 'Your other MCP servers stay off unless you add them in Connections.'}</p>
+        <p className="pagefoot__note">
+          {busy ? 'You can switch once your agents finish their tasks.' : 'Your other MCP servers stay off unless you add them in Connections.'}{' '}
+          <GetLocalModelLink onOpen={onOpenLocal}>Run on a model on this Mac (Ollama)</GetLocalModelLink>
+        </p>
         <button
           type="button"
           className="btn btn--secondary btn--small"

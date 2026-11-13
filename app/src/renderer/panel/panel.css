@@ -5941,3 +5941,13 @@
 .hfile .irow__text {
   flex: 1 1 240px;
 }
+
+/* Local models: one quiet line above the status. */
+.lwarn {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+}

@@ -163,6 +163,9 @@ export const CHOICE_WORDS: Record<RouteChoice, string> = { prefer_local: 'Local 
 export const FINE_PRINT =
   'A local model runs on your Mac, so what it reads never leaves it. Habits and offers use one when you have it: they run in the background, so it doesn’t matter if they are slow, and they are about you, not about a task you asked for. When you ask Klip to look at your screen, it uses your AI app, because you chose to share it. Local models are smaller, so they are slower and make more mistakes on long tasks. Klip talks to a local model only on this Mac.'
 
+/** Said at the top of the Local models page, in plain words. */
+export const SPEED_WARNING = 'Local models run on your Mac’s own chip. They can be slow and slow your computer down, and work best on a fast Mac with 16 GB or more.'
+
 export const DOWNLOAD_NOTE = 'Downloads from Ollama’s library. It is the only time Klip asks Ollama to go online, and it happens only when you press Download.'
 
 export const NOTICE_WORDS: Record<Notice, string> = {

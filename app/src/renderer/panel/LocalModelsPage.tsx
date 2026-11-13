@@ -23,6 +23,7 @@ import {
   warningFor,
   type PrivacyKind,
   type RouteChoice,
+  SPEED_WARNING,
 } from '@shared/local-models'
 
 const COMPANY: Record<string, string> = { claude: 'Anthropic', codex: 'OpenAI', kiro: 'Amazon' }
@@ -68,6 +69,9 @@ export function LocalModelsPage({ snap }: { snap: AppSnapshot }) {
 
   return (
     <>
+      <p className="lwarn" role="note">
+        {SPEED_WARNING}
+      </p>
       <ul className="ilist">
         <li className="irow">
           <span className="irow__text">

@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
+import { GetLocalModelLink } from './LocalModelsPage'
 import { LOOKS, MAX_NAME_LENGTH, type LookId } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES, type HelperAsk } from '@shared/policy'
@@ -26,7 +27,7 @@ const ASK_NAMES: Record<HelperAsk, string> = { ask_risky: 'Important steps', ask
 const DEFAULT_ASK_WORDS: Record<string, string> = { ask_risky: 'important steps', ask_every: 'every step', run_free: 'never' }
 
 /** The selected helper: its name and role, Brain level, when it asks, how it works, and Advanced. */
-export function Profile({ snap, session }: { snap: AppSnapshot | null; session: SessionView | null }) {
+export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | null; session: SessionView | null; onOpenLocal?: () => void }) {
   const [name, setName] = useState(session?.name ?? '')
   const [role, setRole] = useState(session?.role ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -160,6 +161,11 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
               ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
               : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
         </p>
+        {onOpenLocal && (
+          <p className="group__note">
+            <GetLocalModelLink onOpen={onOpenLocal}>Use a local model on this Mac instead</GetLocalModelLink>
+          </p>
+        )}
       </section>
 
       <section className="group" aria-labelledby="p-pace">

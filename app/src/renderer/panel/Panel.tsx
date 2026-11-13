@@ -309,7 +309,7 @@ export function Panel() {
 
       <main ref={bodyRef} className="panel__body" aria-label={current?.label ?? 'Chat'}>
         {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
-        {view === 'ghost' && <Profile snap={snap} session={session} />}
+        {view === 'ghost' && <Profile snap={snap} session={session} onOpenLocal={() => { setSettingsPage('local'); setView('settings') }} />}
         {view === 'style' && <Wardrobe snap={snap} session={session} />}
         {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
         {view === 'shortcuts' && <Shortcuts snap={snap} />}
