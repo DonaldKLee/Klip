@@ -61,6 +61,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   resolveApproval: [id, bool],
   selectBackend: [id],
   recheckSetup: [],
+  resetPermissions: [],
   openPermissionSettings: [id],
   acceptDisclosure: [],
   setApprovalMode: [id],

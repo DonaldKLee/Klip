@@ -31,6 +31,7 @@ export const CH = {
   resolveApproval: 'kirogo:resolve-approval',
   selectBackend: 'kirogo:select-backend',
   recheckSetup: 'kirogo:recheck-setup',
+  resetPermissions: 'kirogo:reset-permissions',
   openPermissionSettings: 'kirogo:open-permission-settings',
   acceptDisclosure: 'kirogo:accept-disclosure',
   setApprovalMode: 'kirogo:set-approval-mode',

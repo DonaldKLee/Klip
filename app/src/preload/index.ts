@@ -44,6 +44,7 @@ const api: KiroGoApi = {
   resolveApproval: (id, approved) => ipcRenderer.invoke(CH.resolveApproval, id, approved),
   selectBackend: (id) => ipcRenderer.invoke(CH.selectBackend, id),
   recheckSetup: () => ipcRenderer.invoke(CH.recheckSetup),
+  resetPermissions: () => ipcRenderer.invoke(CH.resetPermissions),
   openPermissionSettings: (kind) => ipcRenderer.invoke(CH.openPermissionSettings, kind),
   acceptDisclosure: () => ipcRenderer.invoke(CH.acceptDisclosure),
   setApprovalMode: (mode) => ipcRenderer.invoke(CH.setApprovalMode, mode),
