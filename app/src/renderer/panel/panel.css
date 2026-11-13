@@ -5032,3 +5032,237 @@
 .reditor__delete {
   margin-left: auto;
 }
+
+/* ---- Actions: saved tasks you run with one click ---- */
+
+.actions {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-6);
+}
+
+.actions .routines__top .btn svg,
+.rrow__actions .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.astart {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.astart__lede {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.astart__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.astart__item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.astart__item:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.astart__title {
+  font-weight: var(--weight-semibold);
+}
+
+.astart__line {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.rrow[data-status='ready'] .rrow__when {
+  color: var(--observe-text);
+}
+
+.rrow__run {
+  grid-column: 1 / -1;
+}
+
+.areview {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-size: var(--text-small);
+}
+
+.aeditor__delete {
+  margin-right: auto;
+}
+
+.rrun__controls {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.rrun__controls .btn svg,
+.rrun__wait svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rrun__steps {
+  margin-top: var(--space-3);
+}
+
+.rrun[data-paused] .rrun__wait {
+  color: var(--possess-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .astart__item {
+    transition: none;
+  }
+}
+
+/* The "/" skills menu floats just above the composer, as wide as it, and never taller than the room above it. */
+.composer {
+  position: relative;
+}
+
+.composer > .skillmenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 6;
+}
+
+.composer > .skillmenu .skillmenu__list {
+  max-height: min(calc(var(--skillmenu-row) * 8), calc(100vh - 220px));
+}
+
+/* ---- Settings → Connections (D65) ---- */
+
+.conn {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.conn__warn {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.conn__empty {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.conn__bar,
+.conn__links,
+.conn__toolhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.conn__row {
+  flex-wrap: wrap;
+}
+
+.conn__links {
+  flex-basis: 100%;
+  gap: var(--space-3);
+}
+
+.conn__toolhead {
+  justify-content: space-between;
+}
+
+.conn__cmd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+}
+
+.conn__form textarea {
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  resize: vertical;
+}
+
+.conn__form .field__row input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.conn__addenv {
+  justify-self: start;
+}
+
+.conn__tools {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conn__toollist {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn__tool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.conn__toolname {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.conn__imports {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conn__imports .linkbtn {
+  justify-self: start;
+}

@@ -744,3 +744,41 @@ body,
   color: var(--text-2);
   font-size: var(--text-caption);
 }
+
+/* ---- Actions in the + menu, and an action's run box in the bar ---- */
+
+.qb__menu-group {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid color-mix(in srgb, var(--line-strong) 60%, transparent);
+}
+
+.qb__menu-label {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.qb--action .qb__context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+
+.qb--action .qb__context svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The "/" skills menu: in the flow under the input, like the + menu, since the window is as tall as its content. */
+.qb > .skillmenu {
+  box-shadow: none;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  border-color: color-mix(in srgb, var(--line-strong) 60%, transparent);
+}

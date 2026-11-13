@@ -352,3 +352,209 @@ p {
   gap: var(--space-2);
   justify-content: flex-end;
 }
+
+/* ---- The box before an action runs (panel and quick bar) ---- */
+
+.arun {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim, 0 0 0 1px var(--line));
+}
+
+.arun[data-compact] {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  background: transparent;
+  box-shadow: none;
+}
+
+.arun__field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.arun__q {
+  color: var(--text-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.arun__input {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+  resize: vertical;
+}
+
+.arun__input::placeholder {
+  color: var(--text-3);
+}
+
+.arun__input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.arun__facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.arun__facts li {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line-strong);
+}
+
+.arun__facts li[data-kind='send'] {
+  border-left-color: var(--ask-text);
+  color: var(--text-1);
+}
+
+.arun__facts li[data-kind='warn'] {
+  border-left-color: var(--possess-text);
+  color: var(--possess-text);
+}
+
+.arun__error {
+  color: var(--danger-text);
+  font-size: var(--text-small);
+}
+
+.arun__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.arun__hint {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.arun__hint kbd {
+  font: inherit;
+}
+
+.arun .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.arun__agent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.arun__select {
+  min-width: 0;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+}
+
+.arun__select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ---- The "/" skills menu (renderer/shared/SkillMenu.tsx), in the chat composer and the quick bar ---- */
+
+.skillmenu {
+  --skillmenu-row: 40px;
+  padding: var(--space-1);
+  border: 1px solid var(--line-float);
+  border-radius: var(--radius-m);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-2);
+  text-align: left;
+  animation: skillmenu-in var(--dur-fast) var(--ease-out);
+  -webkit-app-region: no-drag;
+}
+
+@keyframes skillmenu-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Eight rows, then it scrolls. */
+.skillmenu__list {
+  display: grid;
+  gap: 0;
+  max-height: calc(var(--skillmenu-row) * 8);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.skillmenu__opt {
+  display: grid;
+  align-content: center;
+  height: var(--skillmenu-row);
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-s);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.skillmenu__opt[aria-selected='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-text);
+}
+
+.skillmenu__name,
+.skillmenu__desc {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: var(--leading-tight);
+}
+
+.skillmenu__name {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.skillmenu__desc {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.skillmenu__empty {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skillmenu {
+    animation: none;
+  }
+}

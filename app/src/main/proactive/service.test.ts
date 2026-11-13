@@ -1061,7 +1061,7 @@ describe('routine files in the service', () => {
 
   it('an approved, switched-on file offers itself at its time, and Run it starts an off-the-record task with the file’s text', () => {
     const { rf } = folder({ 'due.md': due() })
-    expect(rf.approve('due', true)).toEqual({ ok: true })
+    expect(rf.approve('due', due(), true)).toEqual({ ok: true })
     const o = off()
     const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
     h.turnOn()
@@ -1082,14 +1082,14 @@ describe('routine files in the service', () => {
       },
       () => {
         const f = folder({ 'due.md': due() })
-        f.rf.approve('due', true)
+        f.rf.approve('due', due(), true)
         f.files['due.md'] = due('\n## Never\n- Anything else.\n')
         f.rf.reload()
         return f.rf
       },
       () => {
         const f = folder({ 'due.md': due() })
-        f.rf.approve('due', false)
+        f.rf.approve('due', due(), false)
         return f.rf
       },
     ]) {
@@ -1103,7 +1103,7 @@ describe('routine files in the service', () => {
 
   it('shows once a day, and the file’s own views report it', () => {
     const { rf } = folder({ 'due.md': due() })
-    rf.approve('due', true)
+    rf.approve('due', due(), true)
     const h = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf })
     h.turnOn()
     h.untilNudge(5)
@@ -1115,7 +1115,7 @@ describe('routine files in the service', () => {
   it('asks the file’s blanks in the box, and puts the answer in the prompt', () => {
     const text = formatRoutineFile({ ...templateFile('due', 'weekly'), schedule: { kind: 'daily', at: '10:02' } })
     const { rf } = folder({ 'due.md': text })
-    rf.approve('due', true)
+    rf.approve('due', text, true)
     const o = off()
     const d = { opened: 0, closed: 0 }
     const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf, details: d })
@@ -1133,7 +1133,7 @@ describe('routine files in the service', () => {
     const o = off()
     const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
     expect(h.service.runRoutineFile('due', '')).toEqual({ ok: false, error: 'Review and approve this routine first.' })
-    rf.approve('due', false)
+    rf.approve('due', due(), false)
     expect(h.service.runRoutineFile('due', '')).toEqual({ ok: true, helperId: 'helper-1' })
     expect(o.started).toHaveLength(1)
     files['due.md'] = due('\n## Never\n- More.\n')
@@ -1144,7 +1144,7 @@ describe('routine files in the service', () => {
 
   it('does not run while the agent is busy or its AI app cannot run unsaved', () => {
     const { rf } = folder({ 'due.md': due() })
-    rf.approve('due', false)
+    rf.approve('due', due(), false)
     const unavailable = harness(new MemoryStore(), { offRecord: { ...off(), available: false } as never, routineFiles: rf })
     expect(unavailable.service.runRoutineFile('due', '').ok).toBe(false)
     const busy = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf })
@@ -1163,7 +1163,7 @@ describe('routine files: on-wake and the report', () => {
 
   it('on-wake offers the routine when you come back after being away, and not before', () => {
     const rf = folderOf(wakeFile)
-    rf.approve('wake', true)
+    rf.approve('wake', wakeFile, true)
     const idle = { value: 400 }
     const h = harness(new MemoryStore(), { offRecord: off() as never, routineFiles: rf, idleS: idle })
     h.turnOn()
@@ -1177,7 +1177,7 @@ describe('routine files: on-wake and the report', () => {
 
   it('a routine started from the bubble or Run it now asks for its answer to be shown', () => {
     const rf = folderOf(wakeFile)
-    rf.approve('wake', true)
+    rf.approve('wake', wakeFile, true)
     const o = off()
     const h = harness(new MemoryStore(), { offRecord: o as never, routineFiles: rf })
     expect(h.service.runRoutineFile('wake', '')).toEqual({ ok: true, helperId: 'helper-1' })

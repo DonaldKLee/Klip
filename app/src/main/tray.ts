@@ -12,6 +12,7 @@ import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon'
 export interface TrayActions {
   open: (sessionId?: string) => void
   stopAll: () => void
+  setPaused: (on: boolean) => void
   setAllHidden: (hidden: boolean) => void
   /** No nudges for an hour, or back on sooner. */
   setQuiet: (quiet: boolean) => void
@@ -49,7 +50,7 @@ export class MenuBar {
     const asking = snap.sessions.some((s) => s.approval)
     const p = snap.proactive.settings
     const quiet = p.on && p.pausedUntil !== null && p.pausedUntil > Date.now()
-    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, anyWorking, snap.shortcuts.stopAll, p.on, quiet])
+    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, anyWorking, snap.shortcuts.stopAll, snap.paused, snap.shortcuts.pauseAgents, p.on, quiet])
     if (key === this.last) return
     this.last = key
     this.tray.setTitle(asking ? ' !' : quiet ? ' zz' : '')
@@ -58,6 +59,7 @@ export class MenuBar {
       ...snap.sessions.map((s) => ({ label: `${s.name}: ${status(s)}`, click: () => this.actions.open(s.id) })),
       { type: 'separator' },
       { label: 'Open Klip', accelerator: snap.shortcuts.panel ?? undefined, click: () => this.actions.open() },
+      { label: snap.paused ? 'Resume every agent' : 'Pause every agent', enabled: anyWorking, accelerator: snap.shortcuts.pauseAgents ?? undefined, click: () => this.actions.setPaused(!snap.paused) },
       { label: 'Stop every agent', enabled: anyWorking, accelerator: snap.shortcuts.stopAll ?? undefined, click: () => this.actions.stopAll() },
       { label: snap.allHidden ? 'Show agents' : 'Hide agents', click: () => this.actions.setAllHidden(!snap.allHidden) },
       { type: 'separator' },

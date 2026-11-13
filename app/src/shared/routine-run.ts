@@ -1,17 +1,24 @@
 /**
- * A routine's run is its own incognito chat (docs/16-routine-files.md): started fresh each time, so
- * nothing from an earlier run is in it or in what the agent is told, and shown on its own screen
- * instead of inside the agent's ordinary chat. The first message of that chat says which routine
- * it is, in a fixed form, so the screen can tell. Pure.
+ * A routine's run, and an action's run (docs/16-routine-files.md, docs/17-actions.md), is its own
+ * incognito chat: started fresh each time, so nothing from an earlier run is in it or in what the
+ * agent is told, and shown on its own screen instead of inside the agent's ordinary chat. The
+ * first message of that chat says which routine or action it is, in a fixed form, so the screen
+ * can tell. Pure.
  */
 
 import type { ChatMessage } from './ipc'
 
 export const ROUTINE_RUN_PREFIX = 'Routine: '
+export const ACTION_RUN_PREFIX = 'Action: '
 
 /** The line that opens a run's chat. */
 export function routineRunLabel(name: string): string {
   return `${ROUTINE_RUN_PREFIX}${name}`
+}
+
+/** The line that opens an action's run. */
+export function actionRunLabel(name: string): string {
+  return `${ACTION_RUN_PREFIX}${name}`
 }
 
 export interface RoutineRun {
@@ -27,4 +34,15 @@ export function routineRunOf(chat: readonly ChatMessage[] | undefined): RoutineR
   const first = chat?.[0]
   if (!first || first.role !== 'user' || !first.text.startsWith(ROUTINE_RUN_PREFIX)) return null
   return { id: first.id, title: first.text.slice(ROUTINE_RUN_PREFIX.length).trim() || 'Routine', messages: chat!.slice(1) }
+}
+
+export type RunKind = 'routine' | 'action'
+
+/** A routine's or an action's run, or null for anything else. */
+export function runOf(chat: readonly ChatMessage[] | undefined): (RoutineRun & { kind: RunKind }) | null {
+  const routine = routineRunOf(chat)
+  if (routine) return { ...routine, kind: 'routine' }
+  const first = chat?.[0]
+  if (!first || first.role !== 'user' || !first.text.startsWith(ACTION_RUN_PREFIX)) return null
+  return { id: first.id, title: first.text.slice(ACTION_RUN_PREFIX.length).trim() || 'Action', messages: chat!.slice(1), kind: 'action' }
 }

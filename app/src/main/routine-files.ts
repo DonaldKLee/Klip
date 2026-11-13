@@ -5,7 +5,7 @@
  *
  * A file runs only if the user approved the exact text (a hash) and turned it on in Klip. A
  * changed file, a new file, or a file written by another program is "not approved" until the
- * user approves it again. This class never writes a file except a starter the user asked for.
+ * user approves it again. This class writes a file only when the user asks: a starter, or Save in Klip's editor.
  */
 
 import { createHash, randomBytes } from 'node:crypto'
@@ -251,11 +251,25 @@ export class RoutineFiles {
     return this.items.some((x) => x.id === id && x.file !== null)
   }
 
-  /** The user approved this exact text. `enable` also switches it on. */
-  approve(id: string, enable: boolean): Ok {
+  /**
+   * The user approved the text they are looking at. `seen` is that text: if the file on disk is
+   * different (it changed after the editor read it), nothing is approved, so a click can never
+   * approve words the user didn't see. `enable` true or false also switches it on or off; null
+   * keeps it as it was (the editor's Test).
+   */
+  approve(id: string, seen: string, enable: boolean | null): Ok {
+    this.reload()
     const i = this.items.find((x) => x.id === id)
     if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
-    this.kept[id] = { approved: i.hash, enabled: enable, offeredOn: this.kept[id]?.offeredOn ?? null }
+    let now: string
+    try {
+      now = this.disk.read(join(this.dir, i.fileName))
+    } catch {
+      return { ok: false, error: 'Klip couldn’t read this file.' }
+    }
+    if (routineHash(now) !== i.hash || routineHash(seen) !== i.hash) return { ok: false, error: 'The file changed while you were looking at it. Look at it again, then approve.' }
+    const on = enable ?? this.kept[id]?.enabled === true
+    this.kept[id] = { approved: i.hash, enabled: on, offeredOn: this.kept[id]?.offeredOn ?? null }
     this.persist()
     this.changed()
     return { ok: true }
@@ -363,14 +377,15 @@ export class RoutineFiles {
    * The editor's buttons. `save` keeps a routine that was already approved approved (the user is the one
    * editing, in Klip, looking at all of it) and leaves a never-approved one as a file to review. `turn_on`
    * approves this text and switches it on. `test` approves this text, leaving it on or off as it was, so it
-   * can be run once. Nothing here is reachable from a file or from the agent.
+   * can be run once. Each approval is for the text sent from the editor, and is refused if the file on disk
+   * isn't that text once it is saved. Nothing here is reachable from a file or from the agent.
    */
   apply(id: string | null, text: string, then: 'save' | 'turn_on' | 'test'): { ok: true; id: string } | { ok: false; error: string } {
     const before = id === null ? null : this.kept[id]
     const saved = this.save(id, text)
     if (!saved.ok) return saved
-    const wasOn = before?.enabled === true
-    const approved = then === 'turn_on' ? this.approve(saved.id, true) : then === 'test' || before?.approved ? this.approve(saved.id, wasOn) : { ok: true as const }
+    if (then === 'save' && !before?.approved) return saved
+    const approved = this.approve(saved.id, text, then === 'turn_on' ? true : before?.enabled === true)
     return approved.ok ? saved : approved
   }
 

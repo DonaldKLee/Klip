@@ -1,3 +1,4 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { ROUTINE_FILE_LIMITS, formatRoutineFile, parseRoutineFile, recipeIdOf, templateFile } from '@shared/routine-file'
 import { RoutineFiles, routineHash, type RoutineFs, type RoutineStore } from './routine-files'
@@ -46,7 +47,7 @@ describe('RoutineFiles', () => {
     expect(rf.recipes()).toEqual([])
     expect(rf.prompt('a', '', '2026-11-02')).toBeNull()
     expect(rf.setEnabled('a', true)).toEqual({ ok: false, error: 'Review and approve this routine first.' })
-    expect(rf.approve('a', true)).toEqual({ ok: true })
+    expect(rf.approve('a', GOOD, true)).toEqual({ ok: true })
     expect(rf.views('2026-11-02')[0]!.status).toBe('ready')
     expect(rf.recipes().map((r) => r.id)).toEqual(['file-a'])
     expect(rf.prompt('a', '', '2026-11-02')?.prompt).toContain('Goal:')
@@ -54,14 +55,14 @@ describe('RoutineFiles', () => {
 
   it('any change to an approved file stops it until it is approved again', () => {
     const { rf, files } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     files['a.md'] = `${GOOD}\n## Memory\n- A new line from some other program.\n`
     rf.reload()
     expect(rf.views('d')[0]!.status).toBe('changed')
     expect(rf.recipes()).toEqual([])
     expect(rf.prompt('a', '', 'd')).toBeNull()
     expect(rf.setEnabled('a', true).ok).toBe(false)
-    rf.approve('a', true)
+    rf.approve('a', files['a.md']!, true)
     expect(rf.views('d')[0]!.status).toBe('ready')
     // Putting the old text back is a change too.
     files['a.md'] = GOOD
@@ -77,7 +78,7 @@ describe('RoutineFiles', () => {
 
   it('approval and the switch survive a restart; the hash is what is kept, never the text', () => {
     const first = setup({ 'a.md': GOOD })
-    first.rf.approve('a', true)
+    first.rf.approve('a', GOOD, true)
     const kept = JSON.stringify(first.store.get('routineFiles', {}))
     expect(kept).not.toContain('Morning check')
     const again = setup({ 'a.md': GOOD }, first.store)
@@ -95,13 +96,13 @@ describe('RoutineFiles', () => {
     expect(v.map((x) => x.id)).toEqual(['bad', 'big', 'odd name.md'])
     expect(v.find((x) => x.id === 'odd name.md')!.error).toContain('Rename the file')
     expect(v.every((x) => x.status === 'invalid' && x.error)).toBe(true)
-    expect(rf.approve('bad', true).ok).toBe(false)
+    expect(rf.approve('bad', 'x', true).ok).toBe(false)
     expect(rf.recipes()).toEqual([])
   })
 
   it('shows a file once a day', () => {
     const { rf } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     expect(rf.mayOffer('file-a', '2026-11-02')).toBe(true)
     rf.markOffered('file-a', '2026-11-02')
     expect(rf.mayOffer('file-a', '2026-11-02')).toBe(false)
@@ -128,6 +129,69 @@ describe('RoutineFiles', () => {
   })
 })
 
+describe('RoutineFiles: Approve is for the text on screen', () => {
+  it('approving text other than what is on disk approves nothing', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    // The editor showed GOOD; something else wrote the file before the click.
+    files['a.md'] = GOOD.replace('Tell me what needs my attention', 'Email everyone')
+    expect(rf.approve('a', GOOD, true)).toEqual({ ok: false, error: 'The file changed while you were looking at it. Look at it again, then approve.' })
+    expect(rf.views('d')[0]!.status).toBe('new')
+    expect(rf.prompt('a', '', 'd')).toBeNull()
+    // Approving what is there now works.
+    expect(rf.approve('a', files['a.md']!, true)).toEqual({ ok: true })
+    expect(rf.views('d')[0]!.status).toBe('ready')
+  })
+
+  it('a change on disk that Klip has not looked at yet is caught at Approve', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    // Same size, so a scan alone wouldn't notice: Approve reads the file itself.
+    files['a.md'] = GOOD.replace('three', 'THREE')
+    expect(rf.approve('a', GOOD, true).ok).toBe(false)
+    expect(rf.runnable('a')).toBe(false)
+  })
+
+  it('a file changed after the editor read it is never approved by Approve (any edit, anywhere)', () => {
+    fc.assert(
+      fc.property(fc.nat({ max: GOOD.length - 1 }), fc.stringMatching(/^[a-z ]{1,4}$/), fc.boolean(), fc.option(fc.boolean(), { nil: null }), (at, insert, rescan, enable) => {
+        const { rf, files } = setup({ 'a.md': GOOD })
+        const seen = rf.read('a')
+        expect(seen.ok).toBe(true)
+        const edited = GOOD.slice(0, at) + insert + GOOD.slice(at)
+        if (routineHash(edited) === routineHash(GOOD)) return
+        files['a.md'] = edited
+        if (rescan) rf.reload()
+        expect(rf.approve('a', seen.ok ? seen.text : '', enable).ok).toBe(false)
+        expect(rf.runnable('a')).toBe(false)
+        expect(rf.recipes()).toEqual([])
+      }),
+      { numRuns: 60 },
+    )
+  })
+
+  it('Approve with no switch keeps it on or off as it was', () => {
+    const { rf, files } = setup({ 'a.md': GOOD })
+    rf.approve('a', GOOD, true)
+    const edited = GOOD.replace('three', 'two')
+    files['a.md'] = edited
+    rf.reload()
+    expect(rf.approve('a', edited, null)).toEqual({ ok: true })
+    expect(rf.views('d')[0]!.status).toBe('ready')
+    const fresh = setup({ 'a.md': GOOD })
+    fresh.rf.approve('a', GOOD, null)
+    expect(fresh.rf.views('d')[0]!.status).toBe('off')
+  })
+
+  it('a file with a password or a key in it is invalid and can’t be approved', () => {
+    const text = GOOD.replace('## Context\n', '## Context\n- Password: hunter2\n')
+    const { rf } = setup({ 'a.md': text })
+    const v = rf.views('d')[0]!
+    expect(v.status).toBe('invalid')
+    expect(v.error).toMatch(/password or a key/)
+    expect(rf.approve('a', text, true).ok).toBe(false)
+    expect(rf.save('a', text).ok).toBe(false)
+  })
+})
+
 describe('RoutineFiles robustness', () => {
   it('two long file names never share a recipe id', () => {
     const a = `a${'x'.repeat(46)}`
@@ -135,8 +199,8 @@ describe('RoutineFiles robustness', () => {
     expect(recipeIdOf(a)).not.toBe(recipeIdOf(b))
     expect(recipeIdOf(a).length).toBeLessThanOrEqual(64)
     const { rf } = setup({ [`${a}.md`]: GOOD, [`${b}.md`]: GOOD })
-    rf.approve(a, true)
-    rf.approve(b, true)
+    rf.approve(a, GOOD, true)
+    rf.approve(b, GOOD, true)
     expect(new Set(rf.recipes().map((r) => r.id)).size).toBe(2)
     // One more character and the name is not allowed, and says so.
     const long = setup({ [`${a}zz.md`]: GOOD }).rf.views('d')[0]!
@@ -154,7 +218,7 @@ describe('RoutineFiles robustness', () => {
 
   it('a stale approval never makes a file run, and a deleted file takes its recipe with it', () => {
     const { rf, files } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     expect(rf.recipes()).toHaveLength(1)
     delete files['a.md']
     rf.reload()
@@ -168,7 +232,7 @@ describe('RoutineFiles robustness', () => {
     const { rf, files } = setup({ 'a.md': GOOD })
     const seen = rf.prompt('a', '', 'd')
     expect(seen).toBeNull()
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     const before = rf.prompt('a', '', 'd')!.prompt
     // Edited on disk, not yet re-read: the run still uses the approved text.
     files['a.md'] = GOOD.replace('Tell me what needs my attention', 'Email everyone')
@@ -202,13 +266,13 @@ describe('RoutineFiles editor', () => {
 
   it('editing a file replaces it, and an approved file then needs approving again', () => {
     const { rf, files } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     const edited = GOOD.replace('Tell me what needs my attention', 'Tell me what is due')
     expect(rf.save('a', edited)).toEqual({ ok: true, id: 'a' })
     expect(files['a.md']).toBe(edited)
     expect(rf.views('d')[0]!.status).toBe('changed')
     expect(rf.isEnabled('a')).toBe(true)
-    expect(rf.approve('a', true).ok).toBe(true)
+    expect(rf.approve('a', edited, true).ok).toBe(true)
     expect(rf.views('d')[0]).toMatchObject({ status: 'ready', goal: 'Tell me what is due this morning, in five lines or fewer.' })
   })
 
@@ -228,7 +292,7 @@ describe('RoutineFiles editor', () => {
 
   it('a run is labelled with the routine’s name alone', () => {
     const { rf } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     expect(rf.prompt('a', 'some answer', 'd')!.display).toBe('Routine: Morning check')
   })
 })
@@ -241,11 +305,11 @@ describe('RoutineFiles editor buttons', () => {
     expect(fresh.rf.apply('a', edit(GOOD), 'save')).toEqual({ ok: true, id: 'a' })
     expect(fresh.rf.views('d')[0]!.status).toBe('new')
     const on = setup({ 'a.md': GOOD })
-    on.rf.approve('a', true)
+    on.rf.approve('a', GOOD, true)
     on.rf.apply('a', edit(GOOD), 'save')
     expect(on.rf.views('d')[0]!.status).toBe('ready')
     const off = setup({ 'a.md': GOOD })
-    off.rf.approve('a', false)
+    off.rf.approve('a', GOOD, false)
     off.rf.apply('a', edit(GOOD), 'save')
     expect(off.rf.views('d')[0]!.status).toBe('off')
   })
@@ -267,7 +331,7 @@ describe('RoutineFiles editor buttons', () => {
     expect(fresh.rf.views('d')[0]!.status).toBe('off')
     expect(fresh.rf.prompt('a', '', 'd')).not.toBeNull()
     const on = setup({ 'a.md': GOOD })
-    on.rf.approve('a', true)
+    on.rf.approve('a', GOOD, true)
     on.rf.apply('a', edit(GOOD), 'test')
     expect(on.rf.views('d')[0]!.status).toBe('ready')
   })
@@ -290,7 +354,7 @@ describe('deleting a routine', () => {
 
   it('moves the file to the Trash, and the routine disappears from the list and from what runs', async () => {
     const { rf, files } = setup({ 'a.md': GOOD, 'b.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     const log: string[] = []
     expect(await rf.remove('a', trashing(files, log))).toEqual({ ok: true })
     expect(log).toEqual(['/routines/a.md'])
@@ -302,7 +366,7 @@ describe('deleting a routine', () => {
 
   it('forgets the approval: the same file put back, or written again, starts as new', async () => {
     const { rf, files, store } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     await rf.remove('a', trashing(files))
     expect((store.get<Record<string, unknown>>('routineFiles', {})).a).toBeUndefined()
     files['a.md'] = GOOD
@@ -321,7 +385,7 @@ describe('deleting a routine', () => {
 
   it('a Trash that fails keeps the routine and its approval', async () => {
     const { rf } = setup({ 'a.md': GOOD })
-    rf.approve('a', true)
+    rf.approve('a', GOOD, true)
     const r = await rf.remove('a', async () => {
       throw new Error('busy')
     })

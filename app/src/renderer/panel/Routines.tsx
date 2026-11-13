@@ -140,7 +140,9 @@ function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => vo
       </div>
       {deleting && (
         <p className="rrow__confirm" role="alert">
-          <span>Move “{f.name}” to the Trash?</span>
+          <span>
+            <strong>Delete “{f.name}”?</strong> It goes to the Trash. If you put it back, you approve it again.
+          </span>
           <button type="button" className="linkbtn" onClick={() => setDeleting(false)} autoFocus>
             Cancel
           </button>
@@ -166,7 +168,11 @@ function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => vo
           </button>
         </form>
       )}
-      {error && <p className="rrow__error">{error}</p>}
+      {error && (
+        <p className="rrow__error" role="alert">
+          {error}
+        </p>
+      )}
     </li>
   )
 }

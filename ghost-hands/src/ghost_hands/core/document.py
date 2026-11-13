@@ -32,6 +32,14 @@ MAX_PAGES_PER_CALL = 25
 # Folders inside the home directory that hold secrets or the system's own data, not the user's documents.
 # iCloud Drive and other cloud folders live under Library but hold the user's files, so they are allowed.
 _ALLOWED_LIBRARY = ("Library/Mobile Documents", "Library/CloudStorage")
+# Klip's practice files (the practice receipt, and the hero-task eval's fixtures) live in Klip's own data
+# folder. They hold only invented numbers Klip wrote itself, so the agent may read them like any document.
+# A whole path segment must match: "practice-old" or "practiceX" is not this folder.
+_KLIP_PRACTICE = "Library/Application Support/KiroGo/practice"
+
+
+def _in_klip_practice(rel: str) -> bool:
+    return rel.startswith(_KLIP_PRACTICE + os.sep)
 
 
 @dataclass
@@ -58,7 +66,7 @@ def check_path(path: str, home: str) -> str:
 
     Symlinks are resolved first, so a link cannot point out of the allowed places. Only the
     user's home folder and mounted volumes are allowed; hidden folders (.ssh, .aws, .config) and
-    the rest of ~/Library are not."""
+    the rest of ~/Library are not, except cloud folders and Klip's own practice files."""
     real = os.path.realpath(path)
     home_real = os.path.realpath(home)
     ext = os.path.splitext(real)[1].lower()
@@ -73,7 +81,7 @@ def check_path(path: str, home: str) -> str:
         parts = rel.split(os.sep)
         if any(p.startswith(".") for p in parts[:-1]) or parts[0].startswith("."):
             raise ToolError(ErrorCode.NO_DOCUMENT, "read_document does not read files in hidden folders.")
-        if parts[0] == "Library" and not rel.startswith(_ALLOWED_LIBRARY):
+        if parts[0] == "Library" and not rel.startswith(_ALLOWED_LIBRARY) and not _in_klip_practice(rel):
             raise ToolError(ErrorCode.NO_DOCUMENT, "read_document does not read inside the Library folder.")
     return real
 

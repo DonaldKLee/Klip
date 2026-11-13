@@ -230,6 +230,12 @@ class FakeBridge:
         self.recipes = [*getattr(self, "recipes", []), recipe]
         return self.recipe_reply
 
+    permission_reply: tuple = (True, "")
+
+    def mcp_permission(self, tool, tool_use_id, input_json, input_chars):
+        self.permissions = [*getattr(self, "permissions", []), (tool, tool_use_id, input_json, input_chars)]
+        return self.permission_reply
+
     @property
     def abort_event(self):
         return self._abort

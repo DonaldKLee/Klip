@@ -63,6 +63,11 @@ export type Action =
   /** Save a note into this task's own folder (D43). `name` is the title as asked; main picks the file name. */
   | { kind: 'save'; app: null; name: string; format: 'md' | 'txt'; bytes: number }
   | { kind: 'wait'; app: null; seconds: number }
+  /**
+   * A call to one of the user's own MCP servers (D65). Built by main, never parsed from the bridge.
+   * Only the tool's name and the arguments' length are kept (security rule 8).
+   */
+  | { kind: 'mcp'; app: null; server: string; tool: string; argBytes: number; send: boolean }
 
 export type ActionKind = Action['kind']
 
@@ -87,6 +92,12 @@ export type InboundMessage =
   | { type: 'crew.request'; id: string; request: CrewRequest }
   /** A routine the agent proposes with propose_recipe. Checked field by field by parseProposal. */
   | { type: 'recipe.propose'; id: string; recipe: Record<string, unknown> }
+  /**
+   * Claude Code's permission prompt (D65): ghost-hands' permission tool asks whether the agent may
+   * call `tool` (a `mcp__klip-…` name) with `input`. `input` is the JSON text, cut to MAX_MCP_INPUT_CHARS;
+   * `inputChars` is its full length. Only the length is ever logged.
+   */
+  | { type: 'mcp.permission'; id: string; tool: string; toolUseId: string | null; input: string; inputChars: number }
 
 export const MAX_RECIPE_BYTES = 8 * 1024
 export const WATCH_PARSE_MAX_FRAMES = 120
@@ -104,6 +115,10 @@ export type OutboundMessage =
   | { type: 'abort.clear' }
   | { type: 'crew.response'; id: string; ok: boolean; data: unknown; error: string | null }
   | { type: 'recipe.response'; id: string; ok: boolean; status: RecipeStatus; error: string | null }
+  | { type: 'mcp.permission.decision'; id: string; allow: boolean; reason: string }
+
+/** The most of a permission request's arguments the bridge carries, for the approval card. */
+export const MAX_MCP_INPUT_CHARS = 16_000
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -284,7 +299,7 @@ function parsePreview(o: Obj, action: Action): string | null {
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
-    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose'] as const)
+    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'mcp.permission'] as const)
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
@@ -318,6 +333,10 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
         const recipe = obj(o.recipe, 'recipe')
         if (JSON.stringify(recipe).length > MAX_RECIPE_BYTES) throw new Invalid('recipe is too big')
         return { ok: true, value: { type, id: id(o), recipe } }
+      }
+      case 'mcp.permission': {
+        const toolUseId = o.toolUseId === undefined || o.toolUseId === null ? null : str(o, 'toolUseId', 128)
+        return { ok: true, value: { type, id: id(o), tool: str(o, 'tool', 256, false), toolUseId, input: str(o, 'input', MAX_MCP_INPUT_CHARS), inputChars: int(o, 'inputChars', 0, 2 ** 31) } }
       }
     }
   } catch (err) {

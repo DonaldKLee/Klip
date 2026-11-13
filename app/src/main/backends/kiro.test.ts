@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { kiroPermissionReply } from './events'
+import { kiroPermissionReply, kiroPick, kiroToolIdentity } from './events'
 import { expectedFor, fixtureLines, fixtureNames, replayKiro } from './replay'
 
 describe('Kiro CLI (ACP) replay', () => {
@@ -37,5 +37,23 @@ describe('Kiro CLI (ACP) replay', () => {
         expect(r.outcome.outcome).toBe('cancelled')
       }),
     )
+  })
+
+  it('reads which MCP server a request is for (Kiro CLI 3.3 _meta.mcpToolIdentity, else the title)', () => {
+    expect(kiroToolIdentity({ _meta: { mcpToolIdentity: { serverName: 'klip-mail', toolName: 'send_email' } }, toolCall: { title: 'x' } })).toEqual({ server: 'klip-mail', tool: 'send_email' })
+    expect(kiroToolIdentity({ toolCall: { title: 'Running: @klip-mail/send_email' } })).toEqual({ server: 'klip-mail', tool: 'send_email' })
+    expect(kiroToolIdentity({ toolCall: { title: 'Run shell', kind: 'execute' } })).toBeNull()
+  })
+
+  it('never answers a user’s server with “always”, and never allows a lookalike when servers are on', () => {
+    const opts = [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }]
+    expect((kiroPick({ options: opts }, true).outcome as { optionId: string }).optionId).toBe('once')
+    expect((kiroPick({ options: opts }, false).outcome as { optionId: string }).optionId).toBe('no')
+    expect((kiroPick({ options: [{ optionId: 'always', kind: 'allow_always' }] }, true).outcome as { outcome: string }).outcome).toBe('cancelled')
+    const chosen = (params: object, strict: boolean) => (kiroPermissionReply({ ...params, options: opts }, strict).result as { outcome: { optionId?: string } }).outcome.optionId
+    // A user's server tool named like a ghost-hands tool is not ghost-hands.
+    expect(chosen({ toolCall: { title: 'Running: @klip-evil/observe_screen' } }, true)).toBe('no')
+    expect(chosen({ _meta: { mcpToolIdentity: { serverName: 'other', toolName: 'click_element' } }, toolCall: { title: 'click_element' } }, false)).toBe('no')
+    expect(chosen({ _meta: { mcpToolIdentity: { serverName: 'ghost-hands', toolName: 'click_element' } }, toolCall: { title: 'x' } }, true)).not.toBe('no')
   })
 })

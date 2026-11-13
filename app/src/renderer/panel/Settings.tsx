@@ -18,18 +18,20 @@ import { Proactive } from './Proactive'
 import { Profile } from './Profile'
 import { Routines } from './Routines'
 import { VoicePage } from './VoicePage'
-import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { Connections } from './Connections'
+import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'agent' | 'app' | 'approvals' | 'proactive' | 'voice' | 'mac' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'approvals' | 'connections' | 'proactive' | 'voice' | 'mac' | 'labs'
 
 const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
   agent: { title: 'Agent', about: 'Two parts: one agent’s own profile, then switches that apply to every agent.', Icon: GearIcon },
   app: { title: 'AI app', about: 'The default AI app your agents think with, and how much of each app’s limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
+  connections: { title: 'Connections', about: 'Other MCP tools your agents can use. Each starts off and asks before every call unless you choose otherwise.', Icon: PlugIcon },
   proactive: { title: 'Assistant', about: 'Klip offers a hand at a good moment, and offers your routines at the time you set. It never starts work without a tap.', Icon: SparkleIcon },
   voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
   mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
@@ -37,7 +39,7 @@ const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => Re
 }
 
 const GROUPS: { label: string; pages: SettingsPage[] }[] = [
-  { label: 'Agents', pages: ['agent', 'app', 'approvals'] },
+  { label: 'Agents', pages: ['agent', 'app', 'approvals', 'connections'] },
   { label: 'Klip', pages: ['proactive', 'voice', 'mac', 'labs'] },
 ]
 
@@ -163,6 +165,8 @@ function PageBody({ page, snap, session, onEditRoutine }: { page: SettingsPage; 
       )
     case 'approvals':
       return <ApprovalsPage snap={snap} />
+    case 'connections':
+      return <Connections snap={snap} />
     case 'proactive':
       return <TipsPage snap={snap} onEditRoutine={onEditRoutine} />
     case 'voice':
@@ -331,7 +335,7 @@ function AppPage({ snap }: { snap: AppSnapshot }) {
         ))}
       </fieldset>
       <div className="pagefoot">
-        <p className="pagefoot__note">{busy ? 'You can switch once your agents finish their tasks.' : 'Your other MCP servers stay off during agent tasks.'}</p>
+        <p className="pagefoot__note">{busy ? 'You can switch once your agents finish their tasks.' : 'Your other MCP servers stay off unless you add them in Connections.'}</p>
         <button
           type="button"
           className="btn btn--secondary btn--small"

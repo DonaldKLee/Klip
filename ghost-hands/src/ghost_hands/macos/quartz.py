@@ -132,7 +132,25 @@ def _raw_element(element) -> RawElement | None:
     if err != AX.kAXErrorSuccess or values is None:
         return None
     raw, _ = _raw_from_values(list(values))
-    return raw
+    return _with_title_element(raw, element)
+
+
+# Fields whose name usually comes from a separate <label> (AXTitleUIElement), not from their own title.
+_LABELLED_BY_ROLES = frozenset({"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXPopUpButton", "AXCheckBox", "AXRadioButton"})
+
+
+def _with_title_element(raw: RawElement | None, element) -> RawElement | None:
+    """A form field with no title of its own, named by a <label for> in a web page: Chromium and WebKit
+    give the label as AXTitleUIElement instead of AXTitle. Without it every field of a web form looks the
+    same to the agent, and it has to guess which box is which. Reads one or two attributes, only for such fields."""
+    if raw is None or raw.label or raw.secure or raw.role not in _LABELLED_BY_ROLES:
+        return raw
+    title_el = _ax_value(element, "AXTitleUIElement")
+    if title_el is None or _is_ax_error(title_el):
+        return raw
+    text = _text(_ax_value(title_el, "AXValue")) or _text(_ax_value(title_el, "AXTitle")) or _child_text(title_el)
+    text = " ".join(text.split())
+    return replace(raw, label=text) if text else raw
 
 
 def _url_text(value) -> str:
@@ -364,6 +382,7 @@ class QuartzDesktop:
                 continue
             raw, children = _raw_from_values(list(values))
             if raw is not None and raw.role in ACTIONABLE_ROLES:
+                raw = _with_title_element(raw, node) or raw
                 if raw.role == "AXScrollArea":
                     v, h = _scroll_positions(node)
                     raw = replace(raw, scroll_v=v, scroll_h=h)

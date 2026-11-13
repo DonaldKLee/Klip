@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { BrowserWindow, app, globalShortcut, powerMonitor, shell } from 'electron'
+import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
@@ -56,6 +56,11 @@ import { ModelCatalogs } from './models'
 import { AgentHooks, type HookAgent } from './proactive/hooks'
 import { OffRecordChats } from './proactive/off-record'
 import { RoutineFiles, realRoutineFs } from './routine-files'
+import { ActionFiles } from './action-files'
+import { McpServers, type Sealer } from './mcp-servers'
+import { gateMcpCall, type GateAnswer, type McpCall, type McpGateHost } from './mcp-gate'
+import { argsLength, launchServers, parseClaudeToolName } from '@shared/mcp-connections'
+import { localClock } from '@shared/activity'
 import { RecipeCards } from './proactive/recipe-cards'
 import { SensorHost } from './proactive/sensor-host'
 import { SignalWatcher } from './proactive/signals'
@@ -79,6 +84,10 @@ const MAX_PROMPT_CHARS = 4000
 /** Next steps a helper can hold while it works. */
 const MAX_QUEUED = 5
 const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
+/** A step held by a pause is answered after this long, so the agent's tool call doesn't time out. */
+const PAUSE_HOLD_MS = 60_000
+/** A pause left this long stops every agent. */
+const PAUSE_LIMIT_MS = 30 * 60_000
 /** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
 const CREW_DESKTOP_WAIT_MS = 90_000
 
@@ -102,6 +111,24 @@ const PRACTICE_PERMISSION_MS = 5 * 60_000
 const PERMISSION_URLS: Record<keyof Permissions, string> = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
   screenRecording: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+}
+
+/** Env values of the user's MCP servers are sealed with the macOS Keychain (Electron safeStorage). */
+const keychainSealer: Sealer = {
+  seal: (plain) => {
+    try {
+      return safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(plain).toString('base64') : null
+    } catch {
+      return null
+    }
+  },
+  open: (sealed) => {
+    try {
+      return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(sealed, 'base64')) : null
+    } catch {
+      return null
+    }
+  },
 }
 
 export class Controller {
@@ -133,6 +160,11 @@ export class Controller {
   private setupPoll: NodeJS.Timeout | null = null
   private approvalMode: ApprovalMode
   private escapeRegistered = false
+  /** Set while the user has paused every agent: new steps are held, nothing is cancelled. */
+  private paused: { since: number } | null = null
+  /** Releases for the steps being held while paused. */
+  private pauseWaiters = new Set<() => void>()
+  private pauseTimer: ReturnType<typeof setTimeout> | null = null
   /** Name and costume per color, kept after a ghost closes. */
   private looks: RememberedLooks
   private allHidden: boolean
@@ -167,10 +199,14 @@ export class Controller {
   readonly proactive: ProactiveService
   private offRecord: OffRecordChats
   private routineFiles: RoutineFiles
+  /** Saved actions run with Run now (docs/17-actions.md). Only the user's clicks reach these. */
+  private actionFiles: ActionFiles
+  /** The user's own MCP servers (Settings → Connections, D65). Changed only from renderer IPC. */
+  readonly mcp: McpServers
   private recipeCards: RecipeCards
   private agentHooks: AgentHooks
   private hookStatus: { claude: 'absent' | 'installed' | 'unknown'; codex: 'absent' | 'installed' | 'unknown' } = { claude: 'unknown', codex: 'unknown' }
-  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null, pause: null }
+  private shortcuts: AppSnapshot['shortcuts'] = { quickBar: null, dictate: null, panel: null, hideAll: null, stopAll: null, pause: null, pauseAgents: null }
   private dictation: DictationHost
   private dictationListening = false
   /** Talking with Klip: off until the user turns it on in Settings → Voice. */
@@ -226,6 +262,7 @@ export class Controller {
       onAbort: (sid, reason) => this.abort(sid, reason),
       onCrew: (sid, msg) => this.onCrew(sid, msg),
       onRecipe: (sid, msg) => this.onRecipe(sid, msg),
+      onMcpPermission: (sid, msg) => this.onMcpPermission(sid, msg),
       onInvalid: () => {},
     })
     this.dictation = new DictationHost(
@@ -268,6 +305,8 @@ export class Controller {
     this.hookStatus = { claude: this.agentHooks.status('claude'), codex: this.agentHooks.status('codex') }
     const steps = new StepRunner(realEffects(shell, homedir()))
     this.routineFiles = new RoutineFiles(join(data, 'routines'), this.store, realRoutineFs, () => Date.now(), () => this.emit())
+    this.actionFiles = new ActionFiles(join(data, 'actions'), this.store, realRoutineFs, () => this.emit())
+    this.mcp = new McpServers(this.store, keychainSealer, () => this.emit())
     this.proactive = new ProactiveService({
       store: this.store,
       routineFiles: this.routineFiles,
@@ -557,6 +596,7 @@ export class Controller {
     this.menuBar = new MenuBar({
       open: (id) => (id ? this.openPanel(id) : this.windows.showPanel(true)),
       stopAll: () => this.stopAll(),
+      setPaused: (on) => this.setPaused(on),
       setAllHidden: (hidden) => {
         this.proactive.onKlipUse('hide', 'long')
         this.setAllHidden(hidden)
@@ -589,6 +629,7 @@ export class Controller {
         this.stopAll()
       }),
       pause: register([...DEFAULT_SHORTCUTS.pause.keys], () => this.proactive.togglePause()),
+      pauseAgents: register([...DEFAULT_SHORTCUTS.pauseAgents.keys], () => this.setPaused(this.paused === null)),
     }
     this.initLoginItem()
     await this.recheckSetup()
@@ -653,6 +694,7 @@ export class Controller {
       selectedId: this.selectedId,
       chatOpenFor: this.windows.panelVisible() ? this.selectedId : null,
       desktopHolderId: this.desktopHolderId,
+      paused: this.pausedNow(),
       setup: this.setup,
       wardrobe: this.wardrobeState(),
       approvalMode: this.approvalMode,
@@ -669,9 +711,11 @@ export class Controller {
       models: this.models.all(),
       usage: this.usage.all(),
       usageSpend: this.usage.spends(),
+      connections: this.mcp.view(),
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
       proactive,
+      actions: { files: this.actionFiles.views(), dir: this.actionFiles.dir, agents: [...this.sessions.values()].filter((s) => this.offRecord.available(s.record.backend ?? this.setup.selected)).map((s) => s.id) },
       ambient: { allowed: this.ambientNow(), level: proactive.settings.wander },
       abortMs: this.abortMs,
     }
@@ -1112,7 +1156,10 @@ export class Controller {
       if (s.task === task && !task.aborted) this.addMessage(s, 'system', `${backend.name} hasn’t said anything for 2 minutes. It may be stuck. Press Stop if you don’t want to wait.`)
     })
     task.idle.touch()
-    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}) }, {
+    // The user's own MCP servers (D65): enabled ones, never for Codex, never for a look-only, glance, breakdown or off-the-record task.
+    const servers = off || task.glance || task.breakdown || s.record.lookOnly === true ? [] : launchServers(this.mcp.all(), agent)
+    const external = servers.length ? { servers, gate: this.mcpGate(s.id) } : {}
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}), ...external }, {
       onAgentText: (segment, chunk, append) => {
         task.idle?.touch()
         this.agentText(s, task.id, segment, chunk, append)
@@ -1397,9 +1444,75 @@ export class Controller {
     this.emit()
   }
 
-  /** Stop every helper's task at once. */
-  stopAll(): void {
-    for (const s of this.sessions.values()) if (s.task) this.abort(s.id, 'stop_button')
+  /** Stop every helper's task at once. Also ends a pause: stopping is final, pausing is not. */
+  stopAll(reason: 'stop_button' | 'user_key' = 'stop_button'): void {
+    this.clearPause()
+    // A crew lead goes first, so it can't hand out new work while its crewmates are being stopped.
+    const running = [...this.sessions.values()].filter((s) => s.task)
+    for (const s of running) if (this.jobs.size > 0 && [...this.jobs.values()].some((j) => j.leadId === s.id)) this.abort(s.id, reason)
+    for (const s of running) this.abort(s.id, reason)
+  }
+
+  private anyTask(): boolean {
+    return [...this.sessions.values()].some((s) => s.task && !s.task.aborted)
+  }
+
+  /** Whether the pause is on. A pause with nothing left to pause ends itself. */
+  private pausedNow(): boolean {
+    if (this.paused && !this.anyTask()) this.clearPause()
+    return this.paused !== null
+  }
+
+  /**
+   * Pause or resume every agent. While paused, each new step an agent asks for is held (nothing is
+   * clicked, typed or looked at); a step already under way finishes. Resuming lets the held steps
+   * go. A step held for 60 seconds is answered with a "paused" refusal so the agent waits and
+   * tries again, and a pause left for 30 minutes stops everything. Esc and Stop end a pause too.
+   * Time spent paused doesn't count against a task's time limit.
+   */
+  setPaused(on: unknown): void {
+    if (typeof on !== 'boolean' || on === (this.paused !== null)) return
+    if (on) {
+      if (!this.anyTask()) return
+      this.paused = { since: Date.now() }
+      // Esc must still work while everything waits.
+      this.registerEscape()
+      this.pauseTimer = setTimeout(() => {
+        for (const s of this.sessions.values()) if (s.task) this.addMessage(s, 'system', 'Paused for 30 minutes, so I stopped.')
+        this.stopAll()
+      }, PAUSE_LIMIT_MS)
+      this.emit(true)
+      return
+    }
+    this.clearPause()
+    this.emit(true)
+  }
+
+  private clearPause(): void {
+    if (!this.paused) return
+    const away = Date.now() - this.paused.since
+    this.paused = null
+    if (this.pauseTimer) clearTimeout(this.pauseTimer)
+    this.pauseTimer = null
+    for (const s of this.sessions.values()) if (s.task) s.task.startedAt += away
+    for (const release of [...this.pauseWaiters]) release()
+    if (!this.desktopHolderId && this.escapeRegistered) {
+      globalShortcut.unregister('Escape')
+      this.escapeRegistered = false
+    }
+  }
+
+  /** Holds a step while paused. Resolves when the pause ends, the task stops, or after PAUSE_HOLD_MS. */
+  private holdWhilePaused(): Promise<void> {
+    return new Promise((resolve) => {
+      const release = () => {
+        clearTimeout(timer)
+        this.pauseWaiters.delete(release)
+        resolve()
+      }
+      const timer = setTimeout(release, PAUSE_HOLD_MS)
+      this.pauseWaiters.add(release)
+    })
   }
 
   /**
@@ -1627,18 +1740,7 @@ export class Controller {
    */
   private ensureEscape(s: Session): void {
     if (this.escapeRegistered) return
-    let ok = false
-    try {
-      ok = globalShortcut.register('Escape', () => {
-        const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
-        if (!holder?.task || Date.now() < holder.task.ownEscapeUntil) return
-        this.proactive.onKlipUse('stop', 'short')
-        this.abort(holder.id, 'user_key')
-      })
-    } catch {
-      ok = false
-    }
-    this.escapeRegistered = ok
+    const ok = this.registerEscape()
     const task = s.task
     if (!task) return
     task.escapeOk = ok
@@ -1648,10 +1750,30 @@ export class Controller {
     }
   }
 
+  /** Esc stops every agent, not just the one with the mouse: a crew lead or a second helper must not carry on. */
+  private registerEscape(): boolean {
+    if (this.escapeRegistered) return true
+    let ok = false
+    try {
+      ok = globalShortcut.register('Escape', () => {
+        const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
+        // The agent's own Esc press is not the user's.
+        if (holder?.task && Date.now() < holder.task.ownEscapeUntil) return
+        if (!holder?.task && !this.paused) return
+        this.proactive.onKlipUse('stop', 'short')
+        this.stopAll('user_key')
+      })
+    } catch {
+      ok = false
+    }
+    this.escapeRegistered = ok
+    return ok
+  }
+
   private releaseDesktop(sessionId: string): void {
     if (this.desktopHolderId !== sessionId) return
     this.desktopHolderId = null
-    if (this.escapeRegistered) {
+    if (this.escapeRegistered && !this.paused) {
       globalShortcut.unregister('Escape')
       this.escapeRegistered = false
     }
@@ -1841,9 +1963,10 @@ export class Controller {
 
   // ---- routine files (docs/16-routine-files.md) ------------------------------------
 
-  approveRoutineFile(id: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
-    if (typeof id !== 'string' || typeof enable !== 'boolean') return { ok: false, error: 'Unknown routine.' }
-    return this.routineFiles.approve(id, enable)
+  /** Approve the text the user is looking at; refused if the file on disk is different. `enable` null keeps it on or off as it was. */
+  approveRoutineFile(id: unknown, seen: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || typeof seen !== 'string' || (enable !== null && typeof enable !== 'boolean')) return { ok: false, error: 'Unknown routine.' }
+    return this.routineFiles.approve(id, seen, enable)
   }
 
   setRoutineFileEnabled(id: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
@@ -1901,6 +2024,128 @@ export class Controller {
     return run.ok ? done : run
   }
 
+  // ---- actions (docs/17-actions.md) --------------------------------------------------
+  // Every call here comes from the user's click in the panel or the quick bar, over IPC that
+  // main checks (ipc-schema.ts, then the types again here). Nothing on the bridge reaches them,
+  // so an agent can't create, edit, approve, delete or start an action.
+
+  reloadActionFiles(): void {
+    this.actionFiles.reload()
+  }
+
+  readActionFile(id: unknown): { ok: true; text: string } | { ok: false; error: string } {
+    return typeof id === 'string' ? this.actionFiles.read(id) : { ok: false, error: 'Unknown action.' }
+  }
+
+  /** Save from Klip's editor. The saved text is approved: the user wrote or read it there. */
+  saveActionFile(id: unknown, text: unknown): { ok: true; id: string } | { ok: false; error: string } {
+    if ((id !== null && typeof id !== 'string') || typeof text !== 'string') return { ok: false, error: 'Unknown action.' }
+    return this.actionFiles.save(id, text)
+  }
+
+  /** Approve the text the user is looking at; refused if the file on disk is different. */
+  approveActionFile(id: unknown, seen: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || typeof seen !== 'string') return { ok: false, error: 'Unknown action.' }
+    return this.actionFiles.approve(id, seen)
+  }
+
+  /** To the Trash, with its approval forgotten. The panel asks "Move to the Trash?" first. */
+  async deleteActionFile(id: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown action.' }
+    return this.actionFiles.remove(id, (path) => shell.trashItem(path))
+  }
+
+  openActionsFolder(): void {
+    void shell.openPath(this.actionFiles.dir)
+  }
+
+  // ---- Connections (D65) -------------------------------------------------------
+
+  /** Settings → Connections → List tools: start the server once, in Klip's own work folder. */
+  listMcpTools(id: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.mcp.listTools(id, this.workDir)
+  }
+
+  /** What the gate needs from the controller. The task object itself is returned, so a stopped task is noticed. */
+  private mcpHost(): McpGateHost {
+    return {
+      servers: () => this.mcp.all(),
+      task: (sid) => this.sessions.get(sid)?.task ?? null,
+      lookOnly: (sid) => this.sessions.get(sid)?.record.lookOnly === true,
+      mode: (sid) => {
+        const s = this.sessions.get(sid)
+        return effectiveModeForTask(s ? s.mode(this.approvalMode) : this.approvalMode, s?.task?.escapeOk ?? true)
+      },
+      paused: () => this.paused !== null,
+      holdWhilePaused: async (sid) => {
+        const task = this.sessions.get(sid)?.task
+        task?.idle?.pause()
+        await this.holdWhilePaused()
+        task?.idle?.resume()
+      },
+      ask: async (sid, id, action, reason, preview) => {
+        const s = this.sessions.get(sid)
+        if (!s?.task) return 'cancelled'
+        const task = s.task
+        task.idle?.pause()
+        this.notifyNeedsYou(s, action)
+        // Firm: only a click answers it, never a spoken yes.
+        const outcome = await s.approvals.request(id, action, reason, preview, Date.now(), true)
+        task.idle?.resume()
+        if (outcome === 'approved') task.approved += 1
+        else if (outcome === 'declined') task.declined += 1
+        return outcome
+      },
+      record: (item) => this.record(item),
+    }
+  }
+
+  /** The gate for one session's turn (Kiro CLI asks it from its ACP permission requests). */
+  private mcpGate(sessionId: string): (call: McpCall) => Promise<GateAnswer> {
+    return (call) => gateMcpCall(this.mcpHost(), sessionId, call)
+  }
+
+  /**
+   * Claude Code's permission prompt, from ghost-hands over this session's bridge. Only a tool of
+   * one of Klip's own servers, in a session running on Claude Code, goes to the gate.
+   */
+  private async onMcpPermission(sessionId: string, msg: Extract<InboundMessage, { type: 'mcp.permission' }>): Promise<{ allow: boolean; reason: string }> {
+    const s = this.sessions.get(sessionId)
+    const named = parseClaudeToolName(msg.tool)
+    if (!s || s.backendId !== 'claude' || !named) return { allow: false, reason: 'Klip only allows its desktop tools, read-only tools and the servers you turned on in Connections.' }
+    const whole = msg.input.length > 0 && msg.inputChars === msg.input.length
+    let args: unknown = {}
+    if (whole) {
+      try {
+        args = JSON.parse(msg.input)
+      } catch {
+        args = {}
+      }
+    }
+    return gateMcpCall(this.mcpHost(), sessionId, { server: named.server, tool: named.tool, args, argChars: whole ? argsLength(args) : msg.inputChars, ...(whole ? {} : { previewText: `${msg.input}\n…` }) })
+  }
+
+  /**
+   * Run now: the chosen agent (`agentId`, else the selected one) runs the approved file in a new
+   * incognito chat, with the usual policy, approvals, send limit, Pause and Esc. The run's screen
+   * opens at once. An agent the renderer names must exist; it is never created from here.
+   */
+  runActionFile(id: unknown, answers: unknown, agentId?: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || (agentId !== undefined && agentId !== null && typeof agentId !== 'string')) return { ok: false, error: 'Unknown action.' }
+    const pick = typeof agentId === 'string' ? agentId : this.selectedId
+    const s = pick ? this.sessions.get(pick) : undefined
+    if (!s) return { ok: false, error: typeof agentId === 'string' ? 'That agent is gone. Pick another.' : 'Make an agent first.' }
+    if (s.task) return { ok: false, error: `${s.name} is busy. Try again when it finishes, or pick another agent.` }
+    const run = this.actionFiles.run(id, answers, localClock(Date.now()).date)
+    if (!run.ok) return run
+    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t run an action without saving the chat. Pick another AI app for ${s.name} in its profile.` }
+    if (!this.startProactiveTask(s.id, run.display, run.prompt, { glance: run.glance, show: true })) {
+      return { ok: false, error: 'Klip couldn’t start the action. Check that Klip is set up, and that it can see your screen (Settings → This Mac).' }
+    }
+    this.openPanel(s.id)
+    return { ok: true }
+  }
+
   /** Read aloud: one finished reply from an agent, looked up here so the renderer never chooses the text. */
   readAloud(sessionId: unknown, messageId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
@@ -1938,6 +2183,14 @@ export class Controller {
   private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string; detail?: string }> {
     const s = this.sessions.get(sessionId)
     const task = s?.task ?? null
+    // Paused: hold the step. Nothing is decided, shown or done until the user resumes (or stops).
+    if (this.paused && s && task && !task.aborted) {
+      task.idle?.pause()
+      await this.holdWhilePaused()
+      task.idle?.resume()
+      if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
+      if (this.paused) return { decision: 'deny', reason: 'PAUSED: the user paused all agents. Wait a moment, then try the same step again. Do not look for another way.' }
+    }
     // A note touches nothing on the desktop: it neither waits for the lease nor takes it.
     const needsDesktop = msg.action.kind !== 'save'
     if (s && task && !task.aborted && needsDesktop) await this.waitForCrewDesktop(s, task)
