@@ -20,6 +20,8 @@ import {
   pickModel,
   preparedName,
   resolveRoute,
+  localAgentFor,
+  routesFor,
   suitability,
   warningFor,
   type Availability,
@@ -229,5 +231,35 @@ describe('words and settings', () => {
   it('model names cannot carry a flag, a space, a path escape or a control character', () => {
     for (const bad of ['', '-m', 'a b', 'a;b', 'a\nb', '../x', '$(x)', 'a'.repeat(121), 5, null]) expect(isModelName(bad), String(bad)).toBe(false)
     for (const good of ['gemma4:12b', 'library/gemma4:12b', 'klip-gemma4:12b', 'qwen3-coder:30b']) expect(isModelName(good), good).toBe(true)
+  })
+})
+
+describe('Local agents', () => {
+  it('runs through the first installed CLI that can reach a local model, never Kiro', () => {
+    expect(localAgentFor([{ id: 'kiro', installed: true }, { id: 'claude', installed: true }])).toBe('claude')
+    expect(localAgentFor([{ id: 'kiro', installed: true }, { id: 'claude', installed: false }, { id: 'codex', installed: true }])).toBe('codex')
+    expect(localAgentFor([{ id: 'kiro', installed: true }])).toBeNull()
+  })
+
+  it('a Local agent never falls back to the cloud, for any kind of work or availability', () => {
+    const kinds = ['habits', 'offers', 'looking', 'work'] as const
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...kinds),
+        fc.record({ habits: fc.constantFrom('agent', 'prefer_local', 'only_local'), offers: fc.constantFrom('agent', 'prefer_local', 'only_local'), looking: fc.constantFrom('agent', 'prefer_local', 'only_local'), work: fc.constantFrom('agent', 'prefer_local', 'only_local') }) as fc.Arbitrary<Routes>,
+        fc.boolean(),
+        fc.boolean(),
+        (kind, routes, running, hasModel) => {
+          const avail: Availability = { installed: true, running, models: hasModel ? [ready] : [] }
+          const r = resolveRoute(kind, routesFor(routes, true), avail, 'claude', AGENT)
+          expect(r.where === 'local' || r.where === 'blocked').toBe(true)
+        },
+      ),
+    )
+  })
+
+  it('leaves the routes alone when the agent is not Local', () => {
+    const routes: Routes = { habits: 'prefer_local', offers: 'prefer_local', looking: 'agent', work: 'agent' }
+    expect(routesFor(routes, false)).toBe(routes)
   })
 })

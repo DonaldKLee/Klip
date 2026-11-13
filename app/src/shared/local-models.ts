@@ -71,6 +71,16 @@ export const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download'
 /** Agent CLIs that can be pointed at a local model. Kiro CLI cannot. */
 export const LOCAL_CAPABLE_AGENTS: readonly string[] = ['claude', 'codex']
 
+/** The agent CLI a "Local" agent runs through: the first installed one that can point at a local model. */
+export function localAgentFor(backends: readonly { id: string; installed: boolean }[]): string | null {
+  return LOCAL_CAPABLE_AGENTS.find((id) => backends.some((b) => b.id === id && b.installed)) ?? null
+}
+
+/** An agent set to Local runs every kind of work on this Mac or not at all: its routes are all Local only. */
+export function routesFor(routes: Routes, local: boolean): Routes {
+  return local ? { habits: 'only_local', offers: 'only_local', looking: 'only_local', work: 'only_local' } : routes
+}
+
 export function canRunLocally(agent: string | null): boolean {
   return agent !== null && LOCAL_CAPABLE_AGENTS.includes(agent)
 }

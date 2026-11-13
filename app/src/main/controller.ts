@@ -81,7 +81,7 @@ import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature }
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { Ollama, OLLAMA_URL } from './ollama'
-import { BLOCKED_WORDS, NO_LOCAL, NOTICE_WORDS, OLLAMA_DOWNLOAD_URL, isModelName, isPrivacyKind, isRouteChoice, kindOf, need as localNeed, parseLocalPrefs, resolveRoute, type Availability, type LocalPrefs } from '@shared/local-models'
+import { BLOCKED_WORDS, NO_LOCAL, NOTICE_WORDS, OLLAMA_DOWNLOAD_URL, isModelName, isPrivacyKind, isRouteChoice, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
 import type { LocalInstallView, LocalView } from '@shared/ipc'
 import { IdleWatch } from './idle'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
@@ -1208,15 +1208,17 @@ export class Controller {
     }
     const agent = s.record.backend ?? this.setup.selected!
     const info = this.setup.backends.find((b) => b.id === agent)
-    if (!info?.installed || info.problem) {
+    // A Local agent's CLI only carries the request to Ollama on this Mac, so a cloud sign-in problem doesn't stop it.
+    const local = s.record.local === true
+    if (!info?.installed || (info.problem && !local)) {
       this.addMessage(s, 'system', `${s.name} uses ${info?.name ?? 'an agent CLI'}, which isn’t ready: ${info?.problem ?? 'it isn’t installed.'} Pick another agent for ${s.name}, or fix it and check again in Settings.`)
       return null
     }
     // Which model this task runs on (D71): decided here, from how the task was started and what is installed.
     const privacy = kindOf({ glance: kind.glance, breakdown: kind.breakdown, tappedOffer: kind.tappedOffer })
-    const route = resolveRoute(privacy, this.localPrefs.routes, this.local, agent, localNeed(privacy, true), this.localPrefs.model)
+    const route = resolveRoute(privacy, routesFor(this.localPrefs.routes, local), this.local, agent, localNeed(privacy, true), this.localPrefs.model)
     if (route.where === 'blocked') {
-      this.addMessage(s, 'system', BLOCKED_WORDS[route.reason])
+      this.addMessage(s, 'system', local ? BLOCKED_WORDS[route.reason].replace('Local only is on', `${s.name} is set to Local`) : BLOCKED_WORDS[route.reason])
       return null
     }
     // Off the record: its own backend and folder, run without saving; the normal chat is untouched.
@@ -2003,9 +2005,26 @@ export class Controller {
   setGhostBackend(sessionId: unknown, id: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || s.task || (id !== null && id !== 'kiro' && id !== 'claude' && id !== 'codex')) return
-    s.record = { ...s.record, backend: id as BackendId | null }
+    s.record = { ...s.record, backend: id as BackendId | null, local: false }
     this.saveSessions()
     this.emit()
+  }
+
+  /** Local on: the agent runs through a CLI that can point at Ollama, and every task stays on this Mac (D71). */
+  setGhostLocal(sessionId: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    if (!s || typeof on !== 'boolean') return { ok: false, error: 'Unknown agent.' }
+    if (s.task) return { ok: false, error: `You can switch once ${s.name} finishes.` }
+    if (!on) {
+      s.record = { ...s.record, local: false }
+    } else {
+      const via = localAgentFor(this.setup.backends)
+      if (via !== 'claude' && via !== 'codex') return { ok: false, error: 'Local needs Claude Code or Codex installed. Klip uses it to talk to the model on this Mac.' }
+      s.record = { ...s.record, backend: via, local: true, model: null }
+    }
+    this.saveSessions()
+    this.emit()
+    return { ok: true }
   }
 
   /** A model from the CLI's own list, or null for the CLI's default. Applies from the next turn. */

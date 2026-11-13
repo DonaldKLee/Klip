@@ -65,6 +65,10 @@ Where else it shows up (small, never blocking):
 - **A run on a local model** starts with one line in its chat: "Running on {model}, a model on this Mac. Nothing in this task leaves it." **A private kind that fell back to the AI app** starts with one line saying why, with "Settings → Local models". The badge on the run screen and a line under the reply are phase 2.
 - **The first-use Remote control notice** (D56) will add "Nothing leaves this Mac while a local model is on" (phase 2).
 
+### 5.1 Local as an agent's AI app
+
+An agent's profile has **Local** next to Kiro, Claude Code and Codex. Picking it sets the agent to run every task on the local model, with no cloud fallback (all four kinds become Local only for that agent). Klip carries the request through the first installed CLI that can point at Ollama (Claude Code, else Codex; Kiro can't), so a cloud sign-in problem with that CLI does not stop a Local agent; it only needs to be installed. With no model ready, the task is not sent and the chat says why. Picking any other AI app turns Local off. The note under the picker says which model it runs on, and the page links to Settings → Local models.
+
 ## 6. When there is no local model
 
 Never a dead end and never a nag. Each private kind falls back to the AI app exactly as today, and Klip says so once per run in one line with the underlined link. It never says more than that and never repeats within a run. "Local only" is the one setting that turns something off, and the user chose it.

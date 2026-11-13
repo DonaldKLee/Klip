@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { GetLocalModelLink } from './LocalModelsPage'
+import { localAgentFor, pickModel } from '@shared/local-models'
 import { LOOKS, MAX_NAME_LENGTH, type LookId } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES, type HelperAsk } from '@shared/policy'
@@ -32,11 +33,16 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
   const [role, setRole] = useState(session?.role ?? '')
   const [error, setError] = useState<string | null>(null)
   const now = useNow()
+  const [localError, setLocalError] = useState<string | null>(null)
   useEffect(() => {
     setName(session?.name ?? '')
     setError(null)
+    setLocalError(null)
   }, [session?.id, session?.name])
   useEffect(() => setRole(session?.role ?? ''), [session?.id, session?.role])
+
+  const localVia = snap ? localAgentFor(snap.setup.backends) : null
+  const localModel = snap && snap.local.available.running ? (pickModel(snap.local.available.models, snap.local.model, { tools: true, vision: false })?.name ?? null) : null
 
   if (!snap || !session) {
     return (
@@ -149,21 +155,40 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
           <legend className="sr-only">AI app {session.name} uses</legend>
           {[{ id: null, label: snap.setup.selected ? `Default (${defaultName.replace(/ CLI$/, '')})` : 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
             <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
-              <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
+              <input type="radio" name="agent" checked={!session.local && session.backend === o.id} onChange={() => { setLocalError(null); void window.kirogo.setGhostBackend(session.id, o.id) }} />
               <span>{o.label}</span>
             </label>
           ))}
+          <label className="segmented__opt" title={localVia ? 'A model on this Mac, through Ollama' : 'Needs Claude Code or Codex installed'} data-off={localVia ? undefined : true}>
+            <input
+              type="radio"
+              name="agent"
+              checked={session.local}
+              disabled={!localVia}
+              onChange={async () => {
+                const r = await window.kirogo.setGhostLocal(session.id, true)
+                setLocalError(r.ok ? null : r.error)
+              }}
+            />
+            <span>Local</span>
+          </label>
         </fieldset>
         <p className="group__note">
           {session.taskRunning
             ? `You can switch once ${session.name} finishes.`
-            : session.backend === null
+            : localError
+              ? localError
+              : session.local
+                ? localModel
+                  ? `Runs on ${localModel}, on this Mac. Nothing leaves it.`
+                  : 'No local model is ready yet.'
+                : session.backend === null
               ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
               : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
         </p>
-        {onOpenLocal && (
+        {onOpenLocal && (session.local || !localModel) && (
           <p className="group__note">
-            <GetLocalModelLink onOpen={onOpenLocal}>Use a local model on this Mac instead</GetLocalModelLink>
+            <GetLocalModelLink onOpen={onOpenLocal}>{session.local ? 'Local model settings' : 'Set up a local model'}</GetLocalModelLink>
           </p>
         )}
       </section>
