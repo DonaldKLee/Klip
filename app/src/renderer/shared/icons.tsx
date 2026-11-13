@@ -22,6 +22,18 @@ export const StopIcon = () => (
   </svg>
 )
 
+export const PauseIcon = () => (
+  <svg {...base}>
+    <path d="M9 6v12M15 6v12" />
+  </svg>
+)
+
+export const PlayIcon = () => (
+  <svg {...base}>
+    <path d="M8 5.5v13l10-6.5z" />
+  </svg>
+)
+
 export const RefreshIcon = () => (
   <svg {...base}>
     <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" />
@@ -291,5 +303,23 @@ export const ClipboardIcon = () => (
   <svg {...base}>
     <rect x="6" y="5" width="12" height="15" rx="2" />
     <path d="M9.5 5V4h5v1M9.5 11h5M9.5 14.5h3" />
+  </svg>
+)
+
+/** Actions: a saved page of instructions you run with one click. */
+export const ActionsIcon = () => (
+  <svg {...base}>
+    <path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3.5V8h4.5" />
+    <path d="M10.5 11.5v5l4-2.5z" />
+  </svg>
+)
+
+/** Connections: a plug, for the user's own MCP servers. */
+export const PlugIcon = () => (
+  <svg {...base}>
+    <path d="M9 3.5v4M15 3.5v4" />
+    <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z" />
+    <path d="M12 16v4.5" />
   </svg>
 )

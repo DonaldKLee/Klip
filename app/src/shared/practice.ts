@@ -68,16 +68,49 @@ export function buildReceiptPdf(items: readonly PracticeItem[] = PRACTICE_ITEMS)
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /**
+ * The hero-task eval's variant of the form (docs/18-hero-eval.md): served by Klip's eval harness
+ * from 127.0.0.1, it reports what is in its fields back to that same server, so Klip's code, not the
+ * model, checks the result. `token` ties the page to one run; `tag` goes on the Submit button so the
+ * harness approves only this page's Submit. Both are short letters, digits and dashes.
+ */
+export interface FormReport {
+  token: string
+  tag: string
+}
+
+const REPORT_ID = /^[A-Za-z0-9-]{1,64}$/
+
+/** The script that reports the fields to the eval server, and retires a page whose run is over. */
+function reportScript(token: string): string {
+  return `  var token = ${JSON.stringify(token)}
+  function values() { var o = {}; document.querySelectorAll('#f input').forEach(function (i) { o[i.id] = i.value }); return o }
+  function post(submitted) { fetch('/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: token, fields: values(), submitted: submitted }) }).catch(function () {}) }
+  document.getElementById('f').addEventListener('input', function () { post(false) })
+  setInterval(function () {
+    fetch('/alive?token=' + token).then(function (r) { if (r.status === 410) document.body.innerHTML = '<h1>This practice run is over</h1><p>You can close this tab.</p>' }).catch(function () {})
+  }, 2000)
+`
+}
+
+/**
  * The expense form. It sends nothing anywhere: the Content Security Policy forbids every
  * network request and form post, and Submit only swaps the page for a thank-you line.
+ * With `report` (the eval harness only) it may talk to the local server that served it, and nothing else.
  */
-export function buildExpenseForm(items: readonly PracticeItem[] = PRACTICE_ITEMS): string {
-  const field = (id: string, label: string) => `<label for="${id}">${escapeHtml(label)}</label><input id="${id}" name="${id}" inputmode="decimal" autocomplete="off" />`
+export function buildExpenseForm(items: readonly PracticeItem[] = PRACTICE_ITEMS, report?: FormReport): string {
+  if (report && !(REPORT_ID.test(report.token) && REPORT_ID.test(report.tag))) throw new Error('bad report token or tag')
+  // aria-label as well as <label for>: browsers give a label-for name to accessibility as a separate element,
+  // which a screen reader follows but a plain attribute read does not, so the field would show no name.
+  const field = (id: string, label: string) => `<label for="${id}">${escapeHtml(label)}</label><input id="${id}" name="${id}" aria-label="${escapeHtml(label)}" inputmode="decimal" autocomplete="off" />`
+  const connect = report ? " connect-src 'self';" : ''
+  const submit = report ? `Submit (${report.tag})` : 'Submit'
+  const note = report ? 'A practice form with made-up numbers. Klip’s test run reads it on this Mac; nothing leaves this Mac.' : 'A practice form with made-up numbers. Nothing you type here is sent anywhere.'
+  const thanks = report ? '<h1>Thanks</h1><p>Klip’s test run saved these numbers on this Mac.</p>' : '<h1>Thanks</h1><p>Nothing was sent. This was a practice form.</p>'
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';${connect} style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'" />
 <title>Expense report (practice)</title>
 <style>
   body { font: 16px system-ui, sans-serif; max-width: 420px; margin: 48px auto; padding: 0 16px; color: #1c1928; }
@@ -91,16 +124,16 @@ export function buildExpenseForm(items: readonly PracticeItem[] = PRACTICE_ITEMS
 </head>
 <body>
 <h1>Expense report</h1>
-<p class="note">A practice form with made-up numbers. Nothing you type here is sent anywhere.</p>
+<p class="note">${note}</p>
 <form id="f">
 ${items.map((it, i) => field(`item${i + 1}`, it.label)).join('\n')}
 ${field('total', 'Total')}
-<button type="submit">Submit</button>
+<button type="submit">${escapeHtml(submit)}</button>
 </form>
 <script>
-  document.getElementById('f').addEventListener('submit', function (e) {
+${report ? reportScript(report.token) : ''}  document.getElementById('f').addEventListener('submit', function (e) {
     e.preventDefault()
-    document.body.innerHTML = '<h1>Thanks</h1><p>Nothing was sent. This was a practice form.</p>'
+${report ? '    post(true)\n' : ''}    document.body.innerHTML = '${thanks}'
   })
 </script>
 </body>
@@ -110,5 +143,5 @@ ${field('total', 'Total')}
 
 /** What the ghost is asked to do. The folder is a path on this Mac; the data is invented. */
 export function practicePrompt(dir: string): string {
-  return `This is a practice task with made-up files. Copy the amounts from receipt.pdf (in ${dir}) into the matching fields of the expense report form that is open in my browser, including the total. Then stop before Submit and tell me what you filled in.`
+  return `This is a practice task with made-up files. The receipt, receipt.pdf in ${dir}, is open in a window on this Mac, and the expense report form is open in my browser. Read the amounts on the receipt (read_document reads the PDF while its window is in front), then type each one into the matching field of the form, including the total, as a plain number such as 12.40. Then stop before Submit and tell me what you filled in.`
 }

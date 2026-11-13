@@ -141,11 +141,37 @@ export function parseKiroUpdate(update: Json, segment: string, newSegment: (tool
 
 const READ_ONLY_KINDS = new Set(['read', 'search', 'think', 'fetch'])
 
-/** Answer a `session/request_permission`: ghost-hands and read-only tools yes, everything else no. */
-export function kiroPermissionReply(params: Json): { result: Json; notice: string | null } {
+/**
+ * Which MCP server and tool a Kiro CLI permission request is for. Kiro CLI 3.3 sends it in
+ * `_meta.mcpToolIdentity` (checked live, Nov 12, 2026); its title "Running: @server/tool" is the
+ * fallback. null: not an MCP tool, or Kiro CLI didn't say.
+ */
+export function kiroToolIdentity(params: Json): { server: string; tool: string } | null {
+  const id = params?._meta?.mcpToolIdentity
+  if (id && typeof id.serverName === 'string' && typeof id.toolName === 'string') return { server: id.serverName, tool: id.toolName }
+  const m = /^Running: @([^/\s]+)\/(\S+)$/.exec(String(params?.toolCall?.title ?? ''))
+  return m ? { server: m[1]!, tool: m[2]! } : null
+}
+
+/** The reply to a permission request: the first option of these kinds, else a cancel (a no). */
+export function kiroPick(params: Json, allow: boolean): Json {
+  const options: Json[] = Array.isArray(params.options) ? params.options : []
+  // A user's own server is only ever allowed once: "always" would skip Klip's check next time.
+  const option = options.find((o) => (allow ? o.kind === 'allow_once' : o.kind === 'reject_once' || o.kind === 'reject_always'))
+  return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } }
+}
+
+/**
+ * Answer a `session/request_permission`: ghost-hands and read-only tools yes, everything else no.
+ * `strict`: the session also has the user's own servers and Kiro CLI didn't say which server this
+ * tool is from, so a name that only looks like a ghost-hands tool is not enough.
+ */
+export function kiroPermissionReply(params: Json, strict = false): { result: Json; notice: string | null } {
   const tool: Json = params.toolCall ?? {}
   const options: Json[] = Array.isArray(params.options) ? params.options : []
-  const allowed = isGhostHandsTool(JSON.stringify(tool)) || READ_ONLY_KINDS.has(String(tool.kind ?? ''))
+  const identity = kiroToolIdentity(params)
+  const ghostHands = identity ? identity.server === 'ghost-hands' : !strict && isGhostHandsTool(JSON.stringify(tool))
+  const allowed = ghostHands || (!identity && READ_ONLY_KINDS.has(String(tool.kind ?? '')))
   const pick = (kinds: string[]) => options.find((o) => kinds.includes(o.kind))
   const option = allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
   return {

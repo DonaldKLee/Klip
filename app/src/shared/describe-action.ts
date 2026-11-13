@@ -53,5 +53,7 @@ export function describeAction(action: Action): string {
     }
     case 'wait':
       return `Wait ${Math.round(action.seconds * 10) / 10} s`
+    case 'mcp':
+      return `Use ${action.tool} from ${action.server}`
   }
 }

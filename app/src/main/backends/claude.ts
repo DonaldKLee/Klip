@@ -2,10 +2,12 @@
  * Claude Code backend: one `claude -p --output-format stream-json --include-partial-messages`
  * process per turn, resumed by session id. Reply text streams in as it's written.
  *
- * Only ghost-hands is connected (--strict-mcp-config): tools from the user's other MCP
- * servers would bypass Klip's policy engine. Built-in tools are limited to read-only
- * ones (--tools), and dontAsk mode denies anything not pre-approved instead of prompting,
- * so the model cannot reach the desktop or change files through a side door.
+ * Only ghost-hands and the servers the user turned on in Settings → Connections (D65) are
+ * connected (--strict-mcp-config): tools from the user's other MCP servers would bypass Klip.
+ * Built-in tools are limited to read-only ones (--tools), and dontAsk mode denies anything not
+ * pre-approved instead of prompting, so the model cannot reach the desktop or change files
+ * through a side door. With the user's servers on, ghost-hands' permission tool takes dontAsk's
+ * place: it denies the same things and asks Klip about each call to those servers.
  */
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
@@ -22,13 +24,26 @@ import { ephemeralArgs, ghostBrief, lead } from './types'
 const READ_ONLY_TOOLS = 'Read,Glob,Grep'
 
 /**
+ * ghost-hands' permission tool (D65). Claude Code asks it about every call to one of the
+ * user's own servers; it asks Klip over the bridge. The model never sees it (--disallowedTools).
+ */
+export const PERMISSION_TOOL = 'klip_permission'
+
+/**
  * The arguments for one Claude Code turn, after the MCP config path. Pure, for tests.
  * With skills on, the Skill tool is added: it loads a skill's instructions and grants
  * nothing else, because the tool list (--tools) still has no shell and no file writes,
  * and a skill's own `allowed-tools` can only pre-approve tools that are in that list.
+ *
+ * With the user's own servers on (D65), the mode is `manual` instead of `dontAsk`, because
+ * only then does Claude Code ask the permission tool (checked live with 2.1.316: `dontAsk`
+ * denies without asking it). Everything that would have been pre-approved still is; everything
+ * else, which `dontAsk` denied, now goes to the permission tool, which denies all but the
+ * user's servers' tools and asks Klip about those.
  */
 export function claudeArgs(ctx: TurnContext, configPath: string, mcpName: string, sessionId: string | null): string[] {
   const tools = ctx.skills ? `${READ_ONLY_TOOLS},Skill` : READ_ONLY_TOOLS
+  const gated = (ctx.servers?.length ?? 0) > 0
   return [
     '-p',
     '--output-format', 'stream-json',
@@ -40,12 +55,28 @@ export function claudeArgs(ctx: TurnContext, configPath: string, mcpName: string
     `--tools=${tools}`,
     // Klip's own policy engine decides on every ghost-hands action.
     `--allowedTools=mcp__${mcpName}${ctx.skills ? ',Skill' : ''}`,
-    '--permission-mode', 'dontAsk',
+    ...(gated
+      ? ['--permission-mode', 'manual', '--permission-prompt-tool', `mcp__${mcpName}__${PERMISSION_TOOL}`, `--disallowedTools=mcp__${mcpName}__${PERMISSION_TOOL}`]
+      : ['--permission-mode', 'dontAsk']),
     ...(ctx.skills ? [] : ['--disable-slash-commands']),
     // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
     ...(ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
     ...(ctx.ephemeral ? ephemeralArgs('claude')! : sessionId ? ['--resume', sessionId] : []),
   ]
+}
+
+/**
+ * The MCP config file for one turn: ghost-hands, plus the user's own servers when any are on.
+ * It holds env secrets and the bridge token file path, so it is written mode 0600, never argv.
+ */
+export function claudeMcpConfig(ctx: Pick<TurnContext, 'mcp' | 'servers'>): { mcpServers: Record<string, { type: 'stdio'; command: string; args: string[]; env: Record<string, string> }> } {
+  const m = ctx.mcp
+  const servers = ctx.servers ?? []
+  // ghost-hands offers its permission tool only while Claude Code is told to use it.
+  const env = servers.length > 0 ? { ...m.env, KIROGO_PERMISSION_TOOL: '1' } : m.env
+  const out: ReturnType<typeof claudeMcpConfig>['mcpServers'] = { [m.name]: { type: 'stdio', command: m.command, args: m.args, env } }
+  for (const s of servers) if (s.name !== m.name) out[s.name] = { type: 'stdio', command: s.command, args: s.args, env: s.env }
+  return { mcpServers: out }
 }
 
 export class ClaudeBackend implements Backend {
@@ -83,7 +114,7 @@ export class ClaudeBackend implements Backend {
     const configDir = mkdtempSync(join(tmpdir(), 'kirogo-claude-'))
     const configPath = join(configDir, 'mcp.json')
     const m = ctx.mcp
-    writeFileSync(configPath, JSON.stringify({ mcpServers: { [m.name]: { type: 'stdio', command: m.command, args: m.args, env: m.env } } }), { mode: 0o600 })
+    writeFileSync(configPath, JSON.stringify(claudeMcpConfig(ctx)), { mode: 0o600 })
     const cleanup = () => rmSync(configDir, { recursive: true, force: true })
 
     const args = claudeArgs(ctx, configPath, m.name, this.sessionId)

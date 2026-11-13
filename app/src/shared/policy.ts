@@ -215,6 +215,8 @@ export function isSendLike(action: Action, config: PolicyConfig): boolean {
       return sends(action.target) || sends(action.dropTarget)
     case 'keys':
       return action.keys === 'cmd+return' && Boolean(action.app && config.askApps.includes(action.app.bundleId))
+    case 'mcp':
+      return action.send
     default:
       return false
   }
@@ -262,6 +264,8 @@ export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContex
  * An ask's reason says why it is risky; the approval card already names the action.
  */
 function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
+  // A call to the user's own MCP server is judged by its Connections rule (shared/mcp-connections.ts), never on this path.
+  if (action.kind === 'mcp') return deny('mcp_elsewhere', 'MCP tools are judged by their Connections rule.')
   // 1. No task, no action. ghost-hands only acts on behalf of a task the user started.
   if (!ctx.taskActive) return deny('no_task', 'No task is running in Klip.')
   // A note touches nothing on the desktop, so a look-only task may save one (it asks first).

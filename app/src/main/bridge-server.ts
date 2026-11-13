@@ -23,6 +23,8 @@ export interface BridgeHandlers {
   onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }>
   /** A routine proposed with propose_recipe; resolves when the user answers its card. */
   onRecipe(sessionId: string, msg: Extract<InboundMessage, { type: 'recipe.propose' }>): Promise<{ status: RecipeStatus; error: string | null }>
+  /** Claude Code's permission prompt for one of the user's MCP servers (D65). Absent: always denied. */
+  onMcpPermission?(sessionId: string, msg: Extract<InboundMessage, { type: 'mcp.permission' }>): Promise<{ allow: boolean; reason: string }>
   onInvalid(error: string): void
 }
 
@@ -197,6 +199,12 @@ export class BridgeServer {
           .onRecipe(sessionId, msg)
           .then((r) => this.write(peer, { type: 'recipe.response', id: msg.id, ok: r.status === 'saved', ...r }))
           .catch(() => this.write(peer, { type: 'recipe.response', id: msg.id, ok: false, status: 'refused', error: 'Klip could not handle this routine.' }))
+        return
+      case 'mcp.permission':
+        ;(this.handlers.onMcpPermission?.(sessionId, msg) ?? Promise.resolve({ allow: false, reason: 'Klip has no MCP connections set up.' }))
+          .then((r) => this.write(peer, { type: 'mcp.permission.decision', id: msg.id, allow: r.allow === true, reason: r.reason }))
+          // Fail closed: any error while deciding is a denial.
+          .catch(() => this.write(peer, { type: 'mcp.permission.decision', id: msg.id, allow: false, reason: 'Klip could not check this tool.' }))
         return
     }
   }

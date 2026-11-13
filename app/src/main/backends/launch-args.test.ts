@@ -6,6 +6,9 @@ import { DEFAULT_POLICY } from '@shared/policy'
 import { BridgeServer } from '../bridge-server'
 import { buildServerSpec } from '../mcp-spec'
 import { codexArgs } from './codex'
+import { claudeArgs, claudeMcpConfig } from './claude'
+import fc from 'fast-check'
+import { launchServers, type McpServerConfig } from '@shared/mcp-connections'
 import type { TurnContext } from './types'
 
 const dirs: string[] = []
@@ -66,5 +69,58 @@ describe('the bridge token stays out of every command line (security rule 7)', (
       expect(args.join('\n')).not.toContain(token)
       expect(args.join('\n')).toContain('KIROGO_BRIDGE_TOKEN_FILE')
     }
+  })
+})
+
+describe('the user’s own MCP servers (D65)', () => {
+  const spec = buildServerSpec('/usr/bin/uv', '/app/ghost-hands', { socketPath: '/run/s.sock', tokenFile: '/run/tokens/s' }, [1], '/usr/bin')
+  const secretArb = fc.stringMatching(/^[A-Za-z0-9]{12,24}$/).map((s) => `sk-${s}`)
+  const serversArb = fc.array(
+    fc.record({ on: fc.boolean(), secret: secretArb, arg: fc.stringMatching(/^[a-z]{0,6}$/) }),
+    { minLength: 1, maxLength: 4 },
+  ).map((xs) =>
+    xs.map(
+      (x, i): McpServerConfig => ({ id: `id${i}`, name: `srv${i}`, command: '/bin/srv', args: [x.arg], env: { API_KEY: x.secret }, enabled: x.on, rule: 'ask', toolRules: {}, tools: null, source: 'manual' }),
+    ),
+  )
+
+  it('launch args never contain env secret values, for any CLI', () => {
+    fc.assert(
+      fc.property(serversArb, fc.boolean(), (servers, skills) => {
+        for (const agent of ['claude', 'codex', 'kiro'] as const) {
+          const ctx: TurnContext = { cwd: '/tmp', mcp: spec, ghostName: 'Wisp', pace: null, model: null, skills, servers: launchServers(servers, agent) }
+          const argv = [...claudeArgs(ctx, '/tmp/c/mcp.json', 'ghost-hands', null), ...claudeArgs(ctx, '/tmp/c/mcp.json', 'ghost-hands', 'sess'), ...codexArgs(ctx, null, 'hi'), ...codexArgs(ctx, 't', 'hi')].join('\n')
+          for (const s of servers) expect(argv).not.toContain(s.env.API_KEY)
+        }
+      }),
+    )
+  })
+
+  it('Codex is never given them, and Claude Code gets only the enabled ones, in its private config file', () => {
+    fc.assert(
+      fc.property(serversArb, (servers) => {
+        expect(launchServers(servers, 'codex')).toEqual([])
+        const ctx: TurnContext = { cwd: '/tmp', mcp: spec, ghostName: 'Wisp', pace: null, model: null, servers: launchServers(servers, 'claude') }
+        expect(codexArgs(ctx, null, 'hi').join('\n')).not.toContain('klip-')
+        const config = claudeMcpConfig(ctx).mcpServers
+        expect(Object.keys(config).sort()).toEqual(['ghost-hands', ...servers.filter((s) => s.enabled).map((s) => `klip-${s.name}`)].sort())
+      }),
+    )
+  })
+
+  it('Claude Code asks the permission tool only while a server is on, and the model can’t call it', () => {
+    const off: TurnContext = { cwd: '/tmp', mcp: spec, ghostName: 'Wisp', pace: null, model: null }
+    const offArgs = claudeArgs(off, '/c', 'ghost-hands', null)
+    expect(offArgs.join(' ')).toContain('--permission-mode dontAsk')
+    expect(offArgs.join(' ')).not.toContain('permission-prompt-tool')
+    expect(claudeMcpConfig(off).mcpServers['ghost-hands']!.env).not.toHaveProperty('KIROGO_PERMISSION_TOOL')
+    const on: TurnContext = { ...off, servers: [{ name: 'klip-mail', command: '/bin/m', args: [], env: { K: 'v' } }] }
+    const onArgs = claudeArgs(on, '/c', 'ghost-hands', null)
+    expect(onArgs).toContain('--strict-mcp-config')
+    expect(onArgs.slice(onArgs.indexOf('--permission-mode'), onArgs.indexOf('--permission-mode') + 4)).toEqual(['--permission-mode', 'manual', '--permission-prompt-tool', 'mcp__ghost-hands__klip_permission'])
+    expect(onArgs).toContain('--disallowedTools=mcp__ghost-hands__klip_permission')
+    // The user's servers are never pre-approved.
+    expect(onArgs.find((a) => a.startsWith('--allowedTools='))).toBe('--allowedTools=mcp__ghost-hands')
+    expect(claudeMcpConfig(on).mcpServers['ghost-hands']!.env.KIROGO_PERMISSION_TOOL).toBe('1')
   })
 })

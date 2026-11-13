@@ -28,6 +28,9 @@ ENV_TOKEN_FILE = "KIROGO_BRIDGE_TOKEN_FILE"
 # The app's approval card expires at 60 s. Waiting a little longer means the app's
 # timeout always decides first, and we only time out if the app is gone.
 DECISION_TIMEOUT_S = 75.0
+# A permission request for one of the user's MCP servers can be held up to 60 s by Pause,
+# then shown on a card for 60 s more. The agent CLI's own tool timeout is longer still.
+PERMISSION_TIMEOUT_S = 130.0
 CONNECT_TIMEOUT_S = 3.0
 MAX_LINE_BYTES = 64 * 1024
 
@@ -62,6 +65,7 @@ class Bridge(Protocol):
     def check_abort(self) -> None: ...
     def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]: ...
     def recipe(self, recipe: dict[str, Any], timeout_s: float) -> tuple[str, str]: ...
+    def mcp_permission(self, tool: str, tool_use_id: str | None, input_json: str, input_chars: int) -> tuple[bool, str]: ...
     @property
     def abort_event(self) -> threading.Event: ...
 
@@ -92,6 +96,7 @@ class BridgeClient:
         self._pending: dict[str, _Pending] = {}
         self._crew_pending: dict[str, _CrewPending] = {}
         self._recipe_pending: dict[str, _CrewPending] = {}
+        self._perm_pending: dict[str, _CrewPending] = {}
         self._abort = threading.Event()
         self._abort_reason = ""
 
@@ -140,9 +145,10 @@ class BridgeClient:
                 self._sock = None
             pending = list(self._pending.values())
             self._pending.clear()
-            crew = list(self._crew_pending.values()) + list(self._recipe_pending.values())
+            crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values())
             self._crew_pending.clear()
             self._recipe_pending.clear()
+            self._perm_pending.clear()
         for c in crew:
             c.response = (False, None, "bridge disconnected")
             c.event.set()
@@ -195,7 +201,7 @@ class BridgeClient:
                 p.decision = Decision(False, "aborted")
                 p.event.set()
             with self._state_lock:
-                crew = list(self._crew_pending.values()) + list(self._recipe_pending.values())
+                crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values())
             for c in crew:
                 c.response = (False, None, "the user stopped the task")
                 c.event.set()
@@ -215,6 +221,15 @@ class BridgeClient:
                 status, error = msg.get("status"), msg.get("error")
                 ok_status = status if status in ("saved", "declined", "expired", "refused", "invalid") else "refused"
                 waiting.response = (msg.get("ok") is True, ok_status, error if isinstance(error, str) else "")
+                waiting.event.set()
+        elif kind == "mcp.permission.decision":
+            rid = msg.get("id")
+            with self._state_lock:
+                waiting = self._perm_pending.get(rid) if isinstance(rid, str) else None
+            if waiting is not None:
+                reason = msg.get("reason")
+                # Only a literal true allows; anything else is a denial.
+                waiting.response = (msg.get("allow") is True, None, reason if isinstance(reason, str) else "")
                 waiting.event.set()
         elif kind == "abort.clear":
             self._abort.clear()
@@ -307,6 +322,34 @@ class BridgeClient:
         finally:
             with self._state_lock:
                 self._recipe_pending.pop(rid, None)
+
+    def mcp_permission(self, tool: str, tool_use_id: str | None, input_json: str, input_chars: int) -> tuple[bool, str]:
+        """Ask the app whether the agent may call one of the user's own MCP tools (Claude Code's
+        permission prompt). Blocks until the app answers. Returns (allowed, reason). Fails closed:
+        no bridge, an abort, a disconnect or no answer in time is a denial. Unlike request(), an
+        earlier abort does not raise here, so the CLI always gets a clean "deny" answer."""
+        try:
+            self._ensure_connected()
+        except ToolError as err:
+            return False, err.message
+        if self._abort.is_set():
+            return False, "the user stopped the task"
+        rid = uuid.uuid4().hex
+        waiting = _CrewPending()
+        with self._state_lock:
+            self._perm_pending[rid] = waiting
+        try:
+            self._send({"type": "mcp.permission", "id": rid, "tool": tool, "toolUseId": tool_use_id, "input": input_json, "inputChars": input_chars})
+            if not waiting.event.wait(PERMISSION_TIMEOUT_S):
+                return False, "no answer from Klip in time"
+            assert waiting.response is not None
+            allowed, _, reason = waiting.response
+            return allowed, reason
+        except ToolError as err:
+            return False, err.message
+        finally:
+            with self._state_lock:
+                self._perm_pending.pop(rid, None)
 
     def progress(self, request_id: str, phase: str, data: dict[str, Any] | None = None) -> None:
         try:

@@ -21,7 +21,7 @@ import { WORKING, type GhostState } from '@shared/ghost-state'
 import { DESKTOP_GHOST_SIZE, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, onDesktop, peekTuck, type PeekEdge } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
-import { MicIcon, SpeakerIcon, StopIcon } from '../shared/icons'
+import { MicIcon, PauseIcon, PlayIcon, SpeakerIcon, StopIcon } from '../shared/icons'
 import { Ghost } from '../ghost/Ghost'
 import { startGaze } from '../ghost/gaze'
 import { moodOf, moodText, useNow } from '../shared/useMood'
@@ -29,7 +29,7 @@ import type { Mood } from '@shared/usage'
 import type { NudgeView } from '@shared/ipc'
 import type { ProactiveMood } from '@shared/recipes'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { ApprovalPreview } from '../shared/ApprovalPreview'
+import { ApprovalPreview, previewKind } from '../shared/ApprovalPreview'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { areaFor, clampTo, type Area } from './area'
 import { NudgeBubble } from './Bubble'
@@ -217,7 +217,7 @@ export function Overlay() {
   const holder = snap.desktopHolderId ? snap.sessions.find((s) => s.id === snap.desktopHolderId && s.taskRunning) : undefined
   return (
     <>
-      {holder && <ControlTint session={holder} quickKey={snap.shortcuts.quickBar} />}
+      {snap.paused ? <PausedBar count={snap.sessions.filter((s) => s.taskRunning).length} /> : holder && <ControlTint session={holder} quickKey={snap.shortcuts.quickBar} />}
       <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }} aria-hidden="true">
         {snap.sessions.filter((s) => s.ghost.scan && onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
           <ScanFrame key={s.id} scan={s.ghost.scan!} look={s.look} />
@@ -291,6 +291,34 @@ function VoicePill({ voice, session }: { voice: VoiceView; session: SessionView 
   )
 }
 
+/** Everything is paused: Resume and Stop, in reach at the top right. Esc stops everything too. */
+function PausedBar({ count }: { count: number }) {
+  return (
+    <div className="control control--paused" role="status" aria-live="polite">
+      <div className="control__actions">
+        <button type="button" className="control__cancel control__cancel--go" data-hit onClick={() => void window.kirogo.setPaused(false)} aria-label="Resume every agent">
+          <PlayIcon />
+          Resume
+        </button>
+        <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.stopAll()} aria-label="Stop every agent. Esc does the same.">
+          <StopIcon />
+          Stop
+        </button>
+      </div>
+      <div className="control__pill">
+        <p className="control__line">
+          <PauseIcon />
+          <span className="control__who">{count > 1 ? `${count} agents paused` : 'Paused'}</span>
+          <span className="control__stop">
+            <kbd>esc</kbd> to stop
+          </span>
+        </p>
+        <p className="control__sub">Nothing clicks or types until you resume.</p>
+      </div>
+    </div>
+  )
+}
+
 /** Klip has the mouse and keyboard: a faint tint at the edges, and how to stop it or add to it. */
 function ControlTint({ session, quickKey }: { session: SessionView; quickKey: string | null }) {
   const next = session.queued[0]
@@ -298,10 +326,16 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
   return (
     <div className="control" data-look={session.look}>
       {/* Always in reach, top right, and not tied to where the mouse is: the mouse is yours to use. */}
-      <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.stop(session.id)} aria-label={`Stop ${session.name}. Esc does the same.`}>
-        <StopIcon />
-        Stop {session.name}
-      </button>
+      <div className="control__actions">
+        <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.setPaused(true)} aria-label="Pause every agent">
+          <PauseIcon />
+          Pause
+        </button>
+        <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.stopAll()} aria-label="Stop every agent. Esc does the same.">
+          <StopIcon />
+          Stop
+        </button>
+      </div>
       <div className="control__pill" aria-hidden="true">
         <p className="control__line">
           <span className="control__dot" />
@@ -549,7 +583,7 @@ function ApprovalBubble({ who, approval, side }: { who: string; approval: Approv
       <p className="bubble__reason" id={`bubble-reason-${approval.id}`}>
         {approval.reason}
       </p>
-      {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} compact />}
+      {approval.preview !== undefined && <ApprovalPreview kind={previewKind(approval.action)} text={approval.preview} compact />}
       <div className="countdown" aria-hidden="true">
         <div key={approval.id} className="countdown__fill" style={{ animationDuration: `${remainingMs}ms` }} />
       </div>

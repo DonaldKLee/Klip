@@ -12,5 +12,6 @@
     "types": [],
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*", "src/preload/api.d.ts"]
+  "include": ["src/renderer/**/*", "src/shared/**/*", "src/preload/api.d.ts"],
+  "exclude": ["src/**/* 2.ts", "src/**/* 2.tsx"]
 }

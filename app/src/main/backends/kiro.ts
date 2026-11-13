@@ -2,10 +2,12 @@
  * Kiro CLI backend over the Agent Client Protocol (`kiro-cli acp`): JSON-RPC 2.0 over
  * stdio, one long-lived process and session per conversation.
  *
- * ghost-hands is passed in `session/new`, so the user's other MCP servers are not loaded
- * for Klip sessions. Permission requests for ghost-hands and read-only tools are
- * granted (Klip's policy engine gates every ghost-hands action); anything else, such as
- * shell commands or file edits, is declined.
+ * ghost-hands is passed in `session/new`, with the servers the user turned on in Settings →
+ * Connections (D65) under Klip's own names, so the user's other MCP servers are not loaded for
+ * Klip sessions. Permission requests for ghost-hands and read-only tools are granted (Klip's
+ * policy engine gates every ghost-hands action); a call to one of the user's servers goes to
+ * Klip's gate and is allowed once at most; anything else, such as shell commands or file
+ * edits, is declined.
  *
  * Status: written against the ACP spec. Not yet verified against a live kiro-cli; see
  * spike S1 in docs/02-high-level-design.md.
@@ -16,7 +18,8 @@ import type { BackendInfo } from '@shared/ipc'
 import { childEnv, which } from '../env'
 import type { Backend, TurnContext, TurnHandlers } from './types'
 import { ghostBrief, lead } from './types'
-import { kiroPermissionReply, parseJsonLine, parseKiroUpdate } from './events'
+import { kiroPermissionReply, kiroPick, kiroToolIdentity, parseJsonLine, parseKiroUpdate } from './events'
+import { argsLength, fromLaunchName } from '@shared/mcp-connections'
 
 type Json = Record<string, any>
 
@@ -62,6 +65,12 @@ export class KiroBackend implements Backend {
   private waiting = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
   private turn: KiroTurn | null = null
   private buffer = ''
+  /** The user's own servers this session was started with (launch names), and the turn's gate (D65). */
+  private external = new Set<string>()
+  private gate: TurnContext['gate'] = undefined
+  /** Calls to the user's servers Kiro CLI announced, and the ones Klip allowed. */
+  private externalCalls = new Map<string, string>()
+  private allowedCalls = new Set<string>()
 
   async detect(): Promise<BackendInfo> {
     const bin = which('kiro-cli')
@@ -90,11 +99,14 @@ export class KiroBackend implements Backend {
   }
 
   private async run(text: string, ctx: TurnContext, turn: KiroTurn): Promise<string | undefined> {
-    const mcpKey = JSON.stringify(ctx.mcp)
+    const servers = ctx.servers ?? []
+    const mcpKey = JSON.stringify([ctx.mcp, servers])
+    this.gate = ctx.gate
     let first = false
     if (!this.child || !this.sessionId || mcpKey !== this.sessionMcpKey) {
       await this.start()
-      const mcpServers = [{ name: ctx.mcp.name, command: ctx.mcp.command, args: ctx.mcp.args, env: Object.entries(ctx.mcp.env).map(([name, value]) => ({ name, value })) }]
+      const mcpServers = [ctx.mcp, ...servers].map((m) => ({ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) }))
+      this.external = new Set(servers.map((s) => s.name))
       // Reopen this chat's saved session when there is one, with this launch's ghost-hands.
       const ref = this.sessionId ?? this.loadRef
       let loaded = false
@@ -209,6 +221,7 @@ export class KiroBackend implements Backend {
   private onUpdate(update: Json): void {
     const turn = this.turn
     if (!turn || this.loading) return
+    this.watchExternal(update)
     for (const step of parseKiroUpdate(update, turn.segment, (id) => `kiro-${Date.now()}-${id}`)) {
       if (step.type === 'text') {
         turn.handlers.onAgentText(step.id, step.text, step.append)
@@ -216,10 +229,62 @@ export class KiroBackend implements Backend {
       } else if (step.type === 'segment') turn.segment = step.id
     }
   }
-  private onPermission(id: number, params: Json): void {
-    const { result, notice } = kiroPermissionReply(params)
+  private onPermission(id: number | string, params: Json): void {
+    const identity = kiroToolIdentity(params)
+    if (identity && identity.server !== 'ghost-hands') {
+      void this.onExternalPermission(id, params, identity)
+      return
+    }
+    const { result, notice } = kiroPermissionReply(params, this.external.size > 0)
     if (notice) this.turn?.handlers.onNotice(notice)
     this.write({ id, result })
+  }
+
+  /**
+   * A call to one of the user's own servers goes to Klip's gate, which may show a card. Only a
+   * server Klip started in this session counts: another name (the CLI's own config) is refused.
+   */
+  private async onExternalPermission(id: number | string, params: Json, identity: { server: string; tool: string }): Promise<void> {
+    const server = this.external.has(identity.server) ? fromLaunchName(identity.server) : null
+    const gate = this.gate
+    let allow = false
+    if (server && gate && this.turn) {
+      const args = params.toolCall?.rawInput ?? {}
+      try {
+        allow = (await gate({ server, tool: identity.tool, args, argChars: argsLength(args) })).allow === true
+      } catch {
+        allow = false
+      }
+    } else {
+      this.turn?.handlers.onNotice(`The agent asked to use “${identity.tool}” from ${identity.server}, which isn’t a server you turned on in Connections, so Klip said no.`)
+    }
+    const callId = params.toolCall?.toolCallId
+    if (allow && typeof callId === 'string') this.allowedCalls.add(callId)
+    this.write({ id, result: kiroPick(params, allow) })
+  }
+
+  /**
+   * A safety net: if Kiro CLI runs a call to one of the user's servers that Klip never allowed
+   * (for example because the user's Kiro agent pre-trusts that tool), Klip stops the turn and says so.
+   */
+  private watchExternal(update: Json): void {
+    const callId = typeof update.toolCallId === 'string' ? update.toolCallId : null
+    if (!callId || this.external.size === 0) return
+    if (update.sessionUpdate === 'tool_call') {
+      const server = update._meta?.kiro?.mcpServerName
+      if (typeof server === 'string' && server !== 'ghost-hands') this.externalCalls.set(callId, server)
+      return
+    }
+    if (update.sessionUpdate !== 'tool_call_update' || !this.externalCalls.has(callId)) return
+    if (update.status === 'completed' && !this.allowedCalls.has(callId)) {
+      const server = this.externalCalls.get(callId)!
+      this.externalCalls.delete(callId)
+      this.turn?.handlers.onNotice(`Kiro CLI ran a tool from ${fromLaunchName(server) ?? server} without asking Klip, so Klip stopped. Check that your Kiro agent doesn’t pre-approve that server’s tools.`)
+      this.cancel()
+    } else if (update.status === 'completed' || update.status === 'failed') {
+      this.externalCalls.delete(callId)
+      this.allowedCalls.delete(callId)
+    }
   }
   cancel(): void {
     if (this.sessionId) this.write({ method: 'session/cancel', params: { sessionId: this.sessionId } })

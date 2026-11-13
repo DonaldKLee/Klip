@@ -18,6 +18,7 @@ import type { UsageReport } from './usage'
 import type { VoiceOption, VoiceSettings } from './voice'
 import type { Personality } from './traits'
 import type { SkillInfo } from './skills'
+import type { McpConnectionsView } from './mcp-connections'
 
 export const BACKEND_IDS = ['kiro', 'claude', 'codex'] as const
 export type BackendId = (typeof BACKEND_IDS)[number]
@@ -246,6 +247,8 @@ export interface AppSnapshot {
   chatOpenFor: string | null
   /** The ghost holding the desktop, if any. */
   desktopHolderId: string | null
+  /** The user paused every agent: new steps are held until they resume. */
+  paused: boolean
   setup: Setup
   wardrobe: WardrobeState
   approvalMode: ApprovalMode
@@ -260,8 +263,13 @@ export interface AppSnapshot {
   remoteNoticeSeen: boolean
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
-  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null }
+  shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null; pauseAgents: string | null }
   proactive: ProactiveView
+  /**
+   * Saved actions you run with Run now (docs/17-actions.md), and their folder. `agents`: the agents an action can
+   * run on, in roster order: those whose AI app can run a chat without saving it (an action is always incognito).
+   */
+  actions: { files: ActionFileView[]; dir: string | null; agents: string[] }
   /** Whether idle ghosts may stroll right now, and how much (shared/ambient.ts). Decided in main, where the sensing is. */
   ambient: { allowed: boolean; level: Wander }
   /** How long the last takeovers took (ms), for Settings → Safety. Memory only. */
@@ -280,6 +288,8 @@ export interface AppSnapshot {
   usage: Partial<Record<BackendId, UsageReport>>
   /** What the last few tasks cost per agent CLI, in points of its limit (memory only), for "About N tasks left". */
   usageSpend: Partial<Record<BackendId, number[]>>
+  /** The user's own MCP servers (Settings → Connections, D65). Env names only, never their values. */
+  connections: McpConnectionsView
 }
 
 /** A proactive nudge: one at a time, above the proactive helper, gone after 20 s. Plain text. */
@@ -417,6 +427,27 @@ export interface RoutineFileView {
   offeredToday: boolean
 }
 
+/**
+ * One action file (docs/17-actions.md). `new`: never approved. `changed`: approved before, the
+ * text is different now, so it does not run. `ready`: approved, runs with Run now. `invalid`: see `error`.
+ */
+export interface ActionFileView {
+  id: string
+  fileName: string
+  name: string
+  /** The one line the list shows: the file's `about`, else the first line of its Goal. */
+  line: string
+  status: 'new' | 'changed' | 'ready' | 'invalid'
+  error: string | null
+  desktop: 'look' | 'act'
+  /** What it will do, in plain words, for the review card. */
+  lines: string[]
+  /** The blanks it asks for before a run. */
+  inputs: Array<{ name: string; question: string; default: string | null }>
+  /** Who and where the file itself writes to in Messages (emails, `@name`, `#channel`), so the run box can say how many it sends. */
+  recipients: string[]
+}
+
 /** API the preload exposes to renderers as window.kirogo. */
 export interface KiroGoApi {
   getSnapshot(): Promise<AppSnapshot>
@@ -491,6 +522,7 @@ export interface KiroGoApi {
   enableRemoteControl(sessionId: string): Promise<void>
   /** Stop every helper's task (⌥⌘. and the menu bar). */
   stopAll(): Promise<void>
+  setPaused(on: boolean): Promise<void>
   /** Ask the agent CLIs for their usage limits now (one, or all installed). */
   refreshUsage(agent?: BackendId): Promise<void>
   /** The panel was opened for typing: show `view` and put the cursor in the message box. */
@@ -531,8 +563,12 @@ export interface KiroGoApi {
   testVoice(): Promise<void>
   /** Stop talking and listening now (the pill's Stop, Esc). */
   hushVoice(): Promise<void>
-  /** Routine files (docs/16-routine-files.md). Each is checked again in main; the renderer only names a file. */
-  approveRoutineFile(id: string, enable: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  /**
+   * Routine files (docs/16-routine-files.md). Each is checked again in main; the renderer only names a file.
+   * `approveRoutineFile` approves the text the user is looking at, and only if the file on disk still matches it.
+   * `enable` true or false also switches it on or off; null keeps it as it was.
+   */
+  approveRoutineFile(id: string, seenText: string, enable: boolean | null): Promise<{ ok: true } | { ok: false; error: string }>
   setRoutineFileEnabled(id: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   newRoutineFile(kind: 'daily' | 'weekly'): Promise<{ ok: true } | { ok: false; error: string }>
   /** The text of a routine file, for the editor. */
@@ -549,6 +585,38 @@ export interface KiroGoApi {
   deleteRoutineFile(id: string): Promise<{ ok: true } | { ok: false; error: string }>
   revealRoutineFile(id: string): Promise<void>
   runRoutineFile(id: string, answers: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /**
+   * Actions (docs/17-actions.md). Each is checked again in main; the renderer only names a file and passes what
+   * the user typed. Saving from Klip's editor approves the saved text; `approveActionFile` approves the text the
+   * user is looking at, and only if the file on disk still matches it. A run goes to `agentId` if given (one of
+   * `actions.agents`), else to the selected agent.
+   */
+  reloadActionFiles(): Promise<void>
+  readActionFile(id: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  saveActionFile(id: string | null, text: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
+  approveActionFile(id: string, seenText: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Move an action's file to the Trash and forget its approval. The caller asks the user first. */
+  deleteActionFile(id: string): Promise<{ ok: true } | { ok: false; error: string }>
+  runActionFile(id: string, answers: Record<string, string>, agentId?: string): Promise<{ ok: true } | { ok: false; error: string }>
+  openActionsFolder(): Promise<void>
+  /**
+   * Connections (D65): the user's own MCP servers. Renderer IPC only, each checked again in main;
+   * nothing on the bridge reaches these, so an agent can't add, turn on or approve a server.
+   * `env` values of null keep the value already saved for that name.
+   */
+  addMcpServer(input: { name: string; command: string; args: string[]; env: Record<string, string | null> }): Promise<{ ok: true } | { ok: false; error: string }>
+  updateMcpServer(id: string, input: { name: string; command: string; args: string[]; env: Record<string, string | null> }): Promise<{ ok: true } | { ok: false; error: string }>
+  removeMcpServer(id: string): Promise<{ ok: true } | { ok: false; error: string }>
+  setMcpServerEnabled(id: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  setMcpServerRule(id: string, rule: 'ask' | 'read' | 'off'): Promise<{ ok: true } | { ok: false; error: string }>
+  /** null: the tool follows the server's rule again. */
+  setMcpToolRule(id: string, tool: string, rule: 'ask' | 'allow' | 'off' | null): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Start the server once to read its tool list. */
+  listMcpTools(id: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Read the agent CLIs' own MCP config files (never written) for servers to add. */
+  scanMcpImports(): Promise<void>
+  addMcpImport(id: string): Promise<{ ok: true } | { ok: false; error: string }>
+  dismissMcpImports(): Promise<void>
   /** Read one of an agent's replies aloud, or stop if that one is being read. Works with voice off. */
   readAloud(sessionId: string, messageId: string): Promise<void>
   // Quick bar only

@@ -8,11 +8,11 @@ import { extractRemoteOffer, offerMessageId } from '@shared/remote-offer'
 import { shouldStick } from '@shared/scroll'
 import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
-import { ApprovalPreview } from '../shared/ApprovalPreview'
+import { ApprovalPreview, previewKind } from '../shared/ApprovalPreview'
 import { describeAction, formatAccelerator } from '../shared/describe'
 import { AttachmentChips } from '../shared/AttachmentChips'
 import { STUDY_SECONDS, type StudySeconds } from '@shared/study'
-import { routineRunOf } from '@shared/routine-run'
+import { runOf } from '@shared/routine-run'
 import { isLookMode, visibleTools, type ModeId } from '@shared/tools'
 import { RoutineRun } from './RoutineRun'
 import { ToolIcon } from '../shared/ToolIcon'
@@ -29,6 +29,7 @@ import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
 import { RemoteToggle, missingPermissions, remoteAndContinue, remoteOn } from '../shared/RemoteToggle'
 import { helperWho } from '../shared/agent'
+import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
 
 /** Examples for a helper without a template (or a Blank one). */
 const EXAMPLES = template('errands')!.starters
@@ -175,7 +176,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
     void send(draft)
   }
 
+  // "/" first lists the agent's skills (D39). Only a plain message calls one: the other modes don't use skills.
+  const skillList = skillsFor(snap, session)
+  const skillMenu = useSkillMenu({ id: 'chat-skills', text: shown, setText: setDraft, inputRef, skills: skillList.skills, on: skillList.on, enabled: mode === null && !dictation.listening })
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (skillMenu.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void send(draft)
@@ -201,12 +207,14 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   // Errands examples only for an agent with no role of its own; a custom role gets neutral ones.
   const starters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
 
-  // A routine's run is a new incognito chat of its own: it gets the whole screen, not a corner of the agent's chat.
-  const run = routineRunOf(snap.proactive.offRecord[session.id])
+  // A routine's or an action's run is a new incognito chat of its own: it gets the whole screen, not a corner of the agent's chat.
+  const run = runOf(snap.proactive.offRecord[session.id])
   if (run && closedRun !== run.id) {
     return (
       <RoutineRun
         run={run}
+        kind={run.kind}
+        paused={snap.paused}
         session={session}
         onClose={() => setClosedRun(run.id)}
         approval={session.approval ? <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} composerEmpty /> : null}
@@ -389,6 +397,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
         onDrop={onDrop}
       >
         <AttachmentChips files={att.files} onRemove={att.remove} disabled={sending} />
+        {skillMenu.menu}
         {running && (dropping || dropNote || att.files.length > 0) && (
           <p className="composer__wait" role="status">
             {dropping || dropNote ? 'You can attach files once this task is done.' : `Attached to your next step. ${session.name} gets ${att.files.length === 1 ? 'it' : 'them'} when this task is done.`}
@@ -406,6 +415,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
           placeholder={running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : mode === 'breakdown' ? `What should ${session.name} break down? Or just press Return for the whole screen` : mode === 'glance' ? `Ask ${session.name} about your screen` : mode === 'study' ? `What should ${session.name} learn from the next ${studySeconds} seconds?` : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
           value={shown}
           readOnly={dictation.listening}
+          {...skillMenu.inputProps}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -611,7 +621,7 @@ function ApprovalCard({ approval, session, who, composerEmpty }: { approval: App
           <p className="approval__reason" id="approval-reason">
             {approval.reason}
           </p>
-          {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} />}
+          {approval.preview !== undefined && <ApprovalPreview kind={previewKind(approval.action)} text={approval.preview} />}
         </div>
       </div>
       <div className="countdown" aria-hidden="true">

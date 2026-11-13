@@ -15,14 +15,15 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
+import type { ActionFileView, ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
 import { visibleTools, type ToolId } from '@shared/tools'
 import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
-import { ApprovalPreview } from '../shared/ApprovalPreview'
+import { ApprovalPreview, previewKind } from '../shared/ApprovalPreview'
+import { ActionRunForm, needsRunBox } from '../shared/ActionRunForm'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { Markdown } from '../panel/Markdown'
 import { describeAction, formatAccelerator } from '../shared/describe'
-import { CloseIcon, ExpandIcon, MicIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
+import { ActionsIcon, CloseIcon, ExpandIcon, MicIcon, PlusIcon, SendIcon, StopIcon } from '../shared/icons'
 import { ToolIcon } from '../shared/ToolIcon'
 import { RemoteNotice } from '../shared/RemoteNotice'
 import { isReady } from '../shared/setup'
@@ -34,6 +35,7 @@ import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { moodOf, moodText } from '../shared/useMood'
+import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
 
 type Mode = 'task' | 'glance' | 'study' | 'crew' | 'breakdown'
 
@@ -44,6 +46,9 @@ export function QuickBar() {
   const [studySeconds, setStudySeconds] = useState<StudySeconds>(30)
   // The + menu of other ways to ask. Closing it puts focus back on the +.
   const [menuOpen, setMenuOpen] = useState(false)
+  // An action picked from the + menu that asks something (or may send) first: the bar becomes its run box.
+  const [action, setAction] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const plusRef = useRef<HTMLButtonElement>(null)
   const closeMenu = () => {
     setMenuOpen(false)
@@ -133,6 +138,8 @@ export function QuickBar() {
           return s && (s.taskRunning || s.approval) ? prev : null
         })
         setMode('task')
+        setAction(null)
+        setActionError(null)
         dictationRef.current.clearError()
         requestAnimationFrame(() => inputRef.current?.focus())
         if (listen) startListening(true)
@@ -156,6 +163,9 @@ export function QuickBar() {
   const shown = dictation.listening ? withTranscript(baseRef.current, dictation.event.text) : draft
   // Grow the input line by line, up to six lines, then scroll inside it.
   useAutoGrow(inputRef, shown, 6)
+  // "/" first lists the selected agent's skills (D39). Only a plain task calls one.
+  const skillList = snap ? skillsFor(snap, target) : { on: false, skills: [] }
+  const skillMenu = useSkillMenu({ id: 'qb-skills', text: shown, setText: setDraft, inputRef, skills: skillList.skills, on: skillList.on, enabled: ready && mode === 'task' && !dictation.listening })
   useTint(target?.look)
   const busy = Boolean(target?.taskRunning)
   // About my screen only looks, so switching remote control on leaves that mode.
@@ -209,6 +219,8 @@ export function QuickBar() {
   if (!snap) return <div ref={rootRef} className="qb" aria-busy="true" />
   // A tip the user accepted is waiting for their direction: the bar becomes that box until it is answered.
   if (snap.proactive.details) return <DetailsBar key={snap.proactive.details.id} snap={snap} details={snap.proactive.details} />
+  const picked = action ? snap.actions.files.find((f) => f.id === action && f.status === 'ready') : undefined
+  if (picked) return <ActionBar key={picked.id} snap={snap} action={picked} onCancel={() => setAction(null)} />
   const moodNow = Date.now()
   const name = target?.name ?? 'your agent'
   const placeholder = !ready
@@ -244,6 +256,14 @@ export function QuickBar() {
   }
   // What is on shows as a chip beside the +; click one to turn it off.
   const chips = tools.filter((t) => isOn(t.id))
+  // Approved actions, under the tools in the + menu. One that asks nothing and can't send runs at once.
+  const actions = snap.actions.files.filter((f) => f.status === 'ready').slice(0, 6)
+  const runAction = async (f: ActionFileView) => {
+    setActionError(null)
+    if (needsRunBox(f)) return setAction(f.id)
+    const r = await window.kirogo.runActionFile(f.id, {})
+    if (!r.ok) setActionError(r.error)
+  }
 
   return (
     <div
@@ -283,7 +303,9 @@ export function QuickBar() {
           value={shown}
           readOnly={dictation.listening}
           disabled={!ready}
+          {...skillMenu.inputProps}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => void skillMenu.onKeyDown(e)}
           onPaste={(e) => {
             const files = Array.from(e.clipboardData.files)
             if (files.length === 0) return
@@ -320,6 +342,8 @@ export function QuickBar() {
           {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
         </button>
       </div>
+      {/* In the flow under the input: the window grows down from where it opened, so above would push the input away. */}
+      {skillMenu.menu}
 
       <div className="qb__tools">
         <div className="qb__ghosts" role="radiogroup" aria-label="Agent">
@@ -371,7 +395,7 @@ export function QuickBar() {
           role="menu"
           aria-label="Ways to ask"
           onKeyDown={(e) => {
-            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="menuitem"]')]
             const i = items.indexOf(document.activeElement as HTMLElement)
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
@@ -409,6 +433,33 @@ export function QuickBar() {
               </span>
             </button>
           ))}
+          {actions.length > 0 && (
+            <div className="qb__menu-group" role="group" aria-label="Actions">
+              <p className="qb__menu-label" aria-hidden="true">
+                Actions
+              </p>
+              {actions.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  role="menuitem"
+                  className="qb__menu-item"
+                  onClick={() => {
+                    closeMenu()
+                    void runAction(f)
+                  }}
+                >
+                  <span className="qb__menu-icon">
+                    <ActionsIcon />
+                  </span>
+                  <span className="qb__menu-text">
+                    <span className="qb__menu-name">{f.name}</span>
+                    <span className="qb__menu-help">{f.line}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -424,9 +475,9 @@ export function QuickBar() {
         </div>
       )}
       {target && target.queued.length > 0 && <Queued session={target} />}
-      {(dictation.event.error || att.error) && (
+      {(dictation.event.error || att.error || actionError) && (
         <p className="qb__error" role="alert">
-          {att.error ?? dictation.event.error}
+          {att.error ?? actionError ?? dictation.event.error}
         </p>
       )}
       {otherAsking && (
@@ -553,7 +604,7 @@ function QuickApproval({ approval }: { approval: ApprovalRequest }) {
         <p className="qb__approval-reason" id="qb-approval-reason">
           {approval.reason} Declines in {seconds} s.
         </p>
-        {approval.preview !== undefined && <ApprovalPreview kind={approval.action.kind === 'save' ? 'save' : 'type'} text={approval.preview} compact />}
+        {approval.preview !== undefined && <ApprovalPreview kind={previewKind(approval.action)} text={approval.preview} compact />}
       </div>
       <button type="button" className="btn btn--secondary btn--small" disabled={busy} onClick={() => answer(false)}>
         Decline
@@ -641,6 +692,29 @@ function DetailsBar({ snap, details }: { snap: AppSnapshot; details: DetailsRequ
           <kbd>esc</kbd> not now
         </span>
       </p>
+    </div>
+  )
+}
+
+/** An action picked from the + menu: its run box, in the bar. Run opens its screen in the panel; Esc goes back. */
+function ActionBar({ snap, action, onCancel }: { snap: AppSnapshot; action: ActionFileView; onCancel: () => void }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const agent = snap.sessions.find((s) => s.id === snap.selectedId) ?? snap.sessions[0]
+  useTint(agent?.look)
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => window.kirogo.resizeQuickBar(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div ref={rootRef} className="qb qb--action">
+      <span className="qb__grip" aria-hidden="true" />
+      <p className="qb__context">
+        <ActionsIcon /> {action.name}
+      </p>
+      <ActionRunForm snap={snap} action={action} onCancel={onCancel} compact />
     </div>
   )
 }

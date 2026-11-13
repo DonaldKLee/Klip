@@ -2,7 +2,9 @@
  * The routine editor (docs/16-routine-files.md): a plain-text editor for one routine file, in
  * Klip, so nobody has to find the folder. It tints the header and the section titles, tells
  * you at once what is wrong and on which line, and has three buttons: Save, Test, and
- * Turn on. Test and Turn on approve the text you are looking at; nothing else does.
+ * Turn on. Test and Turn on approve the text you are looking at. Save keeps an approved routine
+ * approved and leaves a new one to review. A file you only read here (new, or changed outside
+ * Klip) is approved as shown: main refuses if the file on disk is no longer that text.
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -32,18 +34,19 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
   const [removing, setRemoving] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => {
-    if (id === null) return
-    void window.kirogo.readRoutineFile(id).then((r) => {
+  const load = (target: string) =>
+    window.kirogo.readRoutineFile(target).then((r) => {
       if (r.ok) {
-        const d = drafts.get(key)
+        const d = drafts.get(target)
         // A draft from before is kept only if the file hasn't changed under it.
         setText(d && d.base === r.text ? d.text : r.text)
         setSaved(r.text)
       } else setError(r.error)
       setLoading(false)
     })
-  }, [id, key])
+  useEffect(() => {
+    if (id !== null) void load(id)
+  }, [id])
 
   const parsed = useMemo(() => parseRoutineFile(fileId ?? 'draft', text), [fileId, text])
   const problem = parsed.ok ? null : parsed.error
@@ -56,6 +59,8 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
   }, [loading, dirty, text, saved, key])
   const file = snap.proactive.routineFiles.find((f) => f.id === fileId)
   const on = file?.status === 'ready' && !dirty
+  // Opened to read, not edited: Test and Turn on approve the text on screen without writing the file again.
+  const review = !dirty && fileId !== null && (file?.status === 'new' || file?.status === 'changed')
   const name = parsed.ok ? parsed.file.name : (file?.name ?? 'New routine')
 
   const changeKind = (k: Kind) => {
@@ -67,6 +72,20 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
   const run = async (then: Then) => {
     setBusy(then)
     setError(null)
+    if (review && fileId !== null && then !== 'save') {
+      const a = await window.kirogo.approveRoutineFile(fileId, text, then === 'turn_on' ? true : null)
+      const r = a.ok && then === 'test' ? await window.kirogo.runRoutineFile(fileId, '') : a
+      setBusy(null)
+      if (!a.ok) {
+        setError(a.error)
+        // The file moved under us: show what is on disk now, so the next approval is for what is seen.
+        void load(fileId)
+        return
+      }
+      if (!r.ok) return setError(r.error)
+      if (then === 'turn_on') onClose()
+      return
+    }
     const r = await window.kirogo.saveRoutineFile(fileId, text, then)
     setBusy(null)
     if (!r.ok) return setError(r.error)
@@ -136,6 +155,12 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
         </select>
       </header>
 
+      {review && (
+        <p className="areview" role="status">
+          <strong>{file?.status === 'changed' ? 'Changed outside Klip.' : 'Not approved yet.'}</strong> Read it through. Test or Turn on approves this exact text.
+        </p>
+      )}
+
       {loading ? (
         <div className="reditor__loading" aria-busy="true">
           <span className="skeleton skeleton--block" />
@@ -195,7 +220,9 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
           </>
         ) : removing ? (
           <>
-            <span>Move this routine to the Trash?</span>
+            <span>
+              <strong>Delete this routine?</strong> It goes to the Trash. If you put it back, you approve it again.
+            </span>
             <button type="button" className="btn btn--secondary btn--small" onClick={() => setRemoving(false)} autoFocus>
               Cancel
             </button>
@@ -221,12 +248,12 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
             <button type="button" className="btn btn--secondary btn--small" disabled={!can || !dirty} onClick={() => void run('save')}>
               {busy === 'save' ? 'Saving…' : saved !== null && !dirty ? 'Saved' : 'Save'}
             </button>
-            <button type="button" className="btn btn--secondary btn--small" disabled={!can} onClick={() => void run('test')} title="Save, and run it once now. It stays off unless it already was on.">
+            <button type="button" className="btn btn--secondary btn--small" disabled={!can} onClick={() => void run('test')} title={review ? 'Approve this text, and run it once now. It stays off unless it already was on.' : 'Save, and run it once now. It stays off unless it already was on.'}>
               {busy === 'test' ? 'Starting…' : 'Test'}
             </button>
             {!on && (
               <button type="button" className="btn btn--primary btn--small" disabled={!can} onClick={() => void run('turn_on')}>
-                {busy === 'turn_on' ? 'Saving…' : 'Save and turn on'}
+                {busy === 'turn_on' ? (review ? 'Approving…' : 'Saving…') : review ? 'Approve and turn on' : 'Save and turn on'}
               </button>
             )}
             {fileId !== null && (
@@ -245,7 +272,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
  * A text box with the header and section titles tinted. The colors are drawn on a copy of the
  * text behind a see-through textarea; both wrap the same way, so a line is where it looks.
  */
-function MdEditor({ value, onChange, errorLine, inputRef }: { value: string; onChange: (v: string) => void; errorLine: number | null; inputRef: React.RefObject<HTMLTextAreaElement | null> }) {
+export function MdEditor({ value, onChange, errorLine, inputRef, label = 'Routine text' }: { value: string; onChange: (v: string) => void; errorLine: number | null; inputRef: React.RefObject<HTMLTextAreaElement | null>; label?: string }) {
   const behind = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => classifyLines(value), [value])
   return (
@@ -267,7 +294,7 @@ function MdEditor({ value, onChange, errorLine, inputRef }: { value: string; onC
       <textarea
         ref={inputRef}
         className="mded__input"
-        aria-label="Routine text"
+        aria-label={label}
         value={value}
         spellCheck={false}
         autoCapitalize="off"

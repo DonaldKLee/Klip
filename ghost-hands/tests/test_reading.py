@@ -102,6 +102,25 @@ def test_which_files_may_be_read(tmp_path):
         assert e.value.code == ErrorCode.NO_DOCUMENT
 
 
+def test_klips_own_practice_files_may_be_read_but_nothing_else_in_its_data_folder(tmp_path):
+    # The practice receipt lives in Klip's data folder under ~/Library; without this the hero task's PDF can't be read.
+    home = tmp_path / "home"
+    data = home / "Library" / "Application Support" / "KiroGo"
+    receipt = data / "practice" / "kit-1" / "receipt.pdf"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text("x")
+    db = data / "kirogo.txt"
+    near = data / "practice-old" / "a.txt"
+    near.parent.mkdir(parents=True)
+    for f in (db, near):
+        f.write_text("x")
+    assert check_path(str(receipt), str(home)) == os.path.realpath(receipt)
+    for bad in (db, near):
+        with pytest.raises(ToolError) as e:
+            check_path(str(bad), str(home))
+        assert e.value.code == ErrorCode.NO_DOCUMENT
+
+
 def test_a_link_cannot_point_out_of_the_allowed_places(tmp_path):
     home = tmp_path / "home"
     (home / "Documents").mkdir(parents=True)

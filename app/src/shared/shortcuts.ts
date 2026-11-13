@@ -8,6 +8,7 @@ export const DEFAULT_SHORTCUTS = {
   dictate: { label: 'Talk to an agent', keys: ['Alt+Shift+Space', 'Control+Alt+Shift+Space'] },
   hideAll: { label: 'Hide or show agents', keys: ['Control+Alt+H', 'Control+Alt+CommandOrControl+H'] },
   stopAll: { label: 'Stop every agent', keys: ['Alt+CommandOrControl+.', 'Control+Alt+CommandOrControl+.'] },
+  pauseAgents: { label: 'Pause or resume every agent', keys: ['Alt+CommandOrControl+P', 'Control+Alt+Shift+P'] },
   pause: { label: 'Pause tips', keys: ['Control+Alt+P', 'Control+Alt+CommandOrControl+P'] },
 } as const satisfies Record<string, { label: string; keys: readonly string[] }>
 

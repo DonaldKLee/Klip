@@ -53,6 +53,14 @@ class FakeApp:
                     return
                 out = {"type": "recipe.response", "id": msg["id"], "ok": True, "status": "saved", "error": None}
                 conn.sendall((json.dumps(out) + "\n").encode())
+            elif msg["type"] == "mcp.permission":
+                if self.drop_after_request:
+                    conn.close()
+                    return
+                # A sloppy app that says "yes" as a string must not allow anything.
+                allow = {"allow": True, "deny": False, "string": "true"}[self.reply]
+                out = {"type": "mcp.permission.decision", "id": msg["id"], "allow": allow, "reason": "because"}
+                conn.sendall((json.dumps(out) + "\n").encode())
             elif msg["type"] == "action.request":
                 if self.drop_after_request:
                     conn.close()

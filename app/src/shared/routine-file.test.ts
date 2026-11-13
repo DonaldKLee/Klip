@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { WEEKDAYS } from './activity'
+import { secretLine } from './doc-file'
 import { DEFAULT_POLICY, evaluateStep } from './policy'
 import { costsTokens, needsTap } from './recipes'
 import { ROUTINE_FILE_LIMITS, SECTIONS, starterText, formatRoutineFile, formatSchedule, parseRoutineFile, parseSchedule, readInputs, recipeIdOf, routineIdOf, routinePrompt, templateFile, toRecipe, type RoutineFile, type Schedule } from './routine-file'
@@ -13,8 +14,10 @@ const scheduleArb: fc.Arbitrary<Schedule> = fc.oneof(
   fc.tuple(fc.integer({ min: 1, max: 28 }), time).map(([day, at]) => ({ kind: 'monthly' as const, day, at })),
   fc.constant({ kind: 'on-wake' as const }),
 )
-// Section text that can't be mistaken for a heading or a fence, with no leading or trailing space (the format trims).
+// Section text that can't be mistaken for a heading, a fence or a secret, with no leading or trailing space (the format trims).
 const body = fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9 .,:;'()/_-]{0,80}$/).map((s) => s.trim())
+  // A line that looks like a secret ("pin: 1") rejects the whole file on purpose; that is tested on its own below.
+  .filter((s) => secretLine(s) === null)
 const fileArb: fc.Arbitrary<RoutineFile> = fc
   .record({
     id: fc.stringMatching(/^[a-z][a-z0-9-]{0,20}$/),
@@ -209,5 +212,34 @@ describe('routine file errors are easy to act on', () => {
     const p = routinePrompt(templateFile('s', 'daily'), '', '2026-11-16')
     expect(p).toContain('Put the whole report in your reply')
     expect(p).toContain('save_note only if the Output section asks')
+  })
+})
+
+describe('routine files: secrets', () => {
+  it('rejects a file with a password, a key or a token in it, and says which line', () => {
+    for (const line of ['- Password: hunter2', 'password = x', 'API key: abc', '- token: abc', 'PIN: 1234', 'secret: x', 'Use sk-abcdefghijklmnopqrstuvwxyz', 'AKIAABCDEFGHIJKLMNOP', '-----BEGIN RSA PRIVATE KEY-----']) {
+      const r = parseRoutineFile('x', `${MIN}\n## Context\n${line}\n`)
+      expect(r.ok, line).toBe(false)
+      if (!r.ok) expect(r.error).toMatch(/password or a key.*\(line 13\)/)
+    }
+  })
+
+  it('a secret in Memory or in the header is caught too', () => {
+    expect(parseRoutineFile('x', `${MIN}\n## Memory\n- token: abc\n`).ok).toBe(false)
+    expect(parseRoutineFile('x', MIN.replace('name: Test', 'name: Test sk-abcdefghijklmnopqrstuvwxyz')).ok).toBe(false)
+  })
+
+  it('leaves ordinary words about passwords alone, and the starters still parse', () => {
+    expect(parseRoutineFile('x', `${MIN}\n## Stop if\n- A page asks for my password.\n\n## Never\n- Type a password.\n`).ok).toBe(true)
+    for (const kind of ['daily', 'weekly'] as const) expect(starterText('s', kind)).toContain('# Never put a password or a key in this file.')
+  })
+
+  it('any file with a secret-looking line is rejected, wherever the line is', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('Context', 'Sources', 'Steps', 'Output', 'Messages'), fc.constantFrom('password', 'api key', 'token', 'secret', 'client secret', 'otp'), fc.stringMatching(/^[A-Za-z0-9]{1,12}$/), (section, key, value) => {
+        const text = section === 'Steps' ? MIN.replace('1. Do it.', `1. Do it.\n- ${key}: ${value}`) : `${MIN}\n## ${section}\n- ${key}: ${value}\n`
+        expect(parseRoutineFile('x', text).ok).toBe(false)
+      }),
+    )
   })
 })

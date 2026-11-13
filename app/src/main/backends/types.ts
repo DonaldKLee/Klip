@@ -2,6 +2,8 @@ import type { BackendId, BackendInfo } from '@shared/ipc'
 import type { PaceId } from '@shared/traits'
 import type { UsageReport } from '@shared/usage'
 import type { McpServerSpec } from '../ghost-hands'
+import type { McpLaunch } from '@shared/mcp-connections'
+import type { GateAnswer, McpCall } from '../mcp-gate'
 
 export interface TurnHandlers {
   /** Agent text. `segment` groups chunks into one chat message; `append` adds to it. */
@@ -47,6 +49,13 @@ export interface TurnContext {
    * "$impeccable"), so the CLI treats it as a command; the brief and message follow it.
    */
   command?: string
+  /**
+   * The user's own MCP servers for this turn (D65), from launchServers: enabled ones only, under
+   * Klip's launch names, never given to Codex. Missing or empty: only ghost-hands, as before.
+   */
+  servers?: McpLaunch[]
+  /** Asks Klip whether one call to those servers may run. Missing: every such call is denied. */
+  gate?: (call: McpCall) => Promise<GateAnswer>
 }
 
 export interface Backend {

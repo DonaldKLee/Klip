@@ -59,6 +59,8 @@ function phrases(a: ActivityItem['action']): [string, string] {
       return ['Saved a note', 'Saving a note']
     case 'wait':
       return ['Waited a moment', 'Waiting a moment']
+    case 'mcp':
+      return [`Used ${a.tool} from ${a.server}`, `Using ${a.tool} from ${a.server}`]
   }
 }
 
