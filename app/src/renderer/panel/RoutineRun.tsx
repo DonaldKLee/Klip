@@ -13,10 +13,14 @@ import { Markdown } from './Markdown'
 
 export function RoutineRun({ run, session, onClose, approval, kind = 'routine', paused = false }: { run: Run; session: SessionView; onClose: () => void; approval?: ReactNode; kind?: RunKind; paused?: boolean }) {
   const working = session.taskRunning
-  const end = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const last = run.messages.at(-1)
   // Follow the answer as it is written.
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [run.messages.length, last?.text, session.steps.length])
+  // Scroll only this box. scrollIntoView would also scroll the window around it and push the screen out of view.
+  useEffect(() => {
+    const el = body.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [run.messages.length, last?.text, session.steps.length])
   const label = kind === 'action' ? 'Action' : 'Routine'
 
   return (
@@ -42,7 +46,7 @@ export function RoutineRun({ run, session, onClose, approval, kind = 'routine', 
           </div>
         )}
       </header>
-      <div className="rrun__body" aria-live="polite">
+      <div ref={body} className="rrun__body" aria-live="polite">
         {run.messages.map((m) =>
           m.role === 'ghost' ? (
             <div key={m.id} className="message__prose" data-streaming={m.streaming || undefined}>
@@ -81,8 +85,7 @@ export function RoutineRun({ run, session, onClose, approval, kind = 'routine', 
             ))}
           </ol>
         )}
-        {!working && run.messages.length === 0 && <p className="rrun__note">This run stopped before it wrote anything.</p>}
-        <div ref={end} />
+        {!working && run.messages.length === 0 && <p className="rrun__note">This run ended before it wrote a report. Press Back to chat to see what happened, or run it again.</p>}
       </div>
       {approval}
     </section>

@@ -14,6 +14,19 @@ export type Take = { ok: true; escapeOk: boolean; changed: boolean } | { ok: fal
 /** An Esc within this long of the agent's own Esc press is the agent's, not the user's. */
 export const OWN_ESCAPE_MS = 1500
 
+/**
+ * The longest an Esc press the agent asked for is assumed to be on its way. The key is not
+ * sent at the moment Klip says yes: ghost-hands first brings the app forward, waits for the
+ * user's hand to leave the mouse and shows the ghost, which can take longer than OWN_ESCAPE_MS.
+ * The action's result ends this early. Capped so a lost result cannot switch Esc off for long.
+ */
+export const OWN_ESCAPE_INFLIGHT_MS = 5000
+
+/** Whether an action is a key press that includes Esc. */
+export function pressesEscape(keys: string): boolean {
+  return keys.toLowerCase().split('+').some((k) => k === 'escape' || k === 'esc')
+}
+
 /** Whether an Esc at `now` is the ghost's own, sent a moment ago (`until` was set when it pressed Esc). */
 export function isOwnEscape(now: number, until: number): boolean {
   return now < until

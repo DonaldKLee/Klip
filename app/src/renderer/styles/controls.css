@@ -558,3 +558,14 @@ p {
     animation: none;
   }
 }
+
+.arun__lede {
+  margin: 0;
+  color: var(--text-muted, inherit);
+  font-size: 12px;
+}
+
+.arun__opt {
+  font-weight: 400;
+  opacity: 0.65;
+}

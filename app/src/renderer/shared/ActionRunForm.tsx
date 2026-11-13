@@ -70,9 +70,13 @@ export function ActionRunForm({ snap, action, onCancel, onStarted, compact = fal
         void run()
       }}
     >
+      {action.inputs.length > 0 && <p className="arun__lede">Answer what helps. Empty boxes are skipped. Your answers go to the agent for this run only.</p>}
       {action.inputs.map((x, i) => (
         <label key={x.name} className="arun__field" htmlFor={`${uid}-${x.name}`}>
-          <span className="arun__q">{x.question}</span>
+          <span className="arun__q">
+            {x.question}
+            {x.default === null && <span className="arun__opt"> · optional</span>}
+          </span>
           <textarea
             id={`${uid}-${x.name}`}
             className="arun__input"
@@ -80,7 +84,7 @@ export function ActionRunForm({ snap, action, onCancel, onStarted, compact = fal
             maxLength={2000}
             value={answers[x.name] ?? ''}
             autoFocus={i === 0}
-            placeholder={x.default ? `Leave empty for “${x.default}”` : undefined}
+            placeholder={x.default ? `Leave empty for “${x.default}”` : 'Leave empty to skip'}
             onChange={(e) => setAnswers((a) => ({ ...a, [x.name]: e.target.value }))}
           />
         </label>

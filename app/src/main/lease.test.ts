@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DesktopLease, OWN_ESCAPE_MS, isOwnEscape, type EscapeKey } from './lease'
+import { DesktopLease, OWN_ESCAPE_INFLIGHT_MS, OWN_ESCAPE_MS, isOwnEscape, pressesEscape, type EscapeKey } from './lease'
 
 function fakeEscape(refuse = false) {
   const state = { registered: false, registrations: 0, refuse, handler: null as null | (() => void) }
@@ -93,5 +93,29 @@ describe("the agent's own Esc", () => {
     expect(isOwnEscape(until - 1, until)).toBe(true)
     expect(isOwnEscape(until, until)).toBe(false)
     expect(isOwnEscape(5, 0)).toBe(false)
+  })
+})
+
+describe('the agent pressing Esc itself', () => {
+  it('recognises Esc in a combo, however it is written', () => {
+    expect(pressesEscape('escape')).toBe(true)
+    expect(pressesEscape('esc')).toBe(true)
+    expect(pressesEscape('Escape')).toBe(true)
+    expect(pressesEscape('cmd+escape')).toBe(true)
+    expect(pressesEscape('cmd+l')).toBe(false)
+    expect(pressesEscape('return')).toBe(false)
+  })
+
+  it('covers the wait before the key is sent, which is longer than the old 1.5 s', () => {
+    const decided = 1_000
+    const until = decided + OWN_ESCAPE_INFLIGHT_MS
+    expect(isOwnEscape(decided + 3_000, until)).toBe(true)
+    expect(isOwnEscape(decided + OWN_ESCAPE_INFLIGHT_MS, until)).toBe(false)
+  })
+
+  it('goes back to the user quickly once the press is done', () => {
+    const done = 10_000
+    expect(isOwnEscape(done + OWN_ESCAPE_MS - 1, done + OWN_ESCAPE_MS)).toBe(true)
+    expect(isOwnEscape(done + OWN_ESCAPE_MS, done + OWN_ESCAPE_MS)).toBe(false)
   })
 })

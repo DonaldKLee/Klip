@@ -50,6 +50,7 @@ import { CH } from './channels'
 import { DictationHost } from './dictation'
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
+import { OWN_ESCAPE_INFLIGHT_MS, OWN_ESCAPE_MS, isOwnEscape, pressesEscape } from './lease'
 import { SaySpeaker, listVoices } from './speak'
 import { locateUv, probe, serverSpec } from './ghost-hands'
 import { Session, makeBackend, type SessionRecord, type Task } from './session'
@@ -1829,7 +1830,7 @@ export class Controller {
       ok = globalShortcut.register('Escape', () => {
         const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
         // The agent's own Esc press is not the user's.
-        if (holder?.task && Date.now() < holder.task.ownEscapeUntil) return
+        if (holder?.task && isOwnEscape(Date.now(), holder.task.ownEscapeUntil)) return
         if (!holder?.task && !this.paused) return
         this.proactive.onKlipUse('stop', 'short')
         this.stopAll('user_key')
@@ -2331,7 +2332,8 @@ export class Controller {
     }
     if (msg.action.kind === 'save') return this.saveNote(s, task, msg, item)
     if (msg.action.kind === 'scroll') task.scrolls = (task.scrolls ?? 0) + 1
-    if (msg.action.kind === 'keys' && msg.action.keys.split('+').includes('escape')) task.ownEscapeUntil = Date.now() + 1500
+    // The agent is about to press Esc itself: until the press is done, an Esc is not the user's.
+    if (msg.action.kind === 'keys' && pressesEscape(msg.action.keys)) task.ownEscapeUntil = Date.now() + OWN_ESCAPE_INFLIGHT_MS
     // The quick bar takes keystrokes while it's open: put it away so the agent's typing lands in the user's app.
     if (msg.action.kind === 'keys' || msg.action.kind === 'type') this.windows.hideQuickBar()
     this.record({ ...item, status: 'running' })
@@ -2392,6 +2394,8 @@ export class Controller {
     if (!s || !item) return
     if ((item.action.kind === 'observe' || item.action.kind === 'watch') && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
     if (task?.requests.has(msg.id)) task.idle?.resume()
+    // The agent's Esc has been sent: a short grace for the key event to reach the shortcut, then Esc is the user's again.
+    if (task && item.action.kind === 'keys' && pressesEscape(item.action.keys)) task.ownEscapeUntil = Date.now() + OWN_ESCAPE_MS
     this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
     if (task?.requests.has(msg.id)) {
       if (msg.ok) {
