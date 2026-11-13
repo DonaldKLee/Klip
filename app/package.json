@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest --run",
     "hero:eval": "node scripts/hero-eval.mjs",
-    "dist": "node scripts/fetch-uv.mjs && electron-vite build && electron-builder --mac --arm64"
+    "dist": "node scripts/fetch-uv.mjs && electron-vite build && electron-builder --mac --arm64 -c.directories.output=$HOME/Klip-dist"
   },
   "dependencies": {
     "katex": "^0.16.47",
