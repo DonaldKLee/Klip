@@ -1,0 +1,11 @@
+- Finding files
+Processed 276 files (1.1s) (62 warnings)
+
+✖ Found 5 circular dependencies!
+
+1) shared/ipc.ts > shared/ghosts.ts > shared/models.ts
+2) shared/ipc.ts > shared/mcp-connections.ts
+3) shared/ipc.ts > shared/skills.ts
+4) shared/ipc.ts > shared/usage.ts
+5) shared/ipc.ts > shared/voice.ts
+

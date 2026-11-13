@@ -4,6 +4,7 @@
  * "Details". Placeholders in the text ({agent}, {from}, {rounds}) become plain words, and
  * nothing in braces ever reaches the output.
  */
+import { clip as cutTo } from './text-budget'
 import { conditionClause, describeTrigger, targetWord, type Recipe } from './recipes'
 
 const PLAIN: Record<string, string> = {
@@ -24,7 +25,7 @@ export function plainPlaceholders(text: string): string {
 
 function clip(text: string): string {
   const t = plainPlaceholders(text).replace(/\s+/g, ' ').trim().replace(/\.$/, '').replace(/^./, (c) => c.toUpperCase())
-  return t.length > SAY_MAX ? `${t.slice(0, SAY_MAX - 1).trimEnd()}…` : t
+  return cutTo(t, SAY_MAX)
 }
 
 function stepPhrase(s: Recipe['steps'][number]): string {

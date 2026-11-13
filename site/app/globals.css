@@ -132,11 +132,6 @@ html {
   scrollbar-color: var(--line-strong) var(--canvas);
 }
 
-html[data-tool='summon'],
-html[data-tool='summon'] * {
-  cursor: crosshair;
-}
-
 body {
   margin: 0;
   min-height: 100vh;
@@ -2402,7 +2397,7 @@ kbd {
   font-weight: 600;
 }
 
-/* ---- The page's crew: roamers, nudges, summon ------------------------------------------ */
+/* ---- The page's crew: roamers and nudges ------------------------------------------------ */
 
 .layer {
   position: absolute;
@@ -2434,111 +2429,6 @@ kbd {
 .say--roam {
   top: 20px;
   left: calc(100% + 2px);
-}
-
-.summoned {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  pointer-events: auto;
-  cursor: pointer;
-  animation: summon 520ms var(--ease-spring);
-}
-
-.summoned .say {
-  bottom: calc(100% + 4px);
-  left: 50%;
-  translate: -20% 0;
-}
-
-@keyframes summon {
-  from {
-    opacity: 0;
-    transform: scale(0.3) translateY(30px);
-  }
-}
-
-.toolbar {
-  position: fixed;
-  bottom: var(--s-5);
-  left: 50%;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-full);
-  background: var(--frame);
-  box-shadow: var(--shadow-2);
-  translate: -50% 0;
-}
-
-.toolbar__btn {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  height: 40px;
-  min-width: 40px;
-  justify-content: center;
-  padding: 0 var(--s-3);
-  border: 0;
-  border-radius: var(--r-full);
-  background: transparent;
-  color: var(--text-1);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.toolbar__btn:hover {
-  background: var(--surface-2);
-}
-
-.toolbar__btn[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.toolbar__btn kbd {
-  font-size: 11px;
-}
-
-.toolbar__btn[aria-pressed='true'] kbd {
-  border-color: rgb(255 255 255 / 0.4);
-  background: rgb(255 255 255 / 0.15);
-  color: #fff;
-}
-
-.toolbar__btn .klip__svg {
-  filter: none;
-}
-
-.toolbar__text {
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.toolbar__toast {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  width: max-content;
-  max-width: 80vw;
-  padding: 8px 14px;
-  border-radius: var(--r-m);
-  background: var(--ink);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  translate: -50% 0;
-  animation: pop 260ms var(--ease-spring);
 }
 
 .dock {
@@ -2698,16 +2588,6 @@ kbd {
 
   .install {
     gap: var(--s-6);
-  }
-
-  .toolbar__btn--summon span:not(.klip),
-  .toolbar__btn kbd {
-    display: none;
-  }
-
-  .toolbar {
-    left: var(--s-4);
-    translate: none;
   }
 
   .dock {

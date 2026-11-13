@@ -7,7 +7,7 @@
  * for each CLI stays the same (no shell, no file writes), and every desktop action still
  * goes through the policy engine. Pure: no Node or DOM.
  */
-import type { BackendId } from './ipc'
+import type { BackendId } from './backend-id'
 
 export interface SkillInfo {
   name: string

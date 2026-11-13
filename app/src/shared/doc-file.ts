@@ -9,6 +9,8 @@
  * approval mode, never by this text (security rule 3).
  */
 
+import { clip } from './text-budget'
+
 /** Every section a document may have. Each kind of file allows a subset. */
 export const SECTIONS = ['Goal', 'Inputs', 'Sources', 'Context', 'Memory', 'Steps', 'Checks', 'Output', 'Messages', 'Stop if', 'Never'] as const
 export type SectionName = (typeof SECTIONS)[number]
@@ -183,7 +185,7 @@ export function bullets(s: string | undefined): string[] {
 /** The first line of the Goal, short enough for a list row. */
 export function goalLine(f: { sections: Sections }, max = 110): string {
   const t = firstLine(f.sections.Goal).replace(/\s+/g, ' ')
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
+  return clip(t, max)
 }
 
 /**

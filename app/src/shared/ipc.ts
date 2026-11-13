@@ -20,8 +20,8 @@ import type { Personality } from './traits'
 import type { SkillInfo } from './skills'
 import type { McpConnectionsView } from './mcp-connections'
 
-export const BACKEND_IDS = ['kiro', 'claude', 'codex'] as const
-export type BackendId = (typeof BACKEND_IDS)[number]
+import { BACKEND_IDS, type BackendId } from './backend-id'
+export { BACKEND_IDS, type BackendId }
 
 export interface BackendInfo {
   id: BackendId

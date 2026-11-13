@@ -1,0 +1,107 @@
+Unused devDependencies (1)
+@types/katex  package.json:28:6
+Unused exports (75)
+PERMISSION_TOOL                       src/main/backends/claude.ts:30:14     
+searchPath                  function  src/main/env.ts:25:17                 
+HERO_EVAL_SWITCH                      src/main/hero-eval.ts:22:14           
+heroEvalEnabled             function  src/main/hero-eval.ts:27:17           
+notesDir                    function  src/main/notes.ts:16:17               
+HOOK_EVENTS                           src/main/proactive/hooks.ts:22:14     
+diffLines                   function  src/main/proactive/hooks.ts:98:17     
+NUDGE_MS                              src/main/proactive/service.ts:44:14   
+MOOD_MS                               src/main/proactive/service.ts:46:14   
+LID_RETRY_MS                          src/main/proactive/service.ts:49:14   
+WAITING_BUBBLE_MS                     src/main/proactive/service.ts:128:14  
+PAGES                                 src/main/trust.ts:5:14                
+READ_ALOUD_MAX                        src/main/voice.ts:44:14               
+TEST_LINE                             src/main/voice.ts:46:14               
+anchorTransform             function  src/renderer/ghost/Costume.tsx:24:17  
+MoodLids                    function  src/renderer/ghost/Mood.tsx:62:17     
+easeInOutCubic              function  src/renderer/overlay/motion.ts:17:17  
+helperModel                 function  src/renderer/shared/agent.ts:23:17    
+ListIcon                              src/renderer/shared/icons.tsx:161:14  
+TokenIcon                             src/renderer/shared/icons.tsx:220:14  
+Wordmark                    function  src/renderer/shared/KlipLogo.tsx:14:17
+goalLine                              src/shared/action-file.ts:16:10       
+filledInputs                function  src/shared/action-file.ts:123:17      
+isStarterKind               function  src/shared/action-file.ts:292:17      
+HISTORY_MS                            src/shared/activity.ts:62:14          
+MAX_HISTORY                           src/shared/activity.ts:63:14          
+MAX_SENSOR_LINE                       src/shared/activity.ts:198:14         
+MAX_TITLE                             src/shared/activity.ts:199:14         
+extensionOf                 function  src/shared/attachments.ts:37:17       
+attachmentSummary           function  src/shared/attachments.ts:102:17      
+BREAKDOWN_HELP                        src/shared/breakdown.ts:13:14         
+BREAKDOWN_LOOK_ONLY_NOTE              src/shared/breakdown.ts:19:14         
+isClipKind                  function  src/shared/clip.ts:22:17              
+ID_RE                                 src/shared/doc-file.ts:30:14          
+HERO_MAX_RUNS                         src/shared/hero-eval.ts:16:14         
+HERO_TARGET                           src/shared/hero-eval.ts:22:14         
+startsLabel                 function  src/shared/markdown.ts:60:17          
+MAX_ARGS                              src/shared/mcp-connections.ts:99:14   
+MAX_ARG_CHARS                         src/shared/mcp-connections.ts:100:14  
+MAX_COMMAND_CHARS                     src/shared/mcp-connections.ts:101:14  
+MAX_ENV                               src/shared/mcp-connections.ts:102:14  
+MAX_ENV_VALUE_CHARS                   src/shared/mcp-connections.ts:103:14  
+MAX_TOOLS                             src/shared/mcp-connections.ts:104:14  
+MAX_TOOL_NAME_CHARS                   src/shared/mcp-connections.ts:105:14  
+MAX_TOOL_DESCRIPTION_CHARS            src/shared/mcp-connections.ts:106:14  
+LAUNCH_PREFIX                         src/shared/mcp-connections.ts:120:14  
+isServerName                function  src/shared/mcp-connections.ts:132:17  
+toolWords                   function  src/shared/mcp-connections.ts:303:17  
+MAX_ARG_PREVIEW_CHARS                 src/shared/mcp-connections.ts:360:14  
+isNoteFormat                function  src/shared/notes.ts:14:17             
+DEFAULT_STUDY_TERMS                   src/shared/nudge.ts:44:14             
+DISMISS_GRACE_MS                      src/shared/nudge.ts:144:14            
+PAUSE_KEY_S                           src/shared/nudge.ts:218:14            
+PAUSE_INPUT_S                         src/shared/nudge.ts:219:14            
+PAUSE_MAX_IDLE_S                      src/shared/nudge.ts:221:14            
+FORM_RETRY_MS                         src/shared/offers.ts:73:14            
+SEND_WORDS                            src/shared/policy.ts:203:14           
+MAX_CREW_TASK_CHARS                   src/shared/protocol.ts:79:14          
+MAX_CREW_WAIT_S                       src/shared/protocol.ts:80:14          
+MAX_RECIPE_BYTES                      src/shared/protocol.ts:102:14         
+WATCH_PARSE_MAX_FRAMES                src/shared/protocol.ts:103:14         
+WATCH_PARSE_MAX_SECONDS               src/shared/protocol.ts:104:14         
+MAX_PREVIEW_CHARS                     src/shared/protocol.ts:106:14         
+MAX_MCP_INPUT_CHARS                   src/shared/protocol.ts:121:14         
+MAX_CAPTION_CHARS                     src/shared/protocol.ts:188:14         
+parseAction                 function  src/shared/protocol.ts:199:17         
+RECIPE_LIMITS                         src/shared/recipes.ts:15:14           
+DIALOG_RETRY_MIN                      src/shared/recipes.ts:18:14           
+KLIP_EVENTS                           src/shared/recipes.ts:23:14           
+AGENT_DISPLAY                         src/shared/recipes.ts:628:14          
+findLoop                    function  src/shared/repetition.ts:68:17        
+plainPlaceholders           function  src/shared/routine-summary.ts:21:17   
+LOW_LEFT_PERCENT                      src/shared/usage.ts:315:14            
+voiceMayAnswer              function  src/shared/voice.ts:161:17            
+nudgeLine                   function  src/shared/voice.ts:170:17            
+Unused exported types (25)
+FormRun           interface  src/main/hero-eval-server.ts:13:18     
+StepPort          interface  src/main/proactive/service.ts:61:18    
+RoutineFilesPort  interface  src/main/proactive/service.ts:68:18    
+OffRecordPort     interface  src/main/proactive/service.ts:80:18    
+LineKind          type       src/renderer/shared/mdHighlight.ts:7:13
+Doc               interface  src/shared/doc-file.ts:58:18           
+Kind              type       src/shared/ipc-schema.ts:9:13          
+ChatRole          type       src/shared/ipc.ts:51:13                
+ChatSummary       interface  src/shared/ipc.ts:129:18               
+LabId             type       src/shared/ipc.ts:197:13               
+DictationState    type       src/shared/ipc.ts:217:13               
+Align             type       src/shared/markdown.ts:22:13           
+ListItem          interface  src/shared/markdown.ts:24:18           
+McpSource         type       src/shared/mcp-connections.ts:18:13    
+Decision          type       src/shared/policy.ts:12:13             
+RoutinePrefs      interface  src/shared/prefs-memory.ts:16:18       
+ActionKind        type       src/shared/protocol.ts:72:13           
+AgentName         type       src/shared/recipes.ts:25:13            
+Choice            interface  src/shared/recipes.ts:76:18            
+Desktop           type       src/shared/routine-file.ts:17:44       
+SectionName       type       src/shared/routine-file.ts:17:58       
+Uses              interface  src/shared/shortcut-tips.ts:15:18      
+ShortcutId        type       src/shared/shortcuts.ts:15:13          
+SignalEvent       type       src/shared/signals.ts:10:13            
+StepState         type       src/shared/steps.ts:11:13              
+Configuration hints (2)
+src/renderer/**/index.{ts,tsx}  Refine knip.json → entry pattern (no matches)  
+src/main/index.ts               Remove redundant pattern from knip.json → entry

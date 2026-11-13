@@ -10,7 +10,7 @@
  * `isModelId`, which is the one check every id passes before it reaches a CLI.
  */
 
-import type { BackendId } from './ipc'
+import type { BackendId } from './backend-id'
 
 export interface ModelInfo {
   id: string

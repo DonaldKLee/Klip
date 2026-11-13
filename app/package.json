@@ -85,7 +85,9 @@
           "arch": "arm64"
         }
       ],
-      "identity": null,
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
       "extendInfo": {
         "NSAccessibilityUsageDescription": "Klip moves the mouse and types for you while you watch, and reads button names so it can click the right thing.",
         "NSMicrophoneUsageDescription": "Klip turns your voice into a message for your helper, on this Mac.",

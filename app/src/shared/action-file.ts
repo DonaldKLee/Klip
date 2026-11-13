@@ -12,6 +12,7 @@
 
 import { SECTIONS, bullets, firstLine, formatDoc, goalLine, parseDoc, readDocInputs, secretLine, untrustedTail, withHelp, type Desktop, type DocInput, type DocSpec, type SectionName, type Sections } from './doc-file'
 import { DEFAULT_POLICY, type ApprovalMode } from './policy'
+import { clip } from './text-budget'
 
 export { goalLine }
 
@@ -277,7 +278,7 @@ export function actionCard(f: ActionFile): string[] {
 export function actionLine(f: ActionFile, max = 110): string {
   const t = (f.about ?? '').trim()
   if (!t) return goalLine(f, max)
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
+  return clip(t, max)
 }
 
 // ---- starters --------------------------------------------------------------------------

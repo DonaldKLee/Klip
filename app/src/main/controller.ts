@@ -67,6 +67,8 @@ import { SignalWatcher } from './proactive/signals'
 import { StepRunner, realEffects } from './proactive/steps'
 import { ProactiveService } from './proactive/service'
 import { UsageMonitor } from './usage'
+import { estimateTokens } from '@shared/text-budget'
+import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature } from '@shared/token-ledger'
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { IdleWatch } from './idle'
@@ -192,6 +194,8 @@ export class Controller {
   private models: ModelCatalogs
   private usage: UsageMonitor
   private usagePoll: NodeJS.Timeout | null = null
+  /** Tokens per kind of task, newest last, for measuring prompt size. Holds no prompt text. */
+  private tokenLedger: LedgerEntry[] = []
   private jobs = new Map<string, CrewJob>()
   /** Called whenever a crew job finishes or a lead stops, to wake crew_wait calls. */
   private jobListeners = new Set<() => void>()
@@ -250,6 +254,7 @@ export class Controller {
       this.store.set('modelCatalogs', all)
       this.emit()
     })
+    this.tokenLedger = parseLedger(this.store.get<unknown>('tokenLedger', [])).slice(-LEDGER_MAX)
     this.usage = new UsageMonitor(this.store.get<unknown>('usageReports', {}), join(data, 'usage'), (all) => {
       this.store.set('usageReports', all)
       this.emit()
@@ -1159,6 +1164,7 @@ export class Controller {
     // The user's own MCP servers (D65): enabled ones, never for Codex, never for a look-only, glance, breakdown or off-the-record task.
     const servers = off || task.glance || task.breakdown || s.record.lookOnly === true ? [] : launchServers(this.mcp.all(), agent)
     const external = servers.length ? { servers, gate: this.mcpGate(s.id) } : {}
+    let reported = 0
     backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}), ...external }, {
       onAgentText: (segment, chunk, append) => {
         task.idle?.touch()
@@ -1168,12 +1174,22 @@ export class Controller {
         task.idle?.touch()
         this.addMessage(s, 'system', notice)
       },
-      // Token counts no longer drive anything the user sees; usage limits drive moods.
-      onUsage: () => {},
+      // Token counts drive no mood (usage limits do); they only feed the ledger that measures prompt size.
+      onUsage: (tokens) => {
+        reported += tokens
+      },
       onLimits: (limits) => this.usage.report(agent, limits),
-      onEnd: (result) => this.endTask(s, task, result),
+      onEnd: (result) => {
+        this.logTokens({ at: Date.now(), feature: ledgerFeature(task), agent, promptTokens: estimateTokens(full), reportedTokens: reported })
+        this.endTask(s, task, result)
+      },
     })
     return task
+  }
+
+  private logTokens(entry: LedgerEntry): void {
+    this.tokenLedger = record(this.tokenLedger, entry)
+    this.store.set('tokenLedger', this.tokenLedger)
   }
 
   private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash' }): void {
@@ -2334,4 +2350,9 @@ export class Controller {
       this.dispatch(s, { type: 'action.finished', id: msg.id, ok: msg.ok })
     }
   }
+}
+
+/** Which ledger row a task counts toward. */
+function ledgerFeature(task: { glance?: boolean; breakdown?: boolean; offRecord?: boolean }): LedgerFeature {
+  return task.glance ? 'glance' : task.breakdown ? 'breakdown' : task.offRecord ? 'off-record' : 'chat'
 }

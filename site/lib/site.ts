@@ -47,8 +47,6 @@ export const CREW: readonly { look: LookId; name: string; agent: AgentId }[] = [
   { look: 'mist', name: 'Moth', agent: 'codex' },
 ]
 
-/** Names for Klips the visitor summons. */
-export const SUMMON_NAMES = ['Pumpkin', 'Gourd', 'Raven', 'Cobweb', 'Midnight', 'Willow', 'Nettle', 'Thistle', 'Sable', 'Vesper']
 
 /** Costumes and hairstyles from the app (app/src/shared/achievements.ts), with how they unlock. */
 export const COSTUMES: readonly { id: CostumeId; name: string; hint: string }[] = [
