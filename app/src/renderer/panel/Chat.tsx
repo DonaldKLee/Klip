@@ -521,7 +521,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={anyOn ? 'Tools, some are on' : 'Tools'}
-        title="Remote control and other ways to ask"
+        title="Tools: Remote control, screen help and more"
         onClick={() => setOpen((o) => !o)}
       >
         <PlusIcon />

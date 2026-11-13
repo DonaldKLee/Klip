@@ -9,7 +9,10 @@ import { sweepPracticeKits } from './practice'
 
 app.setName('Klip')
 // Data stays in the folder from before the rename, so chats, settings and the agent hook script keep working.
-app.setPath('userData', join(app.getPath('appData'), 'KiroGo'))
+// Development only: KIROGO_USER_DATA=/some/empty/dir runs a separate copy with its own data and its own
+// single-instance lock, so a UI review can use every toggle and button without touching real chats or settings.
+const sandbox = !app.isPackaged && process.env.KIROGO_USER_DATA ? process.env.KIROGO_USER_DATA : null
+app.setPath('userData', sandbox ?? join(app.getPath('appData'), 'KiroGo'))
 
 // A second copy opens the first one's panel (see 'second-instance') and goes away before it creates anything.
 if (!app.requestSingleInstanceLock()) {

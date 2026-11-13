@@ -214,7 +214,7 @@ export function Panel() {
             ))}
             <button type="button" className="sidenav__item" aria-pressed={snap.allHidden} title={hideTitle(snap)} onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}>
               {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
-              <span className="sidenav__label">{snap.allHidden ? 'Show agents' : 'Hide agents'}</span>
+              <span className="sidenav__label">{snap.allHidden ? 'Show on desktop' : 'Hide from desktop'}</span>
             </button>
           </nav>
         )}
@@ -232,7 +232,7 @@ export function Panel() {
               {shown && (
                 <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
                   <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
-                  {Math.max(0, Math.round(100 - liveUse(shown, now)))}% left
+                  {Math.max(0, Math.round(100 - liveUse(shown, now)))}% of limit left
                   {low && <span className="who__chip-next">{low}</span>}
                   <UsageTip shown={shown} others={others} now={now} low={low} />
                 </span>

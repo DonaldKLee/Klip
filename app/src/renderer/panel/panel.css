@@ -2709,6 +2709,9 @@
   .sidenav {
     display: grid;
     gap: 2px;
+    /* Pinned to the bottom of the sidebar, so it stays put whether the agent has chats or not. */
+    margin-top: auto;
+    flex: none;
     padding-top: var(--space-2);
     border-top: 1px solid var(--line);
   }
