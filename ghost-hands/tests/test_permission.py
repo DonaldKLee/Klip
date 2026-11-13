@@ -78,8 +78,8 @@ def test_the_tool_is_registered_only_when_klip_asks_for_it(monkeypatch):
     with_tool = names()
     monkeypatch.delenv("KIROGO_PERMISSION_TOOL", raising=False)
     importlib.reload(server)
-    if without is None or with_tool is None:
-        pytest.skip("this MCP SDK keeps its tool list elsewhere")
+    # Fails rather than skips: this test guards that the permission tool is hidden unless asked for.
+    assert without is not None and with_tool is not None, "could not read the MCP server's tool list"
     assert "klip_permission" not in without and "klip_permission" in with_tool
 
 
