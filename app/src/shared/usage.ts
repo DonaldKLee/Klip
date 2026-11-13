@@ -13,7 +13,7 @@
  * Usage never affects what a helper may do; the policy engine doesn't read it.
  */
 
-import type { BackendId } from './ipc'
+import type { BackendId } from './backend-id'
 
 export interface UsageWindow {
   /** Stable per CLI: 'credits', 'five_hour', 'seven_day', 'primary', ... */

@@ -27,3 +27,7 @@ site/out/
 
 # Local Claude Code settings
 .claude/
+
+# Finder/iCloud duplicates ("name 2.ext") - never commit
+* 2.*
+* 3.*

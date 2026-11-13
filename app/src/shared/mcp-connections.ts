@@ -8,7 +8,7 @@
  * what a third-party server does with it.
  */
 
-import type { BackendId } from './ipc'
+import type { BackendId } from './backend-id'
 import type { ApprovalMode } from './policy'
 
 /** The default for a server's tools: ask each time, allow tools the server lists as read-only, or off. */

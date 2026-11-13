@@ -1,0 +1,4 @@
+{
+  "entry": ["src/main/index.ts", "src/renderer/**/index.{ts,tsx}", "src/preload/*.ts", "scripts/*.mjs"],
+  "project": ["src/**/*.{ts,tsx}"]
+}

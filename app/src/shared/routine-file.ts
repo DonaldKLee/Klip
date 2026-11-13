@@ -12,6 +12,7 @@
 
 import { WEEKDAYS, hhmm, type Weekday } from './activity'
 import { ID_RULE, SECTIONS, bullets, docIdOf, firstLine, formatDoc, goalLine, parseDoc, readDocInputs, secretLine, untrustedTail, withHelp, type Desktop, type DocSpec, type SectionName } from './doc-file'
+import { clip as cutTo } from './text-budget'
 import { ASK_MAX, parseRecipe, type Condition, type Recipe, type Trigger } from './recipes'
 
 export { ID_RULE, SECTIONS, goalLine, type Desktop, type SectionName }
@@ -227,7 +228,7 @@ export function toRecipe(f: RoutineFile, enabled: boolean, createdAt: number): R
 
 function clip(s: string, max: number): string {
   const t = s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
+  return cutTo(t, max)
 }
 
 /** The recipe id a file's routine runs under. */
