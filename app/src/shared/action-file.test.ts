@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { ACTION_FILE_LIMITS, ACTION_SECTIONS, ACTION_STARTERS, SEND_LIMIT, actionCard, actionInputs, actionPrompt, actionStarterText, cleanAnswers, countNote, fileRecipients, formatActionFile, messageTargetsIn, parseActionFile, planFor, recipientsIn, sendPlan, sendWording, starterAction, type ActionFile } from './action-file'
+import { ACTION_FILE_LIMITS, ACTION_SECTIONS, ACTION_STARTERS, SECTION_HINTS, SEND_LIMIT, actionCard, actionInputs, actionPrompt, actionStarterText, cleanAnswers, countNote, fileRecipients, formatActionFile, messageTargetsIn, parseActionFile, planFor, recipientsIn, sendPlan, sendWording, starterAction, type ActionFile } from './action-file'
+import { sampleAction } from './__fixtures__/action-samples'
 import { FORBIDDEN_KEYS, SECTIONS, secretLine } from './doc-file'
 import { DEFAULT_POLICY, type ApprovalMode } from './policy'
 import { ACTION_RUN_PREFIX, actionRunLabel, runOf } from './routine-run'
@@ -177,7 +178,7 @@ describe('action files: how many it sends', () => {
 
   it('counts distinct addresses in Messages and in the answers', () => {
     expect(recipientsIn('Katie <katie@example.com>, KATIE@example.com; gregory@example.co.uk')).toEqual(['katie@example.com', 'gregory@example.co.uk'])
-    const f = starterAction('o', 'outreach')
+    const f = sampleAction('o', 'outreach')
     const list = Array.from({ length: 14 }, (_, i) => `Person ${i}, p${i}@example.com`).join('\n')
     const plan = planFor(f, { people: list })
     expect(plan).toMatchObject({ canSend: true, listed: 14, willSend: SEND_LIMIT })
@@ -188,7 +189,7 @@ describe('action files: how many it sends', () => {
   it('counts Slack @names and #channels in Messages, and says channels are channels', () => {
     expect(messageTargetsIn('Post in #tech and #Design, then DM @katie and @Gregory.Example. Email bob@example.com.')).toEqual(['#tech', '#design', '@katie', '@gregory.example', 'bob@example.com'])
     // The meeting starter posts in one channel; "No @channel or @here" is not a person.
-    const meeting = starterAction('m', 'meeting')
+    const meeting = sampleAction('m', 'meeting')
     expect(fileRecipients(meeting)).toEqual(['#tech'])
     const plan = planFor(meeting, {})
     expect(plan).toMatchObject({ listed: 1, people: 0, channels: 1, willSend: 1 })
@@ -228,7 +229,7 @@ describe('action files: how many it sends', () => {
 
 describe('action files: the prompt and the card', () => {
   it('carries the whole file, the answers, the send limit and the rules about untrusted text', () => {
-    const f = starterAction('m', 'meeting')
+    const f = sampleAction('m', 'meeting')
     const p = actionPrompt(f, { topic: 'Q4 planning', when: '' }, '2026-11-16')
     for (const s of ACTION_SECTIONS) if (f.sections[s] && s !== 'Inputs') expect(p).toContain(`${s}:\n`)
     expect(p).toContain('- topic (What is the meeting about?): Q4 planning')
@@ -242,7 +243,7 @@ describe('action files: the prompt and the card', () => {
   })
 
   it('the card says what the file does and that it waits for Run now', () => {
-    const lines = actionCard(starterAction('m', 'meeting')).join('\n')
+    const lines = actionCard(sampleAction('m', 'meeting')).join('\n')
     expect(lines).toContain('Runs only when you press Run now')
     expect(lines).toContain('Sends: Slack, channel #tech')
     expect(lines).toContain('May click and type')
@@ -259,16 +260,70 @@ describe('action files: the prompt and the card', () => {
 })
 
 describe('action files: starters', () => {
-  it('each starter parses, round-trips, acts, and uses only placeholder people', () => {
+  it('each starter parses, round-trips, and has every section in it, so nothing has to be added', () => {
     for (const s of ACTION_STARTERS) {
       const text = actionStarterText(s.id, s.kind)
       const r = parseActionFile(s.id, text)
       expect(r.ok, s.kind).toBe(true)
       if (!r.ok) continue
       expect(r.file).toEqual(starterAction(s.id, s.kind))
-      expect(r.file.desktop).toBe('act')
-      for (const a of recipientsIn(text)) expect(a.endsWith('@example.com'), a).toBe(true)
+      for (const section of ACTION_SECTIONS) {
+        expect(text, `${s.kind} ${section}`).toMatch(new RegExp(`^## ${section}$`, 'm'))
+        expect(section in r.file.sections, `${s.kind} ${section}`).toBe(true)
+      }
       expect(actionInputs(r.file).length).toBeLessThanOrEqual(ACTION_FILE_LIMITS.inputs)
     }
+  })
+
+  it('the starters are generic: no names, addresses, places or channels, and nothing that sends or looks anything up', () => {
+    for (const s of ACTION_STARTERS) {
+      const text = actionStarterText(s.id, s.kind)
+      expect(text, s.kind).not.toMatch(/@|https?:\/\/|\.com|\d{3}-\d{4}|Gregory|Slack|Calgary|Canada|résumé/i)
+      expect(recipientsIn(text)).toEqual([])
+      const r = parseActionFile(s.id, text)
+      if (r.ok) {
+        expect(fileRecipients(r.file)).toEqual([])
+        expect(planFor(r.file, {})).toMatchObject({ listed: 0, people: 0, channels: 0 })
+        expect(actionInputs(r.file)).toEqual([])
+      }
+    }
+  })
+
+  it('a hint line tells you what goes in a section, and an untouched one adds nothing to a run', () => {
+    for (const s of ACTION_STARTERS) {
+      const text = actionStarterText(s.id, s.kind)
+      const r = parseActionFile(s.id, text)
+      expect(r.ok).toBe(true)
+      if (!r.ok) continue
+      for (const [section, hint] of Object.entries(SECTION_HINTS)) {
+        expect(text).toContain(`## ${section}\n<!-- ${hint} -->`)
+        expect(r.file.sections[section as keyof typeof r.file.sections]).toBe('')
+      }
+      const prompt = actionPrompt(r.file, {}, '2026-11-16')
+      expect(prompt).not.toContain('<!--')
+      for (const hint of Object.values(SECTION_HINTS)) expect(prompt).not.toContain(hint)
+    }
+  })
+
+  it('a hint is ignored only as a whole line, and never inside a code block or beside other text', () => {
+    const base = formatActionFile(starterAction('x', 'task'))
+    const withHint = (extra: string) => parseActionFile('x', base.replace('## Context\n', `## Context\n${extra}\n`))
+    const keep = withHint('- keep <!-- this --> as written')
+    expect(keep.ok && keep.file.sections.Context).toBe('- keep <!-- this --> as written')
+    const fenced = withHint('```\n<!-- code -->\n```')
+    expect(fenced.ok && fenced.file.sections.Context).toBe('```\n<!-- code -->\n```')
+    const hint = withHint('<!-- just a hint -->\n- a fact')
+    expect(hint.ok && hint.file.sections.Context).toBe('- a fact')
+  })
+
+  it('whatever lines a hint is mixed with, the section keeps every other line in order (property)', () => {
+    fc.assert(
+      fc.property(fc.array(fc.oneof(body, fc.constant('<!-- hint -->')), { maxLength: 12 }), (lines) => {
+        const base = formatActionFile(starterAction('x', 'task'))
+        const r = parseActionFile('x', base.replace('## Context\n', `## Context\n${lines.join('\n')}\n`))
+        expect(r.ok).toBe(true)
+        if (r.ok) expect(r.file.sections.Context).toBe(lines.filter((l) => l !== '<!-- hint -->').join('\n').trim())
+      }),
+    )
   })
 })

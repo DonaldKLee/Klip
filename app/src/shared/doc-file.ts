@@ -130,7 +130,7 @@ export function parseDoc(id: string, source: string, spec: DocSpec): DocParsed {
       buf = []
     } else if (current === null) {
       if (line.trim() !== '') return fail(`Put everything after the header under a ## section heading.${at}`)
-    } else buf.push(line)
+    } else if (inFence || !HINT_LINE.test(line)) buf.push(line)
   }
   const e = flush()
   if (e) return fail(e)
@@ -168,6 +168,13 @@ export function formatDoc(head: ReadonlyArray<readonly [string, string]>, sectio
 export function withHelp(text: string, help: readonly string[]): string {
   return text.replace('---\n', `---\n${help.join('\n')}\n`)
 }
+
+/**
+ * A hint: a whole line that is one HTML comment, such as `<!-- Where to look. -->`. Starter files
+ * carry one under each empty section to say what goes there. The user sees it in the editor, but
+ * it is not part of the section, so it never reaches the agent and an untouched hint costs nothing.
+ */
+export const HINT_LINE = /^\s*<!--.*-->\s*$/
 
 /** The first non-empty line of a section, without its bullet or number. */
 export function firstLine(s: string | undefined): string {

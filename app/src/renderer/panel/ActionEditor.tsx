@@ -6,22 +6,15 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ACTION_SECTIONS, actionCard, actionStarterText, formatActionFile, parseActionFile, planFor, sendWording, type StarterKind } from '@shared/action-file'
+import { actionCard, actionStarterText, formatActionFile, parseActionFile, planFor, sendWording, type StarterKind } from '@shared/action-file'
 import type { AppSnapshot } from '@shared/ipc'
 import { ActionRunForm, defaultActionAgent } from '../shared/ActionRunForm'
 import { BackIcon, PlayIcon } from '../shared/icons'
 import { errorLineOf, lineRange } from '../shared/mdHighlight'
 import { MdEditor } from './RoutineEditor'
 
-const BLANK = formatActionFile({
-  id: 'new',
-  name: 'New action',
-  about: null,
-  desktop: 'look',
-  sections: { Goal: 'What this is for, and what “done” means.', Steps: '1. The first thing to do.\n2. The next thing.' },
-})
-
-const startText = (k: StarterKind | null) => (k ? actionStarterText('new', k) : BLANK)
+/** A new action starts from a generic starter with every section in it. */
+const startText = (k: StarterKind | null) => actionStarterText('new', k ?? 'task')
 
 /** Text typed but not saved, kept while you look at something else in Klip. Memory only; gone when Klip quits. */
 const drafts = new Map<string, { text: string; base: string | null }>()
@@ -92,17 +85,6 @@ export function ActionEditor({ snap, id, starter, onClose, onStarted }: { snap: 
     }
   }
 
-  const addSection = (section: string) => {
-    const next = `${text.replace(/\s+$/, '')}\n\n## ${section}\n- \n`
-    setText(next)
-    requestAnimationFrame(() => {
-      const el = input.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(next.length - 1, next.length - 1)
-      el.scrollTop = el.scrollHeight
-    })
-  }
   const goToLine = (line: number) => {
     const el = input.current
     if (!el) return
@@ -120,7 +102,6 @@ export function ActionEditor({ snap, id, starter, onClose, onStarted }: { snap: 
       if (can && dirty) void save(false)
     }
   }
-  const missing = ACTION_SECTIONS.filter((s) => !new RegExp(`^##\\s+${s}\\s*$`, 'im').test(text))
   const errLine = errorLineOf(problem)
   const ready = !dirty && status === 'ready'
 
@@ -131,14 +112,6 @@ export function ActionEditor({ snap, id, starter, onClose, onStarted }: { snap: 
           <BackIcon /> Actions
         </button>
         <h2 className="reditor__title">{name}</h2>
-        <select className="reditor__add" aria-label="Add a section" value="" disabled={missing.length === 0} onChange={(e) => e.target.value && addSection(e.target.value)}>
-          <option value="">Add section</option>
-          {missing.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
       </header>
 
       {needsReview && (

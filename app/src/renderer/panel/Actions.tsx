@@ -59,13 +59,13 @@ export function Actions({ snap, onEdit, onStarted, runFirst }: { snap: AppSnapsh
   )
 }
 
-/** The examples to start from, and a blank one. */
+/** The starters: generic, with every section in them. */
 function Starters({ empty, onPick }: { empty: boolean; onPick: (kind: StarterKind | null) => void }) {
   return (
     <div className="astart" role="group" aria-label="Start from">
       {empty && (
         <p className="astart__lede">
-          <strong>No actions yet.</strong> Pick an example, change it to fit you, and save it.
+          <strong>No actions yet.</strong> Pick a starter, change it to fit you, and save it.
         </p>
       )}
       <ul className="astart__list">
@@ -77,12 +77,6 @@ function Starters({ empty, onPick }: { empty: boolean; onPick: (kind: StarterKin
             </button>
           </li>
         ))}
-        <li>
-          <button type="button" className="astart__item" onClick={() => onPick(null)}>
-            <span className="astart__title">Blank</span>
-            <span className="astart__line">Write your own from scratch.</span>
-          </button>
-        </li>
       </ul>
     </div>
   )

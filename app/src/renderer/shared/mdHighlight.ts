@@ -40,6 +40,7 @@ export function classifyLines(text: string): Line[] {
       return { kind: 'fence', text: line }
     }
     if (fence) return { kind: 'text', text: line }
+    if (/^\s*<!--.*-->\s*$/.test(line)) return { kind: 'comment', text: line }
     if (/^##\s/.test(line)) return { kind: 'h2', text: line }
     if (/^\s*([-*]|\d+[.)])\s/.test(line)) return { kind: 'bullet', text: line }
     return { kind: 'text', text: line }

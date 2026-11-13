@@ -284,9 +284,9 @@ export function actionLine(f: ActionFile, max = 110): string {
 // ---- starters --------------------------------------------------------------------------
 
 export const ACTION_STARTERS = [
-  { kind: 'job', id: 'apply-for-job', title: 'Apply to this job', line: 'Fills in the job application on your screen with your details.' },
-  { kind: 'meeting', id: 'meeting-message', title: 'Send meeting message', line: 'Makes a meeting doc from your template and posts it in Slack.' },
-  { kind: 'outreach', id: 'cold-outreach', title: 'Cold outreach', line: 'Emails each person on a list, one email each.' },
+  { kind: 'task', id: 'do-a-task', title: 'Do a task', line: 'Any job on your screen, step by step.' },
+  { kind: 'form', id: 'fill-in-a-form', title: 'Fill in a form', line: 'Fills in the form on your screen from facts you give it.' },
+  { kind: 'message', id: 'send-a-message', title: 'Send a message', line: 'Writes a message where you say, and asks you before it sends.' },
 ] as const
 export type StarterKind = (typeof ACTION_STARTERS)[number]['kind']
 
@@ -294,77 +294,47 @@ export function isStarterKind(v: unknown): v is StarterKind {
   return ACTION_STARTERS.some((s) => s.kind === v)
 }
 
-/** A starter file for New action. Placeholder people and example.com addresses only. It parses. */
+/**
+ * What goes under each section that a starter leaves empty. Shown in the editor as a hint line
+ * (`<!-- ... -->`), which the format ignores, so a section left as it is adds nothing to a run.
+ */
+export const SECTION_HINTS: Readonly<Partial<Record<SectionName, string>>> = {
+  Inputs: 'Questions to ask each time you run it, one per line: - name: Question? [default]',
+  Sources: 'Where to look: a website, a folder or an app. One per line.',
+  Context: 'Facts it can use, such as your name or what you prefer. One per line.',
+  Checks: 'How to tell it worked. One per line.',
+  Output: 'What to report back when it is done.',
+  Messages: 'Only if it sends something: where, to whom, and what it should say.',
+  'Stop if': 'When to stop and tell you instead of going on.',
+  Never: 'Things it must never do.',
+}
+
+/**
+ * A starter file for New action. Every section is there, so nothing has to be added: the ones
+ * a starter has nothing generic to say in are empty, with a hint. It parses.
+ */
 export function starterAction(id: string, kind: StarterKind): ActionFile {
+  const empty = Object.fromEntries(ACTION_SECTIONS.filter((s) => s !== 'Goal' && s !== 'Steps').map((s) => [s, ''])) as Sections
+  const base = { id, about: null, desktop: 'act' as const }
   switch (kind) {
-    case 'job':
-      return {
-        id,
-        name: 'Apply to this job',
-        about: 'Fills in the job application on your screen with your details.',
-        desktop: 'act',
-        sections: {
-          Goal: 'Fill in the application for the job that is open on my screen, using only the facts below.\nDone means every field I have a fact for is filled in, and I have pressed Submit myself or approved it.',
-          Inputs: '- notes: Anything about this job I should know? []',
-          Sources: '- The job page or application form open on my screen.',
-          Context:
-            '- Name: Gregory Example\n- Email: gregory@example.com\n- Phone: 555-0100\n- Lives in: Calgary, Canada\n- Résumé: ~/Documents/Resume.pdf\n- LinkedIn: https://www.linkedin.com/in/gregory-example\n- Work authorization:\n  - Job in Canada: Canadian citizen, no sponsorship needed.\n  - Job in the United States: needs TN visa sponsorship.\n  - Anywhere else: say so and stop.',
-          Steps:
-            '1. Read the job page. Note the job title, the company and the country the job is in.\n2. Open the application form if it isn’t open yet.\n3. Fill in each field from Context. Pick the work authorization answer for the job’s country.\n4. Attach the résumé if the form asks for one.\n5. Leave any field you have no fact for empty, and list it.\n6. Press Submit last. Klip asks me before it is sent.',
-          Checks: '- Every answer comes from Context or my notes, not from a guess.\n- The sponsorship answer matches the job’s country.',
-          Output: 'The job title and company, what you filled in, and the fields you left empty.',
-          'Stop if': '- The site asks me to sign in or to solve a puzzle.\n- A question asks for something not in Context, such as salary or a cover letter.',
-          Never: '- Make up an answer.\n- Answer optional questions about race, gender, disability or veteran status.\n- Upload any file except the résumé.',
-        },
-      }
-    case 'meeting':
-      return {
-        id,
-        name: 'Send meeting message',
-        about: 'Makes a meeting doc from your template and posts it in Slack.',
-        desktop: 'act',
-        sections: {
-          Goal: 'Make a new meeting doc from the template below and post a short message about it in the #tech Slack channel.',
-          Inputs: '- topic: What is the meeting about? [Weekly sync]\n- when: When is it? [today]',
-          Context: 'The meeting doc template:\n\n```\nTitle: {topic}, {when}\nAttendees:\nAgenda:\n1.\n2.\n3.\nDecisions:\nAction items (who, what, by when):\n```',
-          Steps:
-            '1. Open https://docs.new in the browser to make a new Google Doc.\n2. Type the template, with {topic} and {when} filled in.\n3. Copy the doc’s link from the Share button or the address bar.\n4. Open Slack and go to the #tech channel.\n5. Write the message from Messages, with the link, and send it.',
-          Checks: '- The doc title has the topic and the date.\n- The message has the link and nothing else from the doc.',
-          Output: 'The doc’s link and the message as it was sent.',
-          Messages: '- Slack, channel #tech\n  Text: Notes doc for {topic} ({when}): <link>. Add your items before we start.\n  Tone: plain and friendly. No @channel or @here.',
-          'Stop if': '- Google or Slack asks me to sign in.\n- There is no #tech channel.',
-          Never: '- Post anywhere except #tech.\n- Share the doc outside my company.',
-        },
-      }
-    case 'outreach':
-      return {
-        id,
-        name: 'Cold outreach',
-        about: 'Emails each person on a list, one email each.',
-        desktop: 'act',
-        sections: {
-          Goal: 'Send one short, personal email to each person I list, from my own email app.',
-          Inputs: '- people: Who to write to? One per line: name, email\n- reason: Why are you writing? [to ask for a 20-minute intro call]',
-          Context: '- I am Gregory Example, a product designer in Calgary.\n- I write in a plain, friendly way and keep emails under 120 words.',
-          Steps:
-            '1. Open my email app (Mail or Gmail in the browser).\n2. For each person, one at a time: start a new email, fill in To, Subject and the body from Messages, then send it.\n3. After each send, tick that person off before starting the next.',
-          Checks: '- Each person gets exactly one email.\n- The greeting uses the name that goes with that address.',
-          Output: 'A list: each person, and sent or not sent with the reason.',
-          Messages:
-            '- Email to each person on the list, one at a time\n  Subject: Quick question, {first name}\n  Body: Hi {first name}, I’m Gregory. I’m writing {reason}. One line on why them. Would a short call next week work?\n  Sign-off: Thanks, Gregory',
-          'Stop if': '- An address looks wrong or a name is missing.\n- The email app asks me to sign in.',
-          Never: '- Put more than one person in To, Cc or Bcc.\n- Attach files.\n- Send to anyone not on the list.',
-        },
-      }
+    case 'task':
+      return { ...base, name: 'New action', sections: { ...empty, Goal: 'Describe what you want done, and what “done” means.', Steps: '1. The first thing to do.\n2. The next thing.\n3. Check that it worked, and report back.' } }
+    case 'form':
+      return { ...base, name: 'Fill in a form', sections: { ...empty, Goal: 'Fill in the form that is open on my screen, using only the facts under Context.', Steps: '1. Look at the form on my screen.\n2. Fill in each field from Context.\n3. Leave any field you have no fact for empty, and list it.\n4. Submit last. Klip asks me first.' } }
+    case 'message':
+      return { ...base, name: 'Send a message', sections: { ...empty, Goal: 'Send the message described under Messages.', Steps: '1. Open the app or site named under Messages.\n2. Write the message as described there.\n3. Send it. Klip asks me first.' } }
   }
 }
 
 /** The text of a starter file: the example, with comment lines in the header that explain the rest. */
 export function actionStarterText(id: string, kind: StarterKind): string {
-  return withHelp(formatActionFile(starterAction(id, kind)), [
+  let text = formatActionFile(starterAction(id, kind))
+  // A hint line under each empty section, so the file says what goes where.
+  for (const [section, hint] of Object.entries(SECTION_HINTS)) text = text.replace(new RegExp(`^## ${section}\\n(?=\\n|$)`, 'm'), `## ${section}\n<!-- ${hint} -->\n`)
+  return withHelp(text, [
     '# Edit this, then press Save. It runs only when you press Run now.',
     '# desktop: look (only looks at your screen) · act (may click and type, with your usual approvals)',
-    `# Sections you can use: ${ACTION_SECTIONS.join(', ')}.`,
+    '# Lines like <!-- this --> are hints for you. They are ignored when it runs, so leave them or delete them.',
     '# Never put a password or a key in this file.',
   ])
 }

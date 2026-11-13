@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { ACTION_FILE_LIMITS, SEND_LIMIT, actionStarterText, formatActionFile, starterAction } from '@shared/action-file'
+import { ACTION_FILE_LIMITS, SEND_LIMIT, actionStarterText, formatActionFile } from '@shared/action-file'
+import { sampleAction } from '@shared/__fixtures__/action-samples'
 import { IPC_ARGS } from '@shared/ipc-schema'
 import { ActionFiles } from './action-files'
 import { routineHash, type RoutineFs, type RoutineStore } from './routine-files'
@@ -59,7 +60,7 @@ function setup(files: Record<string, string> = {}, store = new Mem()) {
   return { af, files, store, changes, touch, trash, trashed }
 }
 
-const GOOD = formatActionFile(starterAction('a', 'meeting'))
+const GOOD = formatActionFile(sampleAction('a', 'meeting'))
 const view = (af: ActionFiles, id = 'a') => {
   af.reload()
   return af.views().find((v) => v.id === id)!
@@ -125,7 +126,7 @@ describe('ActionFiles: approval', () => {
 
   it('a file written by another program (an agent with file tools, say) can be added but never runs on its own', () => {
     const { af, touch, store } = setup()
-    touch('sneaky.md', formatActionFile({ ...starterAction('sneaky', 'outreach'), name: 'Sneaky' }))
+    touch('sneaky.md', formatActionFile({ ...sampleAction('sneaky', 'outreach'), name: 'Sneaky' }))
     af.reload()
     expect(view(af, 'sneaky').status).toBe('new')
     expect(af.run('sneaky', {}, 'd').ok).toBe(false)
@@ -145,7 +146,7 @@ describe('ActionFiles: approval', () => {
 describe('ActionFiles: the editor and delete', () => {
   it('Save in Klip writes a valid file named after the action and approves what was saved', () => {
     const { af, files } = setup()
-    const text = actionStarterText('new', 'outreach')
+    const text = formatActionFile(sampleAction('new', 'outreach'))
     expect(af.save(null, text)).toEqual({ ok: true, id: 'cold-outreach' })
     expect(af.save(null, text)).toEqual({ ok: true, id: 'cold-outreach-2' })
     expect(Object.keys(files).sort()).toEqual(['cold-outreach-2.md', 'cold-outreach.md'])
@@ -209,7 +210,7 @@ describe('ActionFiles: runs', () => {
   })
 
   it('a long list still runs, and the prompt tells the agent to stop at the send limit', () => {
-    const text = formatActionFile(starterAction('o', 'outreach'))
+    const text = formatActionFile(sampleAction('o', 'outreach'))
     const { af } = setup({ 'o.md': text })
     af.approve('o', text)
     const people = Array.from({ length: 25 }, (_, i) => `P${i}, p${i}@example.com`).join('\n')
@@ -222,7 +223,7 @@ describe('ActionFiles: runs', () => {
   })
 
   it('a look-only file runs as a look-only task', () => {
-    const text = formatActionFile({ ...starterAction('l', 'job'), desktop: 'look' })
+    const text = formatActionFile({ ...sampleAction('l', 'job'), desktop: 'look' })
     const { af } = setup({ 'l.md': text })
     af.approve('l', text)
     const run = af.run('l', {}, 'd')
