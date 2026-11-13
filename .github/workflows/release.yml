@@ -44,7 +44,7 @@ jobs:
       - name: Build the .dmg
         env:
           # No signing certificate on the runner; don't look for one, and never auto-publish.
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"  # ad-hoc signing ("-") still happens via package.json
         run: |
           node scripts/fetch-uv.mjs
           npx electron-vite build
