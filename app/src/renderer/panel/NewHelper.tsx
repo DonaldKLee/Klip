@@ -10,9 +10,9 @@ import { Ghost } from '../ghost/Ghost'
 import { CloseIcon } from '../shared/icons'
 
 function meta(t: Template): string {
-  const brain = PACES.find((p) => p.id === t.pace)?.name ?? 'Default'
+  const model = PACES.find((p) => p.id === t.pace)?.name ?? 'Default'
   const ask = t.lookOnly ? 'Only looks' : t.ask === 'ask_every' ? 'Asks before every step' : 'Asks before important steps'
-  return `${brain} brain · ${ask}`
+  return `${model} model · ${ask}`
 }
 
 export function NewHelper({ snap, onCreated }: { snap: AppSnapshot | null; onCreated: () => void }) {

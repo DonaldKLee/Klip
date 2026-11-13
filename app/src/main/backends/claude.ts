@@ -18,7 +18,7 @@ import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import { applyStep, parseClaudeEvent, parseJsonLine } from './events'
-import type { Backend, TurnContext, TurnHandlers } from './types'
+import type { Backend, LocalTarget, TurnContext, TurnHandlers } from './types'
 import { ephemeralArgs, ghostBrief, lead } from './types'
 
 const READ_ONLY_TOOLS = 'Read,Glob,Grep'
@@ -60,7 +60,7 @@ export function claudeArgs(ctx: TurnContext, configPath: string, mcpName: string
       : ['--permission-mode', 'dontAsk']),
     ...(ctx.skills ? [] : ['--disable-slash-commands']),
     // A model the user picked wins; otherwise the pace's alias, otherwise Claude's default.
-    ...(ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
+    ...(ctx.local ? ['--model', ctx.local.model] : ctx.model ? ['--model', ctx.model] : ctx.pace ? ['--model', PACES.find((p) => p.id === ctx.pace)!.claudeModel] : []),
     ...(ctx.ephemeral ? ephemeralArgs('claude')! : sessionId ? ['--resume', sessionId] : []),
   ]
 }
@@ -77,6 +77,28 @@ export function claudeMcpConfig(ctx: Pick<TurnContext, 'mcp' | 'servers'>): { mc
   const out: ReturnType<typeof claudeMcpConfig>['mcpServers'] = { [m.name]: { type: 'stdio', command: m.command, args: m.args, env } }
   for (const s of servers) if (s.name !== m.name) out[s.name] = { type: 'stdio', command: s.command, args: s.args, env: s.env }
   return { mcpServers: out }
+}
+
+/**
+ * The environment that points Claude Code at a model on this Mac (D71). Ollama speaks Claude's
+ * message format at its own address, so no proxy is needed. Every model role is set to the local
+ * model, so a background call (a title, a summary) cannot go looking for a cloud model; the key and
+ * login are blanked so a real one is never sent; and the switches that stop non-essential traffic
+ * are on. Pure, so a test can check there is no secret in it.
+ */
+export function claudeLocalEnv(local: LocalTarget): Record<string, string> {
+  return {
+    ANTHROPIC_BASE_URL: local.baseUrl,
+    ANTHROPIC_AUTH_TOKEN: 'ollama',
+    ANTHROPIC_API_KEY: '',
+    ANTHROPIC_DEFAULT_OPUS_MODEL: local.model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: local.model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: local.model,
+    ANTHROPIC_SMALL_FAST_MODEL: local.model,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_AUTOUPDATER: '1',
+  }
 }
 
 export class ClaudeBackend implements Backend {
@@ -128,6 +150,8 @@ export class ClaudeBackend implements Backend {
       MCP_TOOL_TIMEOUT: '150000',
       // Skills synced from the Claude app: a print-mode run waits for the list before it answers.
       ...(ctx.skills ? { CLAUDE_CODE_SYNC_SKILLS: '1' } : {}),
+      // On a model on this Mac (D71): the address, a blank key, and nothing that phones home.
+      ...(ctx.local ? claudeLocalEnv(ctx.local) : {}),
     }
 
     this.cancelled = false

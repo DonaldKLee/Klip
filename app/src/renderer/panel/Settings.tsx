@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { PEEK_EDGES, type PeekEdge } from '@shared/ghosts'
 import type { AppSnapshot, BackendId, Permissions, SessionView } from '@shared/ipc'
 import { APPROVAL_MODES } from '@shared/policy'
-import { REMOTE_FINE_PRINT, remoteStopLine } from '@shared/remote-notice'
+import { REMOTE_NOTICE_ROWS, remoteStopLine } from '@shared/remote-notice'
 import { formatAccelerator } from '../shared/describe'
 import { capitalizeLabel, describeUse, energyFor, liveUse, whenFull } from '@shared/usage'
 import { relativeTime } from '@shared/chats'
@@ -15,35 +15,38 @@ import { FACTS, spell } from '@shared/facts'
 import { Ghost } from '../ghost/Ghost'
 import { ModeIcon } from './ModeIcon'
 import { Proactive } from './Proactive'
-import { Profile } from './Profile'
 import { Routines } from './Routines'
+import { UI_NAMES } from '@shared/ui-names'
 import { VoicePage } from './VoicePage'
+import { GetLocalModelLink, LocalModelsPage } from './LocalModelsPage'
+import { suitability } from '@shared/local-models'
 import { Connections } from './Connections'
-import { BoltIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { BoltIcon, ChevronIcon, ChipIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'agent' | 'app' | 'approvals' | 'connections' | 'proactive' | 'voice' | 'mac' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'approvals' | 'connections' | 'proactive' | 'voice' | 'local' | 'mac' | 'labs'
 
-const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
-  agent: { title: 'Agent', about: 'Two parts: one agent’s own profile, then switches that apply to every agent.', Icon: GearIcon },
-  app: { title: 'AI app', about: 'The default AI app your agents think with, and how much of each app’s limit is left. An agent’s battery shows the same.', Icon: BoltIcon },
+export const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
+  agent: { title: 'General', about: 'Switches that apply to every agent.', Icon: GearIcon },
+  app: { title: 'AI app', about: 'The AI app your agents think with, and how much of each app’s limit is left.', Icon: BoltIcon },
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   connections: { title: 'Connections', about: 'Other MCP tools your agents can use. Each starts off and asks before every call unless you choose otherwise.', Icon: PlugIcon },
-  proactive: { title: 'Assistant', about: 'Klip offers a hand at a good moment, and offers your routines at the time you set. It never starts work without a tap.', Icon: SparkleIcon },
+  proactive: { title: 'Assistant', about: `Klip offers a hand at a good moment, and offers your ${UI_NAMES.scheduledMany} at the time you set. It never starts work without a tap.`, Icon: SparkleIcon },
   voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
+  local: { title: 'Local models', about: 'Run private work on a model on this Mac, so what it reads never leaves it. Optional: Klip works without one.', Icon: ChipIcon },
   mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
   labs: { title: 'Labs', about: 'Features that work but are still rough. Off until you turn them on.', Icon: CrewIcon },
 }
 
-const GROUPS: { label: string; pages: SettingsPage[] }[] = [
-  { label: 'Agents', pages: ['agent', 'app', 'approvals', 'connections'] },
-  { label: 'Klip', pages: ['proactive', 'voice', 'mac', 'labs'] },
+export const GROUPS: { label: string; pages: SettingsPage[] }[] = [
+  { label: 'Agent settings', pages: ['agent', 'app', 'approvals', 'connections'] },
+  { label: 'App', pages: ['proactive', 'voice', 'local', 'mac', 'labs'] },
 ]
 
-export function Settings({ snap, session, page, onPage, onEditRoutine }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void; onEditRoutine: (id: string | null) => void }) {
+export function Settings({ snap, session, page, onPage, onEditRoutine, onEditHabits, onOpenProfile, onOpenShortcuts }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void; onEditRoutine: (id: string | null) => void; onEditHabits: () => void; onOpenProfile: () => void; onOpenShortcuts: () => void }) {
   const top = useRef<HTMLDivElement>(null)
   const current = page ?? 'agent'
   useEffect(() => {
@@ -60,33 +63,41 @@ export function Settings({ snap, session, page, onPage, onEditRoutine }: { snap:
   const info = PAGES[current]
   return (
     <div className="prefs">
-      <nav className="prefs__nav" aria-label="Settings sections">
-        {GROUPS.map((g) => (
-          <div key={g.label} className="prefs__group">
-            <p className="prefs__group-label">{g.label}</p>
-            {g.pages.map((id) => {
-              const P = PAGES[id]
-              return (
-                <button key={id} type="button" className="prefs__item" aria-current={current === id ? 'page' : undefined} onClick={() => onPage(id)}>
-                  <P.Icon />
-                  <span>{P.title}</span>
-                  {needsAttention(id, snap) && <span className="prefs__dot" aria-label="needs attention" />}
-                </button>
-              )
-            })}
-          </div>
-        ))}
-        <p className="prefs__about">
-          <KlipLogo size={18} />
-          <span>0.1.0 · MIT</span>
-        </p>
-      </nav>
+      {/* On a wide panel this list moves into the main sidebar (SettingsNav in Panel), so the page gets the room. */}
+      <SettingsNav snap={snap} current={current} onPage={onPage} className="prefs__nav" />
       <div className="prefs__page" ref={top}>
         <h2 className="prefs__title">{info.title}</h2>
         <p className="prefs__lede">{info.about}</p>
-        <PageBody page={current} snap={snap} session={session} onEditRoutine={onEditRoutine} />
+        <PageBody page={current} snap={snap} session={session} onEditRoutine={onEditRoutine} onEditHabits={onEditHabits} onOpenProfile={onOpenProfile} onOpenShortcuts={onOpenShortcuts} onPage={onPage} />
       </div>
     </div>
+  )
+}
+
+/** The list of Settings sections: beside the page on a narrow panel, in the sidebar on a wide one. */
+export function SettingsNav({ snap, current, onPage, className }: { snap: AppSnapshot; current: SettingsPage; onPage: (p: SettingsPage) => void; className: string }) {
+  return (
+    <nav className={className} aria-label="Settings sections">
+      {GROUPS.map((g) => (
+        <div key={g.label} className="prefs__group">
+          <p className="prefs__group-label">{g.label}</p>
+          {g.pages.map((id) => {
+            const P = PAGES[id]
+            return (
+              <button key={id} type="button" className="prefs__item" aria-current={current === id ? 'page' : undefined} onClick={() => onPage(id)}>
+                <P.Icon />
+                <span>{P.title}</span>
+                {needsAttention(id, snap) && <span className="prefs__dot" aria-label="needs attention" />}
+              </button>
+            )
+          })}
+        </div>
+      ))}
+      <p className="prefs__about">
+        <KlipLogo size={18} />
+        <span>0.1.0 · MIT</span>
+      </p>
+    </nav>
   )
 }
 
@@ -99,28 +110,45 @@ function needsAttention(id: SettingsPage, snap: AppSnapshot): boolean {
   return false
 }
 
-function PageBody({ page, snap, session, onEditRoutine }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null; onEditRoutine: (id: string | null) => void }) {
+function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProfile, onOpenShortcuts, onPage }: { page: SettingsPage; snap: AppSnapshot; session: SessionView | null; onEditRoutine: (id: string | null) => void; onEditHabits: () => void; onOpenProfile: () => void; onOpenShortcuts: () => void; onPage: (p: SettingsPage | null) => void }) {
   switch (page) {
     case 'agent':
       return (
         <>
-          <h3 className="ihead ihead--scope">{session ? `Just ${session.name}` : 'This agent'}</h3>
-          <p className="scope-note">
-            Name, color, role and how this one agent works. Other agents keep their own{snap.sessions.length > 1 ? '. Pick one to edit it.' : '.'}
-          </p>
-          {snap.sessions.length > 1 && (
-            <div className="prefs__agents" role="radiogroup" aria-label="Agent to edit">
-              {snap.sessions.map((s) => (
-                <button key={s.id} type="button" role="radio" aria-checked={s.id === session?.id} className="prefs__agent" onClick={() => void window.kirogo.selectGhost(s.id)}>
-                  <Ghost look={s.look} status={s.ghost.status} costume={null} size={22} badge={false} />
-                  {s.name}
+          {/* One agent's name, look and role are edited in one place: its profile. */}
+          <ul className="ilist">
+            {snap.sessions.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  className="irow irow--nav"
+                  onClick={() => {
+                    if (s.id !== session?.id) void window.kirogo.selectGhost(s.id)
+                    onOpenProfile()
+                  }}
+                >
+                  <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} size={28} badge={false} />
+                  <span className="irow__text">
+                    <span className="irow__label">{s.name}’s profile</span>
+                    <span className="irow__help">Name, color, role, AI app and model, and when it asks you.</span>
+                  </span>
+                  <ChevronIcon />
                 </button>
-              ))}
-            </div>
-          )}
-          <Profile snap={snap} session={session} />
+              </li>
+            ))}
+            <li>
+              <button type="button" className="irow irow--nav" onClick={onOpenShortcuts}>
+                <span className="irow__text">
+                  <span className="irow__label">Keyboard shortcuts</span>
+                  <span className="irow__help">
+                    {snap.shortcuts.quickBar ? `${formatAccelerator(snap.shortcuts.quickBar)} opens Klip from any app. ` : ''}Every shortcut, and which ones work. Also ⌘/.
+                  </span>
+                </span>
+                <ChevronIcon />
+              </button>
+            </li>
+          </ul>
           <h3 className="ihead ihead--section ihead--scope">All agents</h3>
-          <p className="scope-note">These switches apply to every agent{snap.sessions.length > 1 ? `, not only ${session?.name ?? 'the one above'}` : ''}.</p>
           <ul className="ilist">
             <li className="irow">
               <span className="irow__text">
@@ -168,15 +196,17 @@ function PageBody({ page, snap, session, onEditRoutine }: { page: SettingsPage; 
     case 'connections':
       return <Connections snap={snap} />
     case 'proactive':
-      return <TipsPage snap={snap} onEditRoutine={onEditRoutine} />
+      return <TipsPage snap={snap} onEditRoutine={onEditRoutine} onEditHabits={onEditHabits} onOpenLocal={() => onPage('local')} />
     case 'voice':
       return <VoicePage snap={snap} />
+    case 'local':
+      return <LocalModelsPage snap={snap} />
     case 'mac':
       return (
         <>
           <PermissionsPage snap={snap} />
           <h3 className="ihead ihead--section">Privacy</h3>
-          <DataPage session={session} />
+          <DataPage session={session} snap={snap} onOpenLocal={() => onPage('local')} />
         </>
       )
     case 'labs':
@@ -263,11 +293,16 @@ function SkillsRow({ snap }: { snap: AppSnapshot }) {
   )
 }
 
-/** The assistant: Suggestions (what Klip offers, as choices), then Routines (what you set up, and the rules behind the suggestions). */
-// Coming back from the routine editor lands on Routines again, not on Suggestions.
+/** The assistant: Suggestions (what Klip offers, as choices), then Scheduled (routine files, and the rules behind the suggestions). */
+// Coming back from the routine editor lands on Scheduled again, not on Suggestions.
 let lastTab: 'tips' | 'routines' = 'tips'
 
-function TipsPage({ snap, onEditRoutine }: { snap: AppSnapshot; onEditRoutine: (id: string | null) => void }) {
+/** Open the Assistant page on Scheduled next time, as after Schedule it on a Routine. */
+export function openScheduledTab(): void {
+  lastTab = 'routines'
+}
+
+function TipsPage({ snap, onEditRoutine, onEditHabits, onOpenLocal }: { snap: AppSnapshot; onEditRoutine: (id: string | null) => void; onEditHabits: () => void; onOpenLocal: () => void }) {
   const [tab, setTabState] = useState<'tips' | 'routines'>(lastTab)
   const setTab = (t: 'tips' | 'routines') => {
     lastTab = t
@@ -289,12 +324,12 @@ function TipsPage({ snap, onEditRoutine }: { snap: AppSnapshot; onEditRoutine: (
       >
         {(['tips', 'routines'] as const).map((id) => (
           <button key={id} type="button" role="tab" id={`tips-tab-${id}`} aria-selected={tab === id} aria-controls="tips-panel" tabIndex={tab === id ? 0 : -1} className="tabs__tab" onClick={() => setTab(id)}>
-            {id === 'tips' ? 'Suggestions' : 'Routines'}
+            {id === 'tips' ? 'Suggestions' : UI_NAMES.scheduled}
           </button>
         ))}
       </div>
       <div id="tips-panel" role="tabpanel" aria-labelledby={`tips-tab-${tab}`}>
-        {tab === 'tips' ? <Proactive snap={snap} onOpenRoutines={() => setTab('routines')} /> : <Routines snap={snap} onEdit={onEditRoutine} />}
+        {tab === 'tips' ? <Proactive snap={snap} onOpenRoutines={() => setTab('routines')} onOpenLocal={onOpenLocal} onEditHabits={onEditHabits} /> : <Routines snap={snap} onEdit={onEditRoutine} />}
       </div>
     </>
   )
@@ -394,9 +429,19 @@ function PermissionsPage({ snap }: { snap: AppSnapshot }) {
           </button>
         </div>
       )}
-      <h3 className="ihead ihead--section">Fine print</h3>
+      <h3 className="ihead ihead--section">Before you let an agent use your Mac</h3>
       <div className="fineprint">
-        <p>{REMOTE_FINE_PRINT}</p>
+        {/* The three points as headlines; each one's detail is a click away. */}
+        <ul className="fineprint__points">
+          {REMOTE_NOTICE_ROWS.map((r) => (
+            <li key={r.id} data-warn={r.warn || undefined}>
+              <details className="learnmore learnmore--title">
+                <summary>{r.title}</summary>
+                <p>{r.body}</p>
+              </details>
+            </li>
+          ))}
+        </ul>
         <p>{remoteStopLine(snap.shortcuts.stopAll ? formatAccelerator(snap.shortcuts.stopAll) : null)}</p>
         {snap.remoteNoticeSeen && (
           <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.setRemoteNoticeSeen(false)}>
@@ -437,7 +482,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
           Paused while Full access is on.
         </p>
       ) : (
-        <p className="pagefoot__note">For every agent set to “Same as Settings”. An agent can ask more in its own profile.</p>
+        <p className="pagefoot__note">For every agent set to “Default”. An agent can ask more in its own profile.</p>
       )}
 
       <h3 className="ihead">Skip approvals</h3>
@@ -602,7 +647,8 @@ function SafetyPage({ abortMs }: { abortMs: number[] }) {
   )
 }
 
-function DataPage({ session }: { session: SessionView | null }) {
+function DataPage({ session, snap, onOpenLocal }: { session: SessionView | null; snap: AppSnapshot; onOpenLocal: () => void }) {
+  const usable = snap.local.available.models.filter((m) => suitability(m, { tools: true, vision: false }).ok)
   const [confirm, setConfirm] = useState(false)
   const [clearing, setClearing] = useState(false)
   const name = session?.name ?? 'this agent'
@@ -621,6 +667,12 @@ function DataPage({ session }: { session: SessionView | null }) {
         <li className="irow irow--fact">
           <span className="irow__label">Stays on this Mac</span>
           <span className="irow__help">Chats and a log of agents’ actions. Typed text is logged only as a character count.</span>
+        </li>
+        <li className="irow irow--fact">
+          <span className="irow__label">Sent to your AI app</span>
+          <span className="irow__help">What an agent reads when it looks: the text and controls on your screen, and pages and documents it reads. An image of your screen goes only after you say yes, once per task. Your AI app sends it on to its company.{' '}
+            {usable.length > 0 ? `Private work runs on ${usable[0]!.name}, on this Mac, and never leaves it.` : <GetLocalModelLink onOpen={onOpenLocal}>Get a local model, so it never leaves your Mac</GetLocalModelLink>}
+          </span>
         </li>
         <li className="irow irow--fact">
           <span className="irow__label">Never saved</span>

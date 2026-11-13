@@ -53,6 +53,8 @@ MAX_CAPTION_CHARS = 80
 POINT_GLIDE_MIN_S = 0.4
 NOTE_FORMATS = ('md', 'txt')
 MAX_SCROLL = 25
+# A text-only look that finds fewer controls than this suggests the app draws its own UI.
+THIN_TREE = 6
 # A read is shown as a scan: the ghost sweeps the window being read. Even a quick read stays on screen this long, so it can be seen.
 SCAN_MIN_S = 0.6
 SCAN_PROGRESS_MIN_S = 0.12
@@ -280,12 +282,16 @@ class Actuator:
             "app": app.name if app else None,
             **({"note": away} if away else {}),
             "screenshot_size": [image.width_px, image.height_px],
-            "coordinates": "All boxes and x/y values are pixels in this screenshot. box is [x, y, width, height].",
+            "screenshot": "attached" if include_screenshot else "none: this look is text only, so no image of the screen was taken or sent",
+            "coordinates": ("All boxes and x/y values are pixels in this screenshot. " if include_screenshot else "All boxes and x/y values are pixels in the screen image Klip uses (no image was taken). ") + "box is [x, y, width, height].",
             "more": "Only what is visible is listed. A ScrollArea shows how far along it is and which ways it can still move: scroll it by passing its element_id. To READ a long page or file, do not scroll: use read_page with all_text=true (web pages) or read_document (PDF, Word, text files in the front window). The instructions list more ways.",
             "elements": [e.to_model() for e in elements],
             # Did the last step work, and what next? Escalating advice when nothing has changed (core/progress.py).
             "progress": self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None),
         }
+        if not include_screenshot and len(elements) < THIN_TREE:
+            # Text only is the default, so nothing is sent that the task does not need. Say how to get more when the tree is thin.
+            summary["text_only_hint"] = "Few controls were found. If you need to see the screen (a canvas, an image, a custom-drawn app), call observe_screen with include_screenshot=true. Klip asks the user first, once per task."
         return Observation(summary=summary, jpeg=jpeg)
 
     def read_page(self, all_text: bool = False, offset: int = 0) -> dict[str, Any]:

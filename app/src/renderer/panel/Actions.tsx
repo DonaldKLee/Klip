@@ -1,16 +1,20 @@
 /**
- * Actions (docs/17-actions.md): saved instructions you run with one click. One row each: the
- * name, one line about it, and Run now, Edit and Delete. A file that is new or was changed
- * outside Klip shows Review instead of Run now. Main checks everything; nothing here is trusted.
+ * Routines in the UI (D68); action files in code (docs/17-actions.md): saved instructions you run
+ * with one click. One row each: the name, one line about it, and Run now, Edit, Schedule it and
+ * Delete. A file that is new or was changed outside Klip shows Review instead of Run now. Schedule
+ * it copies the file into Scheduled (routine files) at a time picked here; the copy waits there
+ * for the user's review. Main checks everything; nothing here is trusted.
  */
 
 import { useEffect, useState } from 'react'
 import { ACTION_STARTERS, type StarterKind } from '@shared/action-file'
 import type { ActionFileView, AppSnapshot } from '@shared/ipc'
+import { UI_NAMES } from '@shared/ui-names'
 import { ActionRunForm, actionAgents, defaultActionAgent, needsRunBox } from '../shared/ActionRunForm'
 import { PlayIcon, PlusIcon } from '../shared/icons'
+import { runsKey, useLastRuns } from '../shared/useLastRuns'
 
-export function Actions({ snap, onEdit, onStarted, runFirst }: { snap: AppSnapshot | null; onEdit: (id: string | null, starter?: StarterKind | null) => void; onStarted: () => void; runFirst?: string | null }) {
+export function Actions({ snap, onEdit, onStarted, onReviewScheduled, runFirst }: { snap: AppSnapshot | null; onEdit: (id: string | null, starter?: StarterKind | null) => void; onStarted: () => void; onReviewScheduled: (id: string) => void; runFirst?: string | null }) {
   const [picking, setPicking] = useState(false)
   // The folder changes in other programs too: look again now, when Klip comes to the front, and every 2 seconds while this is open.
   useEffect(() => {
@@ -23,6 +27,7 @@ export function Actions({ snap, onEdit, onStarted, runFirst }: { snap: AppSnapsh
       window.removeEventListener('focus', look)
     }
   }, [])
+  const lastRuns = useLastRuns(snap?.actions.files.map((f) => f.id) ?? [], snap ? runsKey(snap.sessions) : '')
   if (!snap) return <div className="actions" aria-busy="true" />
   const files = snap.actions.files
   const empty = files.length === 0
@@ -33,26 +38,26 @@ export function Actions({ snap, onEdit, onStarted, runFirst }: { snap: AppSnapsh
         <p className="routines__lede">Saved tasks you run with one click. Sends go through your usual approvals.</p>
         {!empty && (
           <button type="button" className="btn btn--primary btn--small" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
-            <PlusIcon /> New action
+            <PlusIcon /> {UI_NAMES.newRoutine}
           </button>
         )}
       </div>
       {noAgent && (
         <p className="section__note" role="status">
-          <strong>No agent can run these yet.</strong> {snap.sessions.length === 0 ? 'Make an agent first.' : 'Their AI app saves every chat, and actions run off the record. Pick another AI app in an agent’s profile.'}
+          <strong>No agent can run these yet.</strong> {snap.sessions.length === 0 ? 'Make an agent first.' : `Their AI app saves every chat, and ${UI_NAMES.routines.toLowerCase()} run off the record. Pick another AI app in an agent’s profile.`}
         </p>
       )}
       {(empty || picking) && <Starters empty={empty} onPick={(k) => onEdit(null, k)} />}
       {!empty && (
         <ul className="rlist">
           {files.map((f) => (
-            <ActionRow key={f.id} snap={snap} f={f} onEdit={onEdit} onStarted={onStarted} openRun={runFirst === f.id} />
+            <ActionRow key={f.id} snap={snap} f={f} lastRun={lastRuns.get(f.id) ?? null} onEdit={onEdit} onStarted={onStarted} onReviewScheduled={onReviewScheduled} openRun={runFirst === f.id} />
           ))}
         </ul>
       )}
       {snap.actions.dir && (
         <button type="button" className="linkbtn routines__folder" onClick={() => void window.kirogo.openActionsFolder()}>
-          Show the folder
+          Show the folder in Finder
         </button>
       )}
     </div>
@@ -65,7 +70,7 @@ function Starters({ empty, onPick }: { empty: boolean; onPick: (kind: StarterKin
     <div className="astart" role="group" aria-label="Start from">
       {empty && (
         <p className="astart__lede">
-          <strong>No actions yet.</strong> Pick a starter, change it to fit you, and save it.
+          <strong>No {UI_NAMES.routines.toLowerCase()} yet.</strong> Pick a starter, change it to fit you, and save it.
         </p>
       )}
       <ul className="astart__list">
@@ -82,9 +87,12 @@ function Starters({ empty, onPick }: { empty: boolean; onPick: (kind: StarterKin
   )
 }
 
-function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot; f: ActionFileView; onEdit: (id: string) => void; onStarted: () => void; openRun: boolean }) {
+function ActionRow({ snap, f, lastRun, onEdit, onStarted, onReviewScheduled, openRun }: { snap: AppSnapshot; f: ActionFileView; lastRun: string | null; onEdit: (id: string) => void; onStarted: () => void; onReviewScheduled: (id: string) => void; openRun: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [running, setRunning] = useState(openRun)
+  const [scheduling, setScheduling] = useState(false)
+  // The scheduled copy just made: its id, so the row can offer to review it.
+  const [copied, setCopied] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const review = f.status === 'new' || f.status === 'changed'
   const line = f.status === 'invalid' ? (f.error ?? 'Klip can’t use this file. Open it to fix it.') : f.status === 'new' ? 'Not approved yet. Review it to run it.' : f.status === 'changed' ? 'Changed outside Klip. Review it to run it.' : f.line
@@ -96,9 +104,12 @@ function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot;
     }
   }
   const runNow = async () => {
-    if (needsRunBox(f)) return setRunning((r) => !r)
+    if (needsRunBox(f)) {
+      setScheduling(false)
+      return setRunning((r) => !r)
+    }
     const agent = defaultActionAgent(snap)
-    if (!agent) return setError(snap.sessions.length === 0 ? 'Make an agent first.' : 'None of your agents can run an action. Pick another AI app in an agent’s profile.')
+    if (!agent) return setError(snap.sessions.length === 0 ? 'Make an agent first.' : `None of your agents can run ${UI_NAMES.aRoutine}. Pick another AI app in an agent’s profile.`)
     const r = await window.kirogo.runActionFile(f.id, {}, agent.id)
     setError(r.ok ? null : r.error)
     if (r.ok) onStarted()
@@ -113,6 +124,7 @@ function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot;
         <p className="rrow__desc" data-bad={f.status === 'invalid' || undefined} title={line}>
           {line}
         </p>
+        {lastRun && <p className="rrow__last">{lastRun}</p>}
       </div>
       <div className="rrow__actions">
         {f.status === 'ready' && (
@@ -123,6 +135,19 @@ function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot;
         <button type="button" className="btn btn--secondary btn--small" onClick={() => onEdit(f.id)}>
           {review ? 'Review' : f.status === 'invalid' ? 'Fix' : 'Edit'}
         </button>
+        {f.status === 'ready' && (
+          <button
+            type="button"
+            className="btn btn--secondary btn--small"
+            aria-expanded={scheduling}
+            onClick={() => {
+              setScheduling((s) => !s)
+              setRunning(false)
+            }}
+          >
+            {UI_NAMES.scheduleIt}
+          </button>
+        )}
         {!deleting && (
           <button type="button" className="linkbtn" onClick={() => setDeleting(true)} aria-label={`Delete ${f.name}`}>
             Delete
@@ -151,6 +176,31 @@ function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot;
           </button>
         </p>
       )}
+      {scheduling && f.status === 'ready' && (
+        <div className="rrow__run">
+          <SchedulePicker
+            f={f}
+            onCancel={() => setScheduling(false)}
+            onDone={(id) => {
+              setScheduling(false)
+              setCopied(id)
+            }}
+          />
+        </div>
+      )}
+      {copied && (
+        <p className="rrow__done" role="status">
+          <span>
+            Added to {UI_NAMES.scheduled}. It runs only after you review it.
+          </span>
+          <button type="button" className="linkbtn" onClick={() => onReviewScheduled(copied)} autoFocus>
+            Review now
+          </button>
+          <button type="button" className="linkbtn" onClick={() => setCopied(null)}>
+            OK
+          </button>
+        </p>
+      )}
       {running && f.status === 'ready' && (
         <div className="rrow__run">
           <ActionRunForm snap={snap} action={f} onCancel={() => setRunning(false)} onStarted={onStarted} />
@@ -162,5 +212,105 @@ function ActionRow({ snap, f, onEdit, onStarted, openRun }: { snap: AppSnapshot;
         </p>
       )}
     </li>
+  )
+}
+
+const OFTEN = [
+  ['weekdays', 'Every weekday'],
+  ['daily', 'Every day'],
+  ['weekly', 'Every week on'],
+  ['on-wake', 'When I’m back at my Mac'],
+] as const
+type Often = (typeof OFTEN)[number][0]
+const DAYS = [
+  ['mon', 'Monday'],
+  ['tue', 'Tuesday'],
+  ['wed', 'Wednesday'],
+  ['thu', 'Thursday'],
+  ['fri', 'Friday'],
+  ['sat', 'Saturday'],
+  ['sun', 'Sunday'],
+] as const
+
+/** The schedule line the picker stands for, in the routine-file format main parses again (`weekdays 09:00`). */
+function scheduleLine(often: Often, day: string, at: string): string {
+  return often === 'on-wake' ? 'on-wake' : often === 'weekly' ? `weekly ${day} ${at}` : `${often} ${at}`
+}
+
+/** Schedule it: when to run the copy. Esc or Cancel closes it; nothing is saved until Add. */
+function SchedulePicker({ f, onCancel, onDone }: { f: ActionFileView; onCancel: () => void; onDone: (id: string) => void }) {
+  const [often, setOften] = useState<Often>('weekdays')
+  const [day, setDay] = useState('mon')
+  const [at, setAt] = useState('09:00')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const id = `sched-${f.id}`
+  const add = async () => {
+    if (busy) return
+    setBusy(true)
+    const r = await window.kirogo.scheduleActionFile(f.id, scheduleLine(often, day, at))
+    setBusy(false)
+    if (r.ok) onDone(r.id)
+    else setError(r.error)
+  }
+  return (
+    <form
+      className="arun rsched"
+      aria-label={`Schedule ${f.name}`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        void add()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onCancel()
+        }
+      }}
+    >
+      <p className="arun__lede">Klip adds a copy to {UI_NAMES.scheduled} and offers it then. This one stays here.</p>
+      <div className="rsched__row">
+        <label className="sr-only" htmlFor={`${id}-often`}>
+          How often
+        </label>
+        <select id={`${id}-often`} className="select" value={often} autoFocus onChange={(e) => setOften(e.target.value as Often)}>
+          {OFTEN.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {often === 'weekly' && (
+          <select className="select" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day">
+            {DAYS.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+        {often !== 'on-wake' && (
+          <>
+            <span className="rsched__at" aria-hidden="true">
+              at
+            </span>
+            <input type="time" className="select" value={at} required onChange={(e) => setAt(e.target.value)} aria-label="Time" />
+          </>
+        )}
+      </div>
+      {error && (
+        <p className="rrow__error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="arun__actions">
+        <button type="button" className="btn btn--secondary btn--small" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn--primary btn--small" disabled={busy || (often !== 'on-wake' && !/^\d{2}:\d{2}$/.test(at))}>
+          Add to {UI_NAMES.scheduled}
+        </button>
+      </div>
+    </form>
   )
 }

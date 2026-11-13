@@ -7,6 +7,7 @@ import type { LookId, PeekEdge } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
 import type { ApprovalMode, HelperAsk } from './policy'
 import type { ActivityState } from './activity'
+import type { Availability, PrivacyKind, RouteChoice, Routes } from './local-models'
 import type { HeldBack } from './assistant-status'
 import type { ProactiveSettings, Wander } from './nudge'
 import type { WipeReason } from './privacy'
@@ -56,6 +57,23 @@ export interface NoteRef {
   taskId: string
   name: string
   bytes: number
+}
+
+export interface LocalInstallView {
+  name: string
+  step: 'downloading' | 'preparing' | 'done' | 'error'
+  /** 0 to 1 while downloading and the server says how much; otherwise null. */
+  fraction: number | null
+  message: string | null
+}
+
+export interface LocalView {
+  available: Availability
+  routes: Routes
+  model: string | null
+  install: LocalInstallView | null
+  /** When Klip last asked Ollama; null until it has. */
+  checkedAt: number | null
 }
 
 export interface ChatMessage {
@@ -264,6 +282,8 @@ export interface AppSnapshot {
   peekEdge: PeekEdge
   /** The user ticked "Don't show this again" on the Remote control notice. */
   remoteNoticeSeen: boolean
+  /** Models on this Mac (docs/22, D71): what is installed, which kinds of work use one, and a download in progress. */
+  local: LocalView
   crew: CrewJobView[]
   /** The global shortcuts that work, as Electron accelerators (null if taken by another app). */
   shortcuts: { quickBar: string | null; dictate: string | null; panel: string | null; hideAll: string | null; stopAll: string | null; pause: string | null; pauseAgents: string | null }
@@ -305,6 +325,60 @@ export interface NudgeView {
   expiresAt: number
   /** The routine's trigger in plain words, from stored text only. */
   why: string
+  /** Set when this bubble is a habit offer (D68): what "Why am I seeing this?" shows. Choices are [accept, Not now, Never here]. */
+  habit?: HabitOfferView
+}
+
+/** How the user answers a habit offer: Run now or Make a Routine, Not now, Never here, or put it away (Less often). */
+export type HabitAnswer = 'accept' | 'later' | 'never' | 'dismiss'
+
+export interface HabitOfferView {
+  /** The offer's key, also its preference-memory id: `habit-<routine id>` or `habit-h-1234`. */
+  offerId: string
+  kind: 'run' | 'make'
+  /** The Routine a run offer would run. */
+  routineId: string | null
+  signal: 'copy_loop' | 'similar_request' | 'app_pair' | null
+  /** The one log summary behind the offer, for "Why am I seeing this?". */
+  whyLine: string
+  /** 0 to 1 for a run offer; null for Make a Routine. */
+  confidence: number | null
+}
+
+/** What Make a Routine opens in the Routine editor. Built without a model; nothing is saved until Save. */
+export interface HabitDraft {
+  offerId: string
+  text: string
+  signal: 'copy_loop' | 'similar_request' | 'app_pair'
+  /** "Write it for me" can still be pressed for this draft (one task per tap). */
+  canWrite: boolean
+}
+
+export interface HabitsPactView {
+  version: number
+  title: string
+  /** Exactly what the log holds. */
+  logged: readonly string[]
+  /** What is never recorded. */
+  never: readonly string[]
+  /** The site watch list: the only site names ever written down. */
+  sites: readonly string[]
+  where: string
+}
+
+export interface HabitsState {
+  on: boolean
+  pactAccepted: boolean
+  /** The menu-bar Pause is on: nothing is logged and no offer is made. */
+  paused: boolean
+  pact: HabitsPactView
+  counts: { records: number; runs: number; offers: number; habits: number; tombstones: number; badLines: number }
+  /** The `updated:` stamp of habits.md (`2026-11-16 09:30`), or null. */
+  lastUpdated: string | null
+  filePath: string
+  folderPath: string
+  /** Why habits.md can't be read or written, naming its line. While set, no offer is made. */
+  fileError: string | null
 }
 
 /** How the user put a nudge away. */
@@ -557,6 +631,19 @@ export interface KiroGoApi {
   setPeekEdge(edge: PeekEdge): Promise<void>
   /** Remember (or forget) that the Remote control notice need not be shown again. Informational only; it gates nothing. */
   setRemoteNoticeSeen(seen: boolean): Promise<void>
+  /** Ask Ollama what is installed (on this Mac only). */
+  refreshLocalModels(): Promise<void>
+  /** Which kind of work runs where. The caller shows the warning before sending a private kind to the AI app. */
+  setLocalRoute(kind: PrivacyKind, choice: RouteChoice): Promise<void>
+  /** The local model Klip uses; null lets Klip pick. */
+  setLocalModel(name: string | null): Promise<void>
+  /** Download a model from Ollama's library, then make it ready. Only the user's Download click gets here. */
+  installLocalModel(name: string): Promise<{ ok: true } | { ok: false; error: string }>
+  cancelLocalInstall(): Promise<void>
+  /** Make Klip's copy of an installed model with a bigger memory window. */
+  prepareLocalModel(name: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Open Ollama's download page, or the Ollama app. */
+  openOllama(what: 'download' | 'app'): Promise<void>
   /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */
   startDictation(): Promise<void>
   stopDictation(): Promise<void>
@@ -604,6 +691,34 @@ export interface KiroGoApi {
   deleteActionFile(id: string): Promise<{ ok: true } | { ok: false; error: string }>
   runActionFile(id: string, answers: Record<string, string>, agentId?: string): Promise<{ ok: true } | { ok: false; error: string }>
   openActionsFolder(): Promise<void>
+  /**
+   * Schedule it (D68): copy an action file into the routines folder with `schedule` (`weekdays 09:00`, `on-wake`, …).
+   * The copy starts as a new routine file to review; the action stays. Returns the new file's id.
+   */
+  scheduleActionFile(id: string, schedule: string): Promise<{ ok: true; id: string } | { ok: false; error: string }>
+  /**
+   * Habit memory (D68, docs/20-habit-memory.md). Panel only; each is checked again in main and none
+   * is reachable from the bridge or an agent CLI. `setHabitsOn(true)` means the user accepted the pact
+   * shown from `habitsState().pact`; `setHabitsOn(false)` is refused with `confirm: true` until it is
+   * called again with `confirmed` true, and then deletes the log, habits.md and the tombstones.
+   */
+  habitsState(): Promise<HabitsState>
+  setHabitsOn(on: boolean, confirmed?: boolean): Promise<{ ok: true; state: HabitsState } | { ok: false; error: string; confirm?: true }>
+  /** Deletes the log, habits.md and the tombstones at once. Habit memory stays on. */
+  forgetEverything(): Promise<{ ok: true; state: HabitsState }>
+  forgetTheForgotten(): Promise<{ ok: true } | { ok: false; error: string; line: number | null }>
+  readHabits(): Promise<{ ok: true; text: string; path: string } | { ok: false; error: string; line: number | null }>
+  /** Save the editor's habits.md. Returns the file as Klip wrote it back (its own sections regenerated). */
+  saveHabits(text: string): Promise<{ ok: true; text: string } | { ok: false; error: string; line: number | null }>
+  openHabitsFolder(): Promise<void>
+  /** Answer the habit offer in `nudgeId` (the bubble's `NudgeView.id`). The bubble's own buttons use chooseNudge/dismissNudge. */
+  answerOffer(nudgeId: string, answer: HabitAnswer): Promise<{ ok: true } | { ok: false; error: string }>
+  /** "Write it for me" in the editor Make a Routine opened: one agent task that drafts the file. Needs this tap. */
+  writeRoutineForMe(offerId: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** "Last run Mon 9:04 from the quick bar, in Gmail." for a Routine id, or `file-<id>` for a Scheduled file. Null with no run logged. */
+  routineLastRun(routineId: string): Promise<string | null>
+  /** Make a Routine was tapped: open the Routine editor with this text. Nothing is saved until Save. */
+  onHabitDraft(listener: (draft: HabitDraft) => void): () => void
   /**
    * Connections (D65): the user's own MCP servers. Renderer IPC only, each checked again in main;
    * nothing on the bridge reaches these, so an agent can't add, turn on or approve a server.

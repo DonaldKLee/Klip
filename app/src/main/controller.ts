@@ -60,6 +60,7 @@ import { AgentHooks, type HookAgent } from './proactive/hooks'
 import { OffRecordChats } from './proactive/off-record'
 import { RoutineFiles, realRoutineFs } from './routine-files'
 import { ActionFiles } from './action-files'
+import { scheduleAction } from './schedule-it'
 import { McpServers, type Sealer } from './mcp-servers'
 import { gateMcpCall, type GateAnswer, type McpCall, type McpGateHost } from './mcp-gate'
 import { argsLength, launchServers, parseClaudeToolName } from '@shared/mcp-connections'
@@ -69,11 +70,19 @@ import { SensorHost } from './proactive/sensor-host'
 import { SignalWatcher } from './proactive/signals'
 import { StepRunner, realEffects } from './proactive/steps'
 import { ProactiveService } from './proactive/service'
+import { HabitService } from './habits/service'
+import { realHabitDisk } from './habits/disk'
+import { seedRecords, seedRoutine } from './habits/seed'
+import type { RunWhy } from '@shared/habits'
+import { recipeIdOf } from '@shared/routine-file'
 import { UsageMonitor } from './usage'
 import { estimateTokens } from '@shared/text-budget'
 import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature } from '@shared/token-ledger'
 import { MenuBar } from './tray'
 import { Windows } from './windows'
+import { Ollama, OLLAMA_URL } from './ollama'
+import { BLOCKED_WORDS, NO_LOCAL, NOTICE_WORDS, OLLAMA_DOWNLOAD_URL, isModelName, isPrivacyKind, isRouteChoice, kindOf, need as localNeed, parseLocalPrefs, resolveRoute, type Availability, type LocalPrefs } from '@shared/local-models'
+import type { LocalInstallView, LocalView } from '@shared/ipc'
 import { IdleWatch } from './idle'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import { createPracticeKit, type PracticeKit } from './practice'
@@ -174,6 +183,13 @@ export class Controller {
   private looks: RememberedLooks
   private allHidden: boolean
   private remoteNoticeSeen: boolean
+  /** Models on this Mac (D71). Asked of Ollama on loopback only; never persisted, since it is a fact about the machine. */
+  private ollama = new Ollama()
+  private local: Availability = NO_LOCAL
+  private localCheckedAt: number | null = null
+  private localPrefs: LocalPrefs
+  private localInstall: LocalInstallView | null = null
+  private installAbort: AbortController | null = null
   /** The corner the ghosts rest in. */
   private dock: Dock = { side: 'right', displayId: null }
   /** The screen edge resting agents tuck into, head first. */
@@ -204,6 +220,8 @@ export class Controller {
   private jobListeners = new Set<() => void>()
   /** Proactive mode: nudges from what the user is doing. Its context is memory only. */
   readonly proactive: ProactiveService
+  /** Habit memory (D68): off until the user accepts its pact. Only panel IPC reaches it. */
+  readonly habits: HabitService
   private offRecord: OffRecordChats
   private routineFiles: RoutineFiles
   /** Saved actions run with Run now (docs/17-actions.md). Only the user's clicks reach these. */
@@ -247,6 +265,9 @@ export class Controller {
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
     this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
+    this.localPrefs = parseLocalPrefs(this.store.get<unknown>('localModels', null))
+    // Ask once at start-up, without waiting: a task that starts before the answer simply uses the AI app.
+    void this.refreshLocalModels()
     const savedPeek = this.store.get<unknown>('peek', null)
     if (isPeek(savedPeek)) this.peek = savedPeek
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
@@ -341,13 +362,42 @@ export class Controller {
     this.routineFiles = new RoutineFiles(join(data, 'routines'), this.store, realRoutineFs, () => Date.now(), () => this.emit())
     this.actionFiles = new ActionFiles(join(data, 'actions'), this.store, realRoutineFs, () => this.emit())
     this.mcp = new McpServers(this.store, keychainSealer, () => this.emit())
+    this.habits = new HabitService({
+      store: this.store,
+      disk: realHabitDisk,
+      dir: join(data, 'habits'),
+      now: () => Date.now(),
+      paused: () => this.proactive?.isPaused() ?? false,
+      routines: () => {
+        const actions = this.actionFiles.views()
+        const names = new Map<string, string>(actions.map((a) => [a.id, a.name]))
+        for (const r of this.routineFiles.views(localClock(Date.now()).date)) names.set(recipeIdOf(r.id), r.name)
+        // Run now on an offer runs with no answers, so a Routine that asks questions is never offered.
+        return { runnable: actions.filter((a) => a.status === 'ready' && a.inputs.length === 0).map((a) => ({ id: a.id })), names }
+      },
+      chatHistory: (since) => this.store.userMessagesSince(since),
+      chatMessage: (chatId, at) => this.store.userMessageNear(chatId, at),
+      runRoutine: (id) => this.runActionFile(id, {}, this.proactive.helper() ?? undefined, 'offer'),
+      draftTask: (display, prompt) => this.startDraftTask(display, prompt),
+      showDraft: (draft) => {
+        this.windows.showPanel(true)
+        this.windows.panel?.webContents.send(CH.habitDraft, draft)
+      },
+      emit: () => this.emit(),
+      log: (code) => console.warn(`habits: ${code}`),
+    })
     this.proactive = new ProactiveService({
       store: this.store,
+      habits: this.habits,
       routineFiles: this.routineFiles,
       signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
       steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
       offRecord: {
-        available: (id) => this.offRecord.available(this.sessions.get(id)?.record.backend ?? this.setup.selected),
+        available: (id) => {
+          const agent = this.sessions.get(id)?.record.backend ?? this.setup.selected
+          // An offer is not made when Local only is on for offers and nothing local can run it (D71).
+          return this.offRecord.available(agent) && resolveRoute('offers', this.localPrefs.routes, this.local, agent, localNeed('offers', true), this.localPrefs.model).where !== 'blocked'
+        },
         start: (id, display, prompt, opts) => this.startProactiveTask(id, display, prompt, opts),
         all: () => this.offRecord.all(),
         wipe: () => this.offRecord.wipe(),
@@ -530,9 +580,13 @@ export class Controller {
     const remembered = pickIdentity(taken, this.looks, Math.random)
     if (!remembered) return null
     const t = template(templateId)
+    // A new agent starts with Remote control off: it looks and points until the user lets it use
+    // the mouse and keyboard, from the offer under its first reply that needs them ("Show the
+    // action before it happens"). An agent remembered from before keeps what it had.
+    const isNew = this.looks[remembered.look] === undefined
     const identity = t
-      ? { ...remembered, template: t.id, role: t.role, personality: { pace: t.pace, traits: [...t.traits] }, ask: t.ask, lookOnly: t.lookOnly, model: null }
-      : remembered
+      ? { ...remembered, template: t.id, role: t.role, personality: { pace: t.pace, traits: [...t.traits] }, ask: t.ask, lookOnly: t.lookOnly || isNew, model: null }
+      : { ...remembered, lookOnly: remembered.lookOnly || isNew }
     // Only the first helper floats on the desktop until the user shows another.
     const s = this.addSession({ id: randomUUID(), ...identity, hidden: this.sessions.size > 0, createdAt: Date.now() })
     if (this.isReady()) s.reduce({ type: 'backend.ready' })
@@ -669,6 +723,10 @@ export class Controller {
     await this.recheckSetup()
     // Sensing needs the desktop tools, which setup just found.
     this.proactive.start()
+    // Habit memory: habits.md in step with the log, and in development a seeded history (KLIP_HABITS_SEED, never packaged).
+    const seed = seedRoutine(process.env, app.isPackaged)
+    if (seed) this.habits.requestSeed(() => seedRecords(Date.now(), seed))
+    this.habits.start()
     if (!this.isReady() || this.setup.permissions === null) this.windows.showPanel(true)
     // Permissions granted in System Settings show up without pressing Check again.
     // Usage limits move as helpers work (and in the user's own CLI sessions): check every ten minutes.
@@ -737,6 +795,7 @@ export class Controller {
       displays: this.windows.displays(),
       peekEdge: this.peek.edge,
       remoteNoticeSeen: this.remoteNoticeSeen,
+      local: this.localView(),
       allHidden: this.allHidden,
       labs: this.labs,
       login: this.login,
@@ -1094,6 +1153,8 @@ export class Controller {
       this.emit()
       return
     }
+    // Habit memory's "same request, again" (D68): compared in memory with stored chats; only ids and a count come out.
+    if (s.chatId) this.habits.onUserMessage(s.chatId, text)
     // Crew is a Labs feature: with it off, a crew request runs as an ordinary task.
     const study = isStudySeconds(o.study) ? o.study : null
     const breakdown = o.breakdown === true && !study && o.glance !== true
@@ -1124,7 +1185,7 @@ export class Controller {
       const started = this.startTask(
         s,
         `About my screen: ${text}`,
-        `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
+        `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
         { glance: true },
       )
       if (!started) this.chatAfterLook.delete(s.id)
@@ -1139,7 +1200,7 @@ export class Controller {
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1149,6 +1210,13 @@ export class Controller {
     const info = this.setup.backends.find((b) => b.id === agent)
     if (!info?.installed || info.problem) {
       this.addMessage(s, 'system', `${s.name} uses ${info?.name ?? 'an agent CLI'}, which isn’t ready: ${info?.problem ?? 'it isn’t installed.'} Pick another agent for ${s.name}, or fix it and check again in Settings.`)
+      return null
+    }
+    // Which model this task runs on (D71): decided here, from how the task was started and what is installed.
+    const privacy = kindOf({ glance: kind.glance, breakdown: kind.breakdown, tappedOffer: kind.tappedOffer })
+    const route = resolveRoute(privacy, this.localPrefs.routes, this.local, agent, localNeed(privacy, true), this.localPrefs.model)
+    if (route.where === 'blocked') {
+      this.addMessage(s, 'system', BLOCKED_WORDS[route.reason])
       return null
     }
     // Off the record: its own backend and folder, run without saving; the normal chat is untouched.
@@ -1187,6 +1255,13 @@ export class Controller {
       jobId: kind.jobId ?? null,
       offRecord: off !== null,
     }
+    if (route.where === 'local') task.local = true
+    // Say where it runs, once, in one line: on this Mac, or why it did not.
+    const say = route.where === 'local' ? `Running on ${route.model}, a model on this Mac. Nothing in this task leaves it.` : route.notice ? `${NOTICE_WORDS[route.notice]} Settings → Local models.` : null
+    if (say) {
+      if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text: say, at: Date.now() })
+      else this.addMessage(s, 'system', say)
+    }
     s.task = task
     this.abortedAt.delete(s.id)
     this.bridge.send(s.id, { type: 'abort.clear' })
@@ -1221,7 +1296,7 @@ export class Controller {
     const servers = off || task.glance || task.breakdown || s.record.lookOnly === true ? [] : launchServers(this.mcp.all(), agent)
     const external = servers.length ? { servers, gate: this.mcpGate(s.id) } : {}
     let reported = 0
-    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}), ...external }, {
+    backend.prompt(full, { cwd, mcp, ghostName: s.name, pace: personality.pace, model: model.id, skills, ...(call ? { command: skillCommand(agent, call.name) } : {}), ...(off ? { ephemeral: true } : {}), ...(images.length ? { images } : {}), ...(route.where === 'local' ? { local: { baseUrl: OLLAMA_URL, model: route.model } } : {}), ...external }, {
       onAgentText: (segment, chunk, append) => {
         task.idle?.touch()
         this.agentText(s, task.id, segment, chunk, append)
@@ -1270,6 +1345,8 @@ export class Controller {
     // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
     if (!off && s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
+    // Habit memory: how a Routine or Scheduled run ended (a no-op for any other task).
+    this.habits.endRun(task.id, outcome === 'ok' ? 'done' : outcome === 'cancelled' ? 'stopped' : 'failed')
     this.finishPractice(s.id, outcome)
     if (outcome === 'error') {
       // A picked model the CLI refuses: say how to fix it, instead of only the raw error.
@@ -1327,7 +1404,7 @@ export class Controller {
   }
 
   /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */
-  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean }): boolean {
+  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean {
     const s = this.sessions.get(helperId)
     if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false
     const agent = s.record.backend ?? this.setup.selected
@@ -1335,9 +1412,36 @@ export class Controller {
     // A routine's report is the point of it: when it ends, the chat comes up with the answer (like About my screen).
     if (opts.show) this.chatAfterLook.add(s.id)
     // Every tapped suggestion or routine is its own incognito chat: a new CLI conversation, so an earlier answer can't leak into it.
-    const started = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true, freshChat: true }) !== null
+    // A tapped offer is about what Klip noticed; a routine or action the user wrote (show) is the user's own task.
+    const task = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true, freshChat: true, tappedOffer: opts.show !== true })
+    const started = task !== null
     if (!started) this.chatAfterLook.delete(s.id)
+    // A Routine or Scheduled run, for habit memory: when, why and where, never what it says.
+    else if (opts.run) this.habits.startRun(task.id, opts.run.routine, opts.run.why)
     return started
+  }
+
+  /**
+   * Write it for me (D68): the one agent task habit memory may start, after the user's tap in the
+   * Routine editor. It runs off the record like a routine, on the agent that nudges (else the
+   * selected one), with the usual policy and approvals; the draft comes back in its chat, and the
+   * editor offers it from there. The panel stays on the editor, so the unsaved draft isn't lost.
+   */
+  private startDraftTask(display: string, prompt: string): { ok: true } | { ok: false; error: string } {
+    const pick = this.proactive.helper() ?? this.selectedId
+    const s = pick ? this.sessions.get(pick) : undefined
+    if (!s) return { ok: false, error: 'Make an agent first.' }
+    if (s.task) return { ok: false, error: `${s.name} is busy. Try again when it finishes.` }
+    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t write a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
+    if (!this.startProactiveTask(s.id, display, prompt, { glance: false, show: true })) return { ok: false, error: 'Klip couldn’t start the agent. Check that Klip is set up.' }
+    return { ok: true }
+  }
+
+  /** Show the habits folder in Finder, making habits.md first if habit memory is on and it isn't there yet. */
+  openHabitsFolder(): void {
+    if (!this.habits.enabled()) return
+    const r = this.habits.read()
+    if (r.ok) void shell.openPath(this.habits.state().folderPath)
   }
 
   /** propose_recipe from a helper's task: refuse what may not become a lasting rule, else ask with a card. */
@@ -1951,6 +2055,86 @@ export class Controller {
   }
 
   /** The Remote control notice: remember that the user ticked "Don't show this again", or show it again. Gates nothing. */
+  // ---- local models (docs/22, D71) ---------------------------------------------------------
+
+  private localView(): LocalView {
+    return { available: this.local, routes: this.localPrefs.routes, model: this.localPrefs.model, install: this.localInstall, checkedAt: this.localCheckedAt }
+  }
+
+  async refreshLocalModels(): Promise<void> {
+    this.local = await this.ollama.status()
+    this.localCheckedAt = Date.now()
+    this.emit()
+  }
+
+  setLocalRoute(kind: unknown, choice: unknown): void {
+    if (!isPrivacyKind(kind) || !isRouteChoice(choice)) return
+    this.localPrefs = { ...this.localPrefs, routes: { ...this.localPrefs.routes, [kind]: choice } }
+    this.store.set('localModels', this.localPrefs)
+    this.emit()
+  }
+
+  setLocalModel(name: unknown): void {
+    if (name !== null && !isModelName(name)) return
+    this.localPrefs = { ...this.localPrefs, model: name }
+    this.store.set('localModels', this.localPrefs)
+    this.emit()
+  }
+
+  /** Download a model, then make Klip's copy of it. Only the user's Download click gets here (D71). */
+  async installLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
+    if (this.localInstall && (this.localInstall.step === 'downloading' || this.localInstall.step === 'preparing')) return { ok: false, error: 'A download is already running.' }
+    const ctrl = new AbortController()
+    this.installAbort = ctrl
+    const set = (v: LocalInstallView | null) => {
+      this.localInstall = v
+      this.emit()
+    }
+    set({ name, step: 'downloading', fraction: null, message: null })
+    let lastEmit = 0
+    const pulled = await this.ollama.pull(
+      name,
+      (p) => {
+        // Many progress lines a second: send the screen a few times a second.
+        if (Date.now() - lastEmit < 250) return
+        lastEmit = Date.now()
+        set({ name, step: 'downloading', fraction: p.fraction, message: p.status || null })
+      },
+      ctrl.signal,
+    )
+    this.installAbort = null
+    if (!pulled.ok) {
+      set({ name, step: 'error', fraction: null, message: pulled.error })
+      return pulled
+    }
+    set({ name, step: 'preparing', fraction: null, message: null })
+    const made = await this.ollama.prepare(name)
+    await this.refreshLocalModels()
+    if (!made.ok) {
+      set({ name, step: 'error', fraction: null, message: made.error })
+      return made
+    }
+    set({ name, step: 'done', fraction: 1, message: null })
+    return { ok: true }
+  }
+
+  cancelLocalInstall(): void {
+    this.installAbort?.abort()
+  }
+
+  async prepareLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
+    const made = await this.ollama.prepare(name)
+    await this.refreshLocalModels()
+    return made.ok ? { ok: true } : made
+  }
+
+  openOllama(what: unknown): void {
+    if (what === 'download') void shell.openExternal(OLLAMA_DOWNLOAD_URL)
+    else if (what === 'app') void shell.openPath('/Applications/Ollama.app')
+  }
+
   setRemoteNoticeSeen(seen: unknown): void {
     if (typeof seen !== 'boolean') return
     this.remoteNoticeSeen = seen
@@ -2038,18 +2222,18 @@ export class Controller {
 
   /** Approve the text the user is looking at; refused if the file on disk is different. `enable` null keeps it on or off as it was. */
   approveRoutineFile(id: unknown, seen: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
-    if (typeof id !== 'string' || typeof seen !== 'string' || (enable !== null && typeof enable !== 'boolean')) return { ok: false, error: 'Unknown routine.' }
+    if (typeof id !== 'string' || typeof seen !== 'string' || (enable !== null && typeof enable !== 'boolean')) return { ok: false, error: 'Unknown scheduled routine.' }
     return this.routineFiles.approve(id, seen, enable)
   }
 
   setRoutineFileEnabled(id: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
-    if (typeof id !== 'string' || typeof on !== 'boolean') return { ok: false, error: 'Unknown routine.' }
+    if (typeof id !== 'string' || typeof on !== 'boolean') return { ok: false, error: 'Unknown scheduled routine.' }
     return this.routineFiles.setEnabled(id, on)
   }
 
   /** Delete a routine file: to the Trash, with its approval forgotten. Only the user's click gets here. */
   async deleteRoutineFile(id: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown scheduled routine.' }
     return this.routineFiles.remove(id, (path) => shell.trashItem(path))
   }
 
@@ -2085,12 +2269,12 @@ export class Controller {
   }
 
   readRoutineFile(id: unknown): { ok: true; text: string } | { ok: false; error: string } {
-    return typeof id === 'string' ? this.routineFiles.read(id) : { ok: false, error: 'Unknown routine.' }
+    return typeof id === 'string' ? this.routineFiles.read(id) : { ok: false, error: 'Unknown scheduled routine.' }
   }
 
   /** The editor's buttons. Turning on or testing approves exactly this text: the user is looking at it. */
   saveRoutineFile(id: unknown, text: unknown, then: unknown): { ok: true; id: string } | { ok: false; error: string } {
-    if ((id !== null && typeof id !== 'string') || typeof text !== 'string' || (then !== 'save' && then !== 'turn_on' && then !== 'test')) return { ok: false, error: 'Unknown routine.' }
+    if ((id !== null && typeof id !== 'string') || typeof text !== 'string' || (then !== 'save' && then !== 'turn_on' && then !== 'test')) return { ok: false, error: 'Unknown scheduled routine.' }
     const done = this.routineFiles.apply(id, text, then)
     if (!done.ok || then !== 'test') return done
     const run = this.runRoutineFile(done.id, '')
@@ -2107,29 +2291,34 @@ export class Controller {
   }
 
   readActionFile(id: unknown): { ok: true; text: string } | { ok: false; error: string } {
-    return typeof id === 'string' ? this.actionFiles.read(id) : { ok: false, error: 'Unknown action.' }
+    return typeof id === 'string' ? this.actionFiles.read(id) : { ok: false, error: 'Unknown routine.' }
   }
 
   /** Save from Klip's editor. The saved text is approved: the user wrote or read it there. */
   saveActionFile(id: unknown, text: unknown): { ok: true; id: string } | { ok: false; error: string } {
-    if ((id !== null && typeof id !== 'string') || typeof text !== 'string') return { ok: false, error: 'Unknown action.' }
+    if ((id !== null && typeof id !== 'string') || typeof text !== 'string') return { ok: false, error: 'Unknown routine.' }
     return this.actionFiles.save(id, text)
   }
 
   /** Approve the text the user is looking at; refused if the file on disk is different. */
   approveActionFile(id: unknown, seen: unknown): { ok: true } | { ok: false; error: string } {
-    if (typeof id !== 'string' || typeof seen !== 'string') return { ok: false, error: 'Unknown action.' }
+    if (typeof id !== 'string' || typeof seen !== 'string') return { ok: false, error: 'Unknown routine.' }
     return this.actionFiles.approve(id, seen)
   }
 
   /** To the Trash, with its approval forgotten. The panel asks "Move to the Trash?" first. */
   async deleteActionFile(id: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (typeof id !== 'string') return { ok: false, error: 'Unknown action.' }
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
     return this.actionFiles.remove(id, (path) => shell.trashItem(path))
   }
 
   openActionsFolder(): void {
     void shell.openPath(this.actionFiles.dir)
+  }
+
+  /** Schedule it (D68): a copy in the routines folder, new and unapproved. The user reviews it there. */
+  scheduleActionFile(id: unknown, schedule: unknown): { ok: true; id: string } | { ok: false; error: string } {
+    return scheduleAction({ actions: this.actionFiles, routines: this.routineFiles }, id, schedule)
   }
 
   // ---- Connections (D65) -------------------------------------------------------
@@ -2203,17 +2392,17 @@ export class Controller {
    * incognito chat, with the usual policy, approvals, send limit, Pause and Esc. The run's screen
    * opens at once. An agent the renderer names must exist; it is never created from here.
    */
-  runActionFile(id: unknown, answers: unknown, agentId?: unknown): { ok: true } | { ok: false; error: string } {
-    if (typeof id !== 'string' || (agentId !== undefined && agentId !== null && typeof agentId !== 'string')) return { ok: false, error: 'Unknown action.' }
+  runActionFile(id: unknown, answers: unknown, agentId?: unknown, why: RunWhy = 'manual'): { ok: true } | { ok: false; error: string } {
+    if (typeof id !== 'string' || (agentId !== undefined && agentId !== null && typeof agentId !== 'string')) return { ok: false, error: 'Unknown routine.' }
     const pick = typeof agentId === 'string' ? agentId : this.selectedId
     const s = pick ? this.sessions.get(pick) : undefined
     if (!s) return { ok: false, error: typeof agentId === 'string' ? 'That agent is gone. Pick another.' : 'Make an agent first.' }
     if (s.task) return { ok: false, error: `${s.name} is busy. Try again when it finishes, or pick another agent.` }
     const run = this.actionFiles.run(id, answers, localClock(Date.now()).date)
     if (!run.ok) return run
-    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t run an action without saving the chat. Pick another AI app for ${s.name} in its profile.` }
-    if (!this.startProactiveTask(s.id, run.display, run.prompt, { glance: run.glance, show: true })) {
-      return { ok: false, error: 'Klip couldn’t start the action. Check that Klip is set up, and that it can see your screen (Settings → This Mac).' }
+    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t run a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
+    if (!this.startProactiveTask(s.id, run.display, run.prompt, { glance: run.glance, show: true, run: { routine: id, why: why === 'quick_bar' || why === 'offer' ? why : 'manual' } })) {
+      return { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac).' }
     }
     this.openPanel(s.id)
     return { ok: true }
@@ -2288,6 +2477,8 @@ export class Controller {
       scrollsThisTask: task?.scrolls ?? 0,
       notesThisTask: task?.notesSaved ?? 0,
       notesApproved: task?.notesApproved === true,
+      // A look the user started themselves already says yes to an image; otherwise the first image in a task asks (D70).
+      screenshotsOk: task?.screenshotsOk === true || task?.glance === true || task?.breakdown === true || task?.local === true,
       offRecord: task?.offRecord === true,
     })
     const item = newActivityItem(msg, verdict, { sessionId, taskId: task?.id, taskTitle: task?.title }, Date.now())
@@ -2330,6 +2521,8 @@ export class Controller {
         return { decision: 'deny', reason: outcome === 'expired' ? 'The user did not answer within 60 seconds.' : 'The user declined this action.' }
       }
     }
+    // The user said yes to an image of the screen: later ones in this task do not ask again.
+    if (msg.action.kind === 'observe' && msg.action.screenshot) task.screenshotsOk = true
     if (msg.action.kind === 'save') return this.saveNote(s, task, msg, item)
     if (msg.action.kind === 'scroll') task.scrolls = (task.scrolls ?? 0) + 1
     // The agent is about to press Esc itself: until the press is done, an Esc is not the user's.

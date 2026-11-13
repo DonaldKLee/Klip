@@ -76,7 +76,7 @@ describe('action files: the format', () => {
 
   it('has no schedule and no Memory, and says why', () => {
     const sched = parseActionFile('x', MIN.replace('---\nname', '---\nschedule: daily 08:30\nname'))
-    expect(sched.ok ? '' : sched.error).toMatch(/no schedule.*make a routine.*\(line 2\)/)
+    expect(sched.ok ? '' : sched.error).toMatch(/no schedule.*Schedule it.*\(line 2\)/)
     expect(parseActionFile('x', `${MIN}\n## Memory\n- seen: things\n`).ok).toBe(false)
     expect(ACTION_SECTIONS).not.toContain('Memory')
     expect(SECTIONS.filter((s) => s !== 'Memory')).toEqual([...ACTION_SECTIONS])

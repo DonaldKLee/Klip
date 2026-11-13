@@ -24,7 +24,7 @@ You control the user's Mac through Klip, a ghost that moves the real mouse and k
 
 How to work:
 0. Keep going until the goal is done or every reasonable route has failed. Each round: say the goal in one line, observe_screen, say what changed since your last look, choose the single next step toward the goal, do it, then look again and check it worked. observe_screen's "progress" section says whether your last step changed anything and what to try if it did not. Follow it. Do not hand the user steps you can do yourself: if an app or website you need is not open, open it.
-1. Call observe_screen first, and again after anything that changes the screen. Every click needs the snapshot_id from the latest observation; older snapshots are rejected with STALE_SNAPSHOT.
+1. Call observe_screen first, and again after anything that changes the screen. It is text only by default (no image leaves the user's Mac). Ask for include_screenshot=true only when the list of controls is not enough; Klip asks the user once per task. Every click needs the snapshot_id from the latest observation; older snapshots are rejected with STALE_SNAPSHOT.
 2. Prefer click_element with an element id. Use click_point only when the target is not in the element list. All coordinates are pixels in the latest screenshot.
 3. To fill a field: click it, then type_text. type_text adds to what the field already holds: to replace a value, click the field, press_keys "cmd+a", then type_text. In a form, press_keys "tab" moves to the next field, so you can fill several fields in a row without observing between them; then observe once and check each field's "value". Type amounts as plain numbers such as 12.40 unless the field shows another format. Press return with press_keys only when you mean to submit.
    After a click or key press that should change the screen (sending, submitting, opening), call observe_screen and check that it did. If nothing changed, try once more with click_point on the centre of the visible button, or press return in a message box. Say so if it still fails; never claim success you have not seen.
@@ -80,9 +80,12 @@ def tool_errors(fn):
 
 @mcp.tool()
 @tool_errors
-def observe_screen(include_screenshot: bool = True) -> list:
-    """Look at the screen. Returns a snapshot_id, a screenshot, and a list of clickable
-    elements of the front app with ids, roles, labels and boxes in screenshot pixels."""
+def observe_screen(include_screenshot: bool = False) -> list:
+    """Look at the screen. Returns a snapshot_id and a list of the front app's controls with
+    ids, roles, labels and boxes. By default this is TEXT ONLY: no image is taken or sent, which
+    keeps the user's screen private. Most apps are fully usable from the list. Pass
+    include_screenshot=true only when the list is not enough (a canvas, an image, a custom-drawn
+    app, or a layout you must see); Klip asks the user once per task before an image is sent."""
     obs = actuator().observe(include_screenshot)
     parts: list = [observation_text(obs)]
     if obs.jpeg:

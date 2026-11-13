@@ -55,7 +55,10 @@ function controllerHost(c: Controller, dbFile: string): EvalHost {
       if (!snap.setup.permissions?.accessibility || !snap.setup.permissions.screenRecording) return { error: 'macOS has not allowed Klip Accessibility and Screen Recording.' }
       // Like the practice task: an idle Errands agent, else a new one. Its settings are not changed.
       const idle = snap.sessions.find((s) => s.template === 'errands' && !s.taskRunning && !s.lookOnly && s.mode === 'ask_risky')
-      const id = idle?.id ?? c.createGhost(false, 'errands')?.id
+      const created = idle ? null : (c.createGhost(false, 'errands')?.id ?? null)
+      // A new agent starts with Remote control off; the eval's own agent needs it on, like the practice task.
+      if (created) c.setGhostLookOnly(created, false)
+      const id = idle?.id ?? created
       if (!id) return { error: 'Klip already has the most agents it can. Close one so the eval can add an Errands agent.' }
       const v = ghostOf(id)
       if (!v || v.lookOnly || v.mode !== 'ask_risky') return { error: 'The eval agent is not on Ask before important steps with Remote control on.' }

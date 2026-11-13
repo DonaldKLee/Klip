@@ -46,7 +46,7 @@ describe('RoutineFiles', () => {
     expect(rf.views('2026-11-02')[0]).toMatchObject({ id: 'a', status: 'new', name: 'Morning check', schedule: 'Every weekday at 08:30' })
     expect(rf.recipes()).toEqual([])
     expect(rf.prompt('a', '', '2026-11-02')).toBeNull()
-    expect(rf.setEnabled('a', true)).toEqual({ ok: false, error: 'Review and approve this routine first.' })
+    expect(rf.setEnabled('a', true)).toEqual({ ok: false, error: 'Review and approve this scheduled routine first.' })
     expect(rf.approve('a', GOOD, true)).toEqual({ ok: true })
     expect(rf.views('2026-11-02')[0]!.status).toBe('ready')
     expect(rf.recipes().map((r) => r.id)).toEqual(['file-a'])
@@ -378,8 +378,8 @@ describe('deleting a routine', () => {
   it('an unknown routine is refused and touches nothing', async () => {
     const { rf, files } = setup({ 'a.md': GOOD })
     const log: string[] = []
-    expect(await rf.remove('nope', trashing(files, log))).toEqual({ ok: false, error: 'That routine is already gone.' })
-    expect(await rf.remove('../a', trashing(files, log))).toEqual({ ok: false, error: 'That routine is already gone.' })
+    expect(await rf.remove('nope', trashing(files, log))).toEqual({ ok: false, error: 'That scheduled routine is already gone.' })
+    expect(await rf.remove('../a', trashing(files, log))).toEqual({ ok: false, error: 'That scheduled routine is already gone.' })
     expect(log).toEqual([])
   })
 

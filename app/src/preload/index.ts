@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AppSnapshot, DictationEvent, KiroGoApi } from '@shared/ipc'
+import type { AppSnapshot, DictationEvent, HabitDraft, KiroGoApi } from '@shared/ipc'
 import { CH } from '../main/channels'
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -79,6 +79,13 @@ const api: KiroGoApi = {
   setAllHidden: (hidden) => ipcRenderer.invoke(CH.setAllHidden, hidden),
   setPeekEdge: (edge) => ipcRenderer.invoke(CH.setPeekEdge, edge),
   setRemoteNoticeSeen: (seen) => ipcRenderer.invoke(CH.setRemoteNoticeSeen, seen),
+  refreshLocalModels: () => ipcRenderer.invoke(CH.refreshLocalModels),
+  setLocalRoute: (kind, choice) => ipcRenderer.invoke(CH.setLocalRoute, kind, choice),
+  setLocalModel: (name) => ipcRenderer.invoke(CH.setLocalModel, name),
+  installLocalModel: (name) => ipcRenderer.invoke(CH.installLocalModel, name),
+  cancelLocalInstall: () => ipcRenderer.invoke(CH.cancelLocalInstall),
+  prepareLocalModel: (name) => ipcRenderer.invoke(CH.prepareLocalModel, name),
+  openOllama: (what) => ipcRenderer.invoke(CH.openOllama, what),
   openGhost: (id) => ipcRenderer.invoke(CH.openGhost, id),
   startDictation: () => ipcRenderer.invoke(CH.startDictation),
   stopDictation: () => ipcRenderer.invoke(CH.stopDictation),
@@ -105,6 +112,18 @@ const api: KiroGoApi = {
   deleteActionFile: (id) => ipcRenderer.invoke(CH.deleteActionFile, id),
   runActionFile: (id, answers, agentId) => ipcRenderer.invoke(CH.runActionFile, id, answers, agentId),
   openActionsFolder: () => ipcRenderer.invoke(CH.openActionsFolder),
+  scheduleActionFile: (id, schedule) => ipcRenderer.invoke(CH.scheduleActionFile, id, schedule),
+  habitsState: () => ipcRenderer.invoke(CH.habitsState),
+  setHabitsOn: (on, confirmed) => ipcRenderer.invoke(CH.setHabitsOn, on, confirmed),
+  forgetEverything: () => ipcRenderer.invoke(CH.forgetEverything),
+  forgetTheForgotten: () => ipcRenderer.invoke(CH.forgetTheForgotten),
+  readHabits: () => ipcRenderer.invoke(CH.readHabits),
+  saveHabits: (text) => ipcRenderer.invoke(CH.saveHabits, text),
+  openHabitsFolder: () => ipcRenderer.invoke(CH.openHabitsFolder),
+  answerOffer: (nudgeId, answer) => ipcRenderer.invoke(CH.answerOffer, nudgeId, answer),
+  writeRoutineForMe: (offerId) => ipcRenderer.invoke(CH.writeRoutineForMe, offerId),
+  routineLastRun: (routineId) => ipcRenderer.invoke(CH.routineLastRun, routineId),
+  onHabitDraft: (listener) => subscribe<HabitDraft>(CH.habitDraft, listener),
   addMcpServer: (input) => ipcRenderer.invoke(CH.addMcpServer, input),
   updateMcpServer: (id, input) => ipcRenderer.invoke(CH.updateMcpServer, id, input),
   removeMcpServer: (id) => ipcRenderer.invoke(CH.removeMcpServer, id),

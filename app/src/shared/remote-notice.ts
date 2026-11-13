@@ -17,7 +17,7 @@ export interface NoticeRow {
 
 export const REMOTE_NOTICE_ROWS: readonly NoticeRow[] = [
   { id: 'acts', title: 'It clicks and types for you', body: 'It can open apps, press buttons and fill in forms. What you approve is on you, so read each card before you say yes.' },
-  { id: 'sees', title: 'It reads your screen', body: 'It sees what is on screen, and that goes to the company behind your AI app. Keep it away from private screens like health, banking or messages.' },
+  { id: 'sees', title: 'It reads your screen', body: 'It reads the text and controls on your screen, and that goes to the company behind your AI app. An image goes only after you say yes. Keep private screens like banking or health out of view.' },
   { id: 'tricks', title: 'Words on a page can fool an AI', body: 'A web page, email or file can hide text meant to steer an agent. Klip treats what it reads as plain text and asks before it sends, pays or deletes. That lowers the risk. It does not remove it.', warn: true },
 ] as const
 
@@ -26,8 +26,9 @@ export const REMOTE_NOTICE_SKIP = "Don't show this again"
 
 /** How to take control back, in words, with the user's own stop shortcut when they have one. */
 export function remoteStopLine(stopKeys: string | null): string {
-  const keys = stopKeys ? `, or ${stopKeys}` : ''
-  return `To stop at any time: press Esc, click Stop at the top right of your screen${keys}.`
+  const keys = stopKeys ? `, or press ${stopKeys}` : ''
+  // A shortcut that ends in "." (⌥⌘.) already ends the sentence.
+  return `To stop at any time: press Esc, click Stop at the top right of your screen${keys}${keys.endsWith('.') ? '' : '.'}`
 }
 
 /** The notice appears when Remote control is about to go on and the user has not dismissed it for good. */

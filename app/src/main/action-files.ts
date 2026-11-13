@@ -157,9 +157,9 @@ export class ActionFiles {
   run(id: string, answers: unknown, today: string): ActionRun {
     this.reload()
     const i = this.find(id)
-    if (!i) return { ok: false, error: 'That action is gone.' }
+    if (!i) return { ok: false, error: 'That routine is gone.' }
     if (!i.file) return { ok: false, error: i.error ?? 'Klip can’t use this file.' }
-    if (!this.approvedNow(id)) return { ok: false, error: 'Review and approve this action first.' }
+    if (!this.approvedNow(id)) return { ok: false, error: 'Review and approve this routine first.' }
     const clean = cleanAnswers(actionInputs(i.file), answers)
     if (typeof clean === 'string') return { ok: false, error: clean }
     return { ok: true, display: actionRunLabel(i.file.name), prompt: actionPrompt(i.file, clean, today), glance: i.file.desktop === 'look' }
@@ -173,7 +173,7 @@ export class ActionFiles {
   approve(id: string, seen: string): Ok {
     this.reload()
     const i = this.find(id)
-    if (!i?.file) return { ok: false, error: 'That file isn’t a valid action.' }
+    if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
     let now: string
     try {
       now = this.disk.read(join(this.dir, i.fileName))
@@ -193,7 +193,7 @@ export class ActionFiles {
    */
   async remove(id: string, trash: (path: string) => Promise<void>): Promise<Ok> {
     const i = this.find(id)
-    if (!i) return { ok: false, error: 'That action is already gone.' }
+    if (!i) return { ok: false, error: 'That routine is already gone.' }
     try {
       await trash(join(this.dir, i.fileName))
     } catch {
@@ -230,7 +230,7 @@ export class ActionFiles {
         const candidate = n === 1 ? base : `${base}-${n}`
         if (!this.items.some((x) => x.id === candidate)) target = candidate
       }
-      if (target === null) return { ok: false, error: 'Klip couldn’t pick a file name. Rename an action and try again.' }
+      if (target === null) return { ok: false, error: 'Klip couldn’t pick a file name. Rename a routine and try again.' }
     } else if (!this.items.some((x) => x.id === target)) {
       return { ok: false, error: 'That file is gone.' }
     }

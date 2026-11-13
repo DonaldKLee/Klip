@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { AppSnapshot } from '@shared/ipc'
+import { UI_NAMES } from '@shared/ui-names'
 import { SECTIONS, describeSchedule, formatRoutineFile, parseRoutineFile, routineCard, templateFile } from '@shared/routine-file'
 import { BackIcon } from '../shared/icons'
 import { classifyLines, errorLineOf, lineRange } from '../shared/mdHighlight'
@@ -61,7 +62,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
   const on = file?.status === 'ready' && !dirty
   // Opened to read, not edited: Test and Turn on approve the text on screen without writing the file again.
   const review = !dirty && fileId !== null && (file?.status === 'new' || file?.status === 'changed')
-  const name = parsed.ok ? parsed.file.name : (file?.name ?? 'New routine')
+  const name = parsed.ok ? parsed.file.name : (file?.name ?? UI_NAMES.newScheduled)
 
   const changeKind = (k: Kind) => {
     // The example changes with the choice while it is still the example.
@@ -132,7 +133,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
     <section className="reditor" aria-label={`Edit ${name}`} onKeyDown={onKeyDown}>
       <header className="reditor__head">
         <button type="button" className="linkbtn reditor__back" onClick={back}>
-          <BackIcon /> Routines
+          <BackIcon /> {UI_NAMES.scheduled}
         </button>
         <h2 className="reditor__title">{name}</h2>
         {fileId === null && saved === null && (
@@ -221,7 +222,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
         ) : removing ? (
           <>
             <span>
-              <strong>Delete this routine?</strong> It goes to the Trash. If you put it back, you approve it again.
+              <strong>Delete this scheduled routine?</strong> It goes to the Trash. If you put it back, you approve it again.
             </span>
             <button type="button" className="btn btn--secondary btn--small" onClick={() => setRemoving(false)} autoFocus>
               Cancel
@@ -272,7 +273,7 @@ export function RoutineEditor({ snap, id, onClose }: { snap: AppSnapshot; id: st
  * A text box with the header and section titles tinted. The colors are drawn on a copy of the
  * text behind a see-through textarea; both wrap the same way, so a line is where it looks.
  */
-export function MdEditor({ value, onChange, errorLine, inputRef, label = 'Routine text' }: { value: string; onChange: (v: string) => void; errorLine: number | null; inputRef: React.RefObject<HTMLTextAreaElement | null>; label?: string }) {
+export function MdEditor({ value, onChange, errorLine, inputRef, label = 'Scheduled routine text' }: { value: string; onChange: (v: string) => void; errorLine: number | null; inputRef: React.RefObject<HTMLTextAreaElement | null>; label?: string }) {
   const behind = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => classifyLines(value), [value])
   return (

@@ -29,6 +29,7 @@ function phrases(a: ActivityItem['action']): [string, string] {
   const where = a.app?.name ? ` ${a.app.name}` : ''
   switch (a.kind) {
     case 'observe':
+      if (a.screenshot) return [`Sent an image of ${a.app?.name ?? 'the screen'}`, `Sending an image of ${a.app?.name ?? 'the screen'}`]
       return [a.app?.name ? `Looked at${where}` : 'Looked at the screen', a.app?.name ? `Looking at${where}` : 'Looking at the screen']
     case 'read_page':
       return [`Read the page${a.app?.name ? ` in ${a.app.name}` : ''}`, 'Reading the page']

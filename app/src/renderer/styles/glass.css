@@ -37,6 +37,8 @@
   --accent-text: color-mix(in oklab, var(--tint) 55%, white);
   --accent-soft: color-mix(in srgb, var(--tint) 20%, transparent);
   --focus-ring: var(--accent-text);
+  /* An on switch is state, not decoration: it needs 3:1 against the surface it sits on. */
+  --switch-on: var(--accent);
 
   /* The lit top edge every glass widget has. */
   --rim: inset 0 1px 0 rgb(255 255 255 / 0.09), inset 0 0 0 1px rgb(255 255 255 / 0.06);
@@ -63,6 +65,7 @@
     --text-3: #6b6b71;
     --accent-text: color-mix(in oklab, var(--tint) 48%, black);
     --accent-soft: color-mix(in srgb, var(--tint) 18%, transparent);
+    --switch-on: color-mix(in oklab, var(--tint) 62%, black);
     --rim: inset 0 1px 0 rgb(255 255 255 / 0.8), inset 0 0 0 1px rgb(0 0 0 / 0.05);
     --shadow-1: 0 1px 2px rgb(30 30 50 / 0.06), 0 6px 18px rgb(30 30 50 / 0.07);
     --shadow-2: 0 2px 8px rgb(30 30 50 / 0.08), 0 18px 40px rgb(30 30 50 / 0.14);

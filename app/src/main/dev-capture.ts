@@ -14,14 +14,21 @@ export async function runCapture(c: Controller): Promise<void> {
   if (captureDir && !app.isPackaged) {
     const { writeFileSync } = await import('node:fs')
     const { join } = await import('node:path')
-    const { BrowserWindow } = await import('electron')
+    const { BrowserWindow, nativeTheme } = await import('electron')
+    // KIROGO_CAPTURE_THEME=light|dark captures in that appearance.
+    const theme = process.env.KIROGO_CAPTURE_THEME
+    if (theme === 'light' || theme === 'dark') nativeTheme.themeSource = theme
     // KIROGO_CAPTURE_GHOSTS=n makes sure at least n ghosts exist before the capture.
     const wanted = Math.min(5, Number(process.env.KIROGO_CAPTURE_GHOSTS ?? 0))
     for (let i = c.snapshot().sessions.length; i < wanted; i++) c.createGhost(false)
     // KIROGO_CAPTURE_HOME=x,y docks the ghosts at that point (global points) for the capture,
     // then puts them back, to check overlays on other displays.
     // KIROGO_CAPTURE_NUDGE="text" shows a sample proactive bubble above the proactive agent.
-    if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
+    // KIROGO_CAPTURE_HABIT=1 makes it a habit offer's bubble (Run now, Not now, Never here, Why am I seeing this?).
+    const habit = process.env.KIROGO_CAPTURE_HABIT
+      ? { offerId: 'habit-weekly-report', kind: 'run' as const, routineId: 'weekly-report', signal: null, whyLine: 'You ran this 6 times in Gmail, usually on Monday mornings, last on Nov 9 (confidence 82%).', confidence: 0.82 }
+      : undefined
+    if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!, habit), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
     const at = process.env.KIROGO_CAPTURE_HOME?.split(',').map(Number)
     const first = c.snapshot().sessions[0]
     if (at?.length === 2 && first) c.dockGhosts(at[0], at[1])
@@ -84,6 +91,11 @@ export async function runCapture(c: Controller): Promise<void> {
           await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(process.env.KIROGO_CAPTURE_SCROLL)})?.scrollIntoView({ block: 'start' })`)
           await new Promise((r) => setTimeout(r, 300))
         }
+        // KIROGO_CAPTURE_OVERLAY_CLICK=<css selector> clicks something in the overlays first (a bubble's toggle).
+        if (name.startsWith('overlay') && process.env.KIROGO_CAPTURE_OVERLAY_CLICK) {
+          await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(process.env.KIROGO_CAPTURE_OVERLAY_CLICK)})?.click()`)
+          await new Promise((r) => setTimeout(r, 300))
+        }
         const image = await win.webContents.capturePage()
         writeFileSync(join(captureDir, `${name}.png`), image.toPNG())
         if (name.startsWith('overlay')) {
@@ -97,8 +109,23 @@ export async function runCapture(c: Controller): Promise<void> {
       // KIROGO_CAPTURE_CLICKS="sel1;sel2": click each CSS selector in the panel, then save panel-1.png, panel-2.png…
       const clicks = process.env.KIROGO_CAPTURE_CLICKS?.split(';').filter(Boolean) ?? []
       const panel = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('panel'))
+      // KIROGO_CAPTURE_WIDTH=600 narrows the panel first.
+      const width = Number(process.env.KIROGO_CAPTURE_WIDTH ?? 0)
+      if (panel && width > 0) {
+        panel.setSize(width, panel.getSize()[1]!)
+        await new Promise((r) => setTimeout(r, 400))
+      }
       for (const [i, sel] of clicks.entries()) {
         if (!panel) break
+        // "draft:" opens the Routine editor with a sample of the draft Make a Routine sends (habit memory).
+        if (sel === 'draft:') {
+          const { draftText } = await import('./habits/words')
+          const offer = { kind: 'make' as const, id: 'h-1a2b', signal: 'copy_loop' as const, from: { bundleId: 'com.apple.Preview', name: 'Preview' }, to: { bundleId: 'com.apple.Safari', name: 'Safari' }, rounds: 4 }
+          panel.webContents.send('kirogo:habit-draft', { offerId: 'habit-h-1a2b', text: draftText(offer, null), signal: 'copy_loop', canWrite: true })
+          await new Promise((r) => setTimeout(r, 600))
+          writeFileSync(join(captureDir, `panel-${i + 1}.png`), (await panel.webContents.capturePage()).toPNG())
+          continue
+        }
         // "scroll:<selector>" scrolls that element into view instead of clicking it.
         // "js:<code>" runs that code in the panel (dev only), e.g. to paste a test file.
         const js = sel.startsWith('js:') ? sel.slice(3) : sel.startsWith('scroll:') ? `document.querySelector(${JSON.stringify(sel.slice(7))})?.scrollIntoView({ block: 'center' })` : `document.querySelector(${JSON.stringify(sel)})?.click(); document.querySelector('.panel__body')?.scrollTo(0, 0)`

@@ -49,7 +49,7 @@ export function RecipeCard({ card, session }: { card: RecipeCardView; session: S
         <Ghost look={session.look} status="asking" costume={session.costume} hair={session.hair} size={40} />
         <div>
           <h2 className="approval__title" id={`rc-${card.id}`}>
-            Save this routine? “{card.recipe.name}”
+            Save this rule? “{card.recipe.name}”
           </h2>
           <ul className="recipe-card__lines">
             {card.lines.map((l) => (

@@ -260,7 +260,7 @@ export class RoutineFiles {
   approve(id: string, seen: string, enable: boolean | null): Ok {
     this.reload()
     const i = this.items.find((x) => x.id === id)
-    if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
+    if (!i?.file) return { ok: false, error: 'That file isn’t a valid scheduled routine.' }
     let now: string
     try {
       now = this.disk.read(join(this.dir, i.fileName))
@@ -278,8 +278,8 @@ export class RoutineFiles {
   setEnabled(id: string, on: boolean): Ok {
     const i = this.items.find((x) => x.id === id)
     const k = this.kept[id]
-    if (!i?.file) return { ok: false, error: 'That file isn’t a valid routine.' }
-    if (on && (!k || k.approved !== i.hash)) return { ok: false, error: 'Review and approve this routine first.' }
+    if (!i?.file) return { ok: false, error: 'That file isn’t a valid scheduled routine.' }
+    if (on && (!k || k.approved !== i.hash)) return { ok: false, error: 'Review and approve this scheduled routine first.' }
     if (!k) return { ok: true }
     k.enabled = on
     this.persist()
@@ -307,7 +307,7 @@ export class RoutineFiles {
       this.reload()
       return { ok: true, id }
     }
-    return { ok: false, error: 'Klip couldn’t make a new file in the routines folder.' }
+    return { ok: false, error: 'Klip couldn’t make a new file for Scheduled.' }
   }
 
   /**
@@ -317,7 +317,7 @@ export class RoutineFiles {
    */
   async remove(id: string, trash: (path: string) => Promise<void>): Promise<Ok> {
     const i = this.items.find((x) => x.id === id)
-    if (!i) return { ok: false, error: 'That routine is already gone.' }
+    if (!i) return { ok: false, error: 'That scheduled routine is already gone.' }
     try {
       await trash(join(this.dir, i.fileName))
     } catch {
@@ -354,7 +354,7 @@ export class RoutineFiles {
         const candidate = n === 1 ? base : `${base}-${n}`
         if (!this.items.some((x) => x.id === candidate)) target = candidate
       }
-      if (target === null) return { ok: false, error: 'Klip couldn’t pick a file name. Rename a routine and try again.' }
+      if (target === null) return { ok: false, error: 'Klip couldn’t pick a file name. Rename a scheduled routine and try again.' }
     } else if (!this.items.some((x) => x.id === target)) {
       return { ok: false, error: 'That file is gone.' }
     }
@@ -371,6 +371,21 @@ export class RoutineFiles {
     }
     this.reload()
     return { ok: true, id: target }
+  }
+
+  /**
+   * A new file from text Klip built for the user (Schedule it, D68), saved like the editor's Save of a new
+   * file. It always starts as new: if an earlier file with the same name left an approval behind (deleted in
+   * Finder, say), that approval is forgotten first, so identical text can never come back already approved.
+   */
+  addUnapproved(text: string): { ok: true; id: string } | { ok: false; error: string } {
+    const saved = this.save(null, text)
+    if (saved.ok && this.kept[saved.id]) {
+      delete this.kept[saved.id]
+      this.persist()
+      this.changed()
+    }
+    return saved
   }
 
   /**

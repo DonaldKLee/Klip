@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { ActionFileView, ApprovalRequest, DetailsRequest, AppSnapshot, SessionView } from '@shared/ipc'
+import { UI_NAMES } from '@shared/ui-names'
 import { visibleTools, type ToolId } from '@shared/tools'
 import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
 import { ApprovalPreview, previewKind } from '../shared/ApprovalPreview'
@@ -49,6 +50,13 @@ export function QuickBar() {
   // An action picked from the + menu that asks something (or may send) first: the bar becomes its run box.
   const [action, setAction] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // Run a saved action from the + menu or "/": one that asks nothing and can't send runs at once; the rest open their run box.
+  const runActionRef = useRef(async (f: ActionFileView) => {
+    setActionError(null)
+    if (needsRunBox(f)) return setAction(f.id)
+    const r = await window.kirogo.runActionFile(f.id, {})
+    if (!r.ok) setActionError(r.error)
+  })
   const plusRef = useRef<HTMLButtonElement>(null)
   const closeMenu = () => {
     setMenuOpen(false)
@@ -73,6 +81,22 @@ export function QuickBar() {
 
   const att = useAttachments()
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
+  // ↑ in an empty box brings back the last tasks sent to this agent, newest first, like a terminal.
+  const recent = recentTasks(target?.messages ?? [])
+  const [recallAt, setRecallAt] = useState(-1)
+  const recall = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.nativeEvent.isComposing) return
+    const showing = recallAt >= 0 && draft === recent[recallAt]
+    if (e.key === 'ArrowUp' && (draft === '' || showing) && recallAt < recent.length - 1) {
+      e.preventDefault()
+      setRecallAt(recallAt + 1)
+      setDraft(recent[recallAt + 1]!)
+    } else if (e.key === 'ArrowDown' && showing) {
+      e.preventDefault()
+      setRecallAt(recallAt - 1)
+      setDraft(recallAt - 1 >= 0 ? recent[recallAt - 1]! : '')
+    }
+  }
   sendRef.current = async (text: string) => {
     const t = text.trim()
     // Break this down needs no words: with none, it takes apart what is on the screen.
@@ -138,6 +162,7 @@ export function QuickBar() {
           return s && (s.taskRunning || s.approval) ? prev : null
         })
         setMode('task')
+        setRecallAt(-1)
         setAction(null)
         setActionError(null)
         dictationRef.current.clearError()
@@ -165,7 +190,22 @@ export function QuickBar() {
   useAutoGrow(inputRef, shown, 6)
   // "/" first lists the selected agent's skills (D39). Only a plain task calls one.
   const skillList = snap ? skillsFor(snap, target) : { on: false, skills: [] }
-  const skillMenu = useSkillMenu({ id: 'qb-skills', text: shown, setText: setDraft, inputRef, skills: skillList.skills, on: skillList.on, enabled: ready && mode === 'task' && !dictation.listening })
+  // Saved actions come after the skills, so "/" reaches everything you've set up in one keystroke.
+  const slashActions = (snap?.actions.files ?? []).filter((f) => f.status === 'ready').map((f) => ({ id: f.id, name: f.name, line: f.line }))
+  const skillMenu = useSkillMenu({
+    id: 'qb-skills',
+    text: shown,
+    setText: setDraft,
+    inputRef,
+    skills: skillList.skills,
+    on: skillList.on,
+    enabled: ready && mode === 'task' && !dictation.listening,
+    actions: slashActions,
+    onAction: (id) => {
+      const f = snapRef.current?.actions.files.find((x) => x.id === id)
+      if (f) void runActionRef.current(f)
+    },
+  })
   useTint(target?.look)
   const busy = Boolean(target?.taskRunning)
   // About my screen only looks, so switching remote control on leaves that mode.
@@ -258,12 +298,7 @@ export function QuickBar() {
   const chips = tools.filter((t) => isOn(t.id))
   // Approved actions, under the tools in the + menu. One that asks nothing and can't send runs at once.
   const actions = snap.actions.files.filter((f) => f.status === 'ready').slice(0, 6)
-  const runAction = async (f: ActionFileView) => {
-    setActionError(null)
-    if (needsRunBox(f)) return setAction(f.id)
-    const r = await window.kirogo.runActionFile(f.id, {})
-    if (!r.ok) setActionError(r.error)
-  }
+  const runAction = runActionRef.current
 
   return (
     <div
@@ -304,8 +339,13 @@ export function QuickBar() {
           readOnly={dictation.listening}
           disabled={!ready}
           {...skillMenu.inputProps}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => void skillMenu.onKeyDown(e)}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            setRecallAt(-1)
+          }}
+          onKeyDown={(e) => {
+            if (!skillMenu.onKeyDown(e)) recall(e)
+          }}
           onPaste={(e) => {
             const files = Array.from(e.clipboardData.files)
             if (files.length === 0) return
@@ -346,7 +386,8 @@ export function QuickBar() {
       {skillMenu.menu}
 
       <div className="qb__tools">
-        <div className="qb__ghosts" role="radiogroup" aria-label="Agent">
+        {/* With one agent there's nothing to pick: the avatar by the input already says who you're asking. */}
+        <div className="qb__ghosts" role="radiogroup" aria-label="Agent" hidden={sessions.length < 2}>
           {sessions.map((s, i) => (
             <button
               key={s.id}
@@ -366,7 +407,8 @@ export function QuickBar() {
         <div className="qb__modes" role="group" aria-label="Tools that are on">
           {chips.map((t) => (
             <button key={t.id} type="button" className={`qb__mode qb__mode--chip${t.id === 'glance' || t.id === 'study' ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${t.name} is on. Click to turn it off.`} onClick={() => pickTool(t.id)}>
-              <ToolIcon id={t.id} /> {t.name}
+              {/* A setting stays on until turned off, so the chip says so; × alone read as "dismiss this". */}
+              <ToolIcon id={t.id} /> {t.kind === 'setting' ? `${t.name} on` : t.name}
               <CloseIcon />
             </button>
           ))}
@@ -434,9 +476,9 @@ export function QuickBar() {
             </button>
           ))}
           {actions.length > 0 && (
-            <div className="qb__menu-group" role="group" aria-label="Actions">
+            <div className="qb__menu-group" role="group" aria-label={UI_NAMES.routines}>
               <p className="qb__menu-label" aria-hidden="true">
-                Actions
+                {UI_NAMES.routines}
               </p>
               {actions.map((f) => (
                 <button
@@ -497,9 +539,14 @@ export function QuickBar() {
         <span>
           <kbd>Return</kbd> send
         </span>
+        {draft === '' && recent.length > 0 && (
+          <span>
+            <kbd>↑</kbd> last task
+          </span>
+        )}
         {snap.shortcuts.dictate && (
           <span>
-            <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> talk, again to send
+            <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> speak, press again to send
           </span>
         )}
         {/* While a ghost has the desktop, Esc is its kill switch everywhere, here included. */}
@@ -717,4 +764,15 @@ function ActionBar({ snap, action, onCancel }: { snap: AppSnapshot; action: Acti
       <ActionRunForm snap={snap} action={action} onCancel={onCancel} compact />
     </div>
   )
+}
+
+/** The last three different tasks the user sent this agent, newest first. */
+function recentTasks(messages: readonly { role: string; text: string }[]): string[] {
+  const out: string[] = []
+  for (let i = messages.length - 1; i >= 0 && out.length < 3; i--) {
+    const m = messages[i]!
+    const t = m.text.trim()
+    if (m.role === 'user' && t && !out.includes(t)) out.push(t)
+  }
+  return out
 }

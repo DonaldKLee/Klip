@@ -11,12 +11,18 @@ const click = (labelText: string): Action => ({ kind: 'click', app: safari, targ
 describe('live steps', () => {
   it('reads like the example in the plan', () => {
     const items = [
-      item({ kind: 'observe', app: safari, screenshot: true }, { id: 'a', at: 1 }),
+      item({ kind: 'observe', app: safari, screenshot: false }, { id: 'a', at: 1 }),
       item(click('Amount'), { id: 'b', at: 2 }),
       item({ kind: 'type', app: safari, target: null, textLength: 6, hasNewline: false }, { id: 'c', at: 3 }),
       item({ kind: 'keys', app: safari, target: null, keys: 'return' }, { id: 'd', at: 4, status: 'pending', decision: 'ask' }),
     ]
     expect(liveSteps(items).steps.map((s) => s.text).join(' → ')).toBe('Looked at Safari → Clicked “Amount” → Typed 6 characters → Waiting for you')
+  })
+
+  it('says plainly when an image of the screen was sent, and not when only the text was read', () => {
+    expect(stepOf(item({ kind: 'observe', app: safari, screenshot: true }))?.text).toBe('Sent an image of Safari')
+    expect(stepOf(item({ kind: 'observe', app: null, screenshot: true }))?.text).toBe('Sent an image of the screen')
+    expect(stepOf(item({ kind: 'observe', app: safari, screenshot: false }))?.text).toBe('Looked at Safari')
   })
 
   it('keeps the newest few in order and says when earlier ones were left out', () => {

@@ -98,6 +98,11 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el) return
+    // An empty chat is the welcome screen: it reads from the top, so the agent and the question stay in view.
+    if (session.messages.length === 0) {
+      el.scrollTop = 0
+      return
+    }
     if (last?.role === 'user') stuck.current = true
     if (stuck.current) el.scrollTop = el.scrollHeight
     else setUnseen(true)
@@ -205,7 +210,12 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
   const offerId = offerMessageId(session.messages)
   const tpl = template(session.template)
   // Errands examples only for an agent with no role of its own; a custom role gets neutral ones.
-  const starters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
+  const allStarters = tpl && tpl.starters.length > 0 ? tpl.starters : session.role.trim() !== '' ? NEUTRAL_STARTERS : EXAMPLES
+  // The practice card already offers the practice task; listing it again under it reads as two different things.
+  // A look-only template can never do the practice; an agent that only has Remote control off can (it turns it on).
+  const onlyLooks = Boolean(tpl?.lookOnly)
+  const practiceCard = snap.setup.practice === 'offered' && !onlyLooks
+  const starters = practiceCard ? allStarters.filter((s) => !isPracticeStarter(s)) : allStarters
 
   // A routine's or an action's run is a new incognito chat of its own: it gets the whole screen, not a corner of the agent's chat.
   const run = runOf(snap.proactive.offRecord[session.id])
@@ -231,9 +241,9 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             <h2 className="empty__title">What should {session.name} do?</h2>
             <p className="empty__text">
               {tpl?.asksFor ? `${session.name} works best when it knows ${tpl.asksFor}. Say so in your first message. ` : 'Ask a question, or give it a task in your apps. '}
-              {session.lookOnly ? `${session.name} only looks at the screen.` : 'Press Esc, or Stop in the top right corner, to take over at any time.'}
+              {onlyLooks ? `${session.name} only looks at the screen.` : session.lookOnly ? `${session.name} looks and points until you let it use your mouse and keyboard.` : 'While it works, press Esc to take over.'}
             </p>
-            {snap?.setup.practice === 'offered' && !session.lookOnly && (
+            {practiceCard && (
               <div className="practice" role="group" aria-labelledby="practice-title">
                 <p className="practice__title" id="practice-title">
                   Want to watch an agent work first?
@@ -249,6 +259,20 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                 </div>
               </div>
             )}
+            {/* An agent with no template of its own: show what Klip can do, each a click from trying it. */}
+            {allStarters === EXAMPLES ? (
+              <CanDo
+                session={session}
+                onMode={(m) => {
+                  setMode(m)
+                  inputRef.current?.focus()
+                }}
+                onExample={(text) => {
+                  setDraft(text)
+                  inputRef.current?.focus()
+                }}
+              />
+            ) : (
             <ul className="examples" aria-label="Example tasks">
               {starters.map((ex) => (
                 <li key={ex}>
@@ -258,6 +282,8 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
                 </li>
               ))}
             </ul>
+            )}
+            <QuickBarTip snap={snap} />
           </div>
         ) : (
           session.messages.map((m, i) => {
@@ -537,7 +563,7 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
         <div className="composer__menu composer__menu--pop" role="group" aria-label="Tools">
           {/* The same tools, in the same order and with the same one-liners, as the quick bar (shared/tools.ts). */}
           {tools.map((t) => {
-            if (t.id === 'remote') return <RemoteToggle key={t.id} snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} />
+            if (t.id === 'remote') return <RemoteToggle key={t.id} snap={snap} session={session} className="composer__toggle composer__toggle--row" disabled={disabled} withHelp />
             const on = mode === t.id
             return (
               <div key={t.id} className="composer__tool">
@@ -546,10 +572,20 @@ function ComposerMenu({ snap, session, mode, onMode, studySeconds, onStudySecond
                   className="composer__toggle composer__toggle--row"
                   aria-pressed={on}
                   disabled={disabled}
-                  title={t.help}
-                  onClick={() => onMode(t.id as ModeId)}
+                  onClick={() => {
+                    onMode(t.id as ModeId)
+                    // Picking a one-message mode is a choice made: close the menu and go back to typing.
+                    if (t.id !== 'study') {
+                      setOpen(false)
+                      document.getElementById('task-input')?.focus()
+                    }
+                  }}
                 >
-                  <ToolIcon id={t.id} /> {t.name}
+                  <ToolIcon id={t.id} />
+                  <span className="tool__text">
+                    <span className="tool__name">{t.name}</span>
+                    <span className="tool__help">{t.help}</span>
+                  </span>
                 </button>
                 {t.id === 'study' && mode === 'study' && (
                   <div className="composer__seconds" role="group" aria-label="How long to watch">
@@ -710,5 +746,73 @@ function ChatSkeleton() {
         <span className="skeleton skeleton--line" style={{ width: '70%' }} />
       </div>
     </div>
+  )
+}
+
+/** What Klip can do, as four rows: each says it in plain words and starts it with one click. */
+const CAN_DO: { id: 'glance' | 'remote' | 'breakdown' | 'study'; title: string; line: string }[] = [
+  { id: 'glance', title: 'Answer questions about your screen', line: 'Takes one look and answers. It never clicks or types.' },
+  { id: 'remote', title: 'Do things in your apps', line: 'Clicks and types while you watch, and asks before it sends or deletes.' },
+  { id: 'breakdown', title: 'Break down how something is built', line: 'Looks at an app or page and writes up how it works.' },
+  { id: 'study', title: 'Watch and explain', line: 'Watches your screen for up to a minute, then explains what it saw.' },
+]
+
+function CanDo({ session, onMode, onExample }: { session: SessionView; onMode: (m: ModeId) => void; onExample: (text: string) => void }) {
+  return (
+    <section className="cando" aria-labelledby="cando-title">
+      <h3 id="cando-title" className="cando__title">
+        What {session.name} can do
+      </h3>
+      <ul className="cando__list">
+        {CAN_DO.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="cando__row" onClick={() => (c.id === 'remote' ? onExample(DO_EXAMPLE) : onMode(c.id))}>
+              <span className="cando__icon" aria-hidden="true">
+                <ToolIcon id={c.id} />
+              </span>
+              <span className="cando__text">
+                <span className="cando__name">{c.title}</span>
+                <span className="cando__line">{c.line}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+const DO_EXAMPLE = 'Move the screenshots on my Desktop into a folder called Screenshots.'
+
+const TIP_KEY = 'klip.tip.quickbar'
+
+/** Once, until dismissed: the shortcut that makes Klip useful from any app. */
+function QuickBarTip({ snap }: { snap: AppSnapshot }) {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(TIP_KEY) === 'seen'
+    } catch {
+      return false
+    }
+  })
+  const keys = snap.shortcuts.quickBar
+  if (hidden || !keys) return null
+  const dismiss = () => {
+    setHidden(true)
+    try {
+      localStorage.setItem(TIP_KEY, 'seen')
+    } catch {
+      /* A tip that comes back next time is fine. */
+    }
+  }
+  return (
+    <p className="tipline" role="note">
+      <span>
+        <strong>Tip:</strong> <kbd>{formatAccelerator(keys)}</kbd> opens Klip from any app.
+      </span>
+      <button type="button" className="tipline__close" aria-label="Dismiss tip" title="Got it" onClick={dismiss}>
+        <CloseIcon />
+      </button>
+    </p>
   )
 }

@@ -24,7 +24,7 @@
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
 import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_IDS, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
-import type { ChatMessage, CueView, DetailsRequest, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
+import type { ChatMessage, CueView, DetailsRequest, HabitAnswer, HabitOfferView, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
 import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
@@ -36,7 +36,12 @@ import { describeRecipe, describeStep, describeTrigger, matchRecipes, parseRecip
 import type { AgentSignal } from '@shared/signals'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import type { SignalSource } from './signals'
-import { EMPTY_COPY_LOOP, showName, stepCopyLoop, type CopyLoopState } from '@shared/repetition'
+import { EMPTY_COPY_LOOP, showName, stepCopyLoop, type CopyLoop, type CopyLoopState } from '@shared/repetition'
+import type { RunWhy } from '@shared/habits'
+import type { NudgeVerdict } from '@shared/habits-offers'
+import { recipeIdOf } from '@shared/routine-file'
+import type { HabitBubble, HabitGate } from '../habits/service'
+import { siteOf } from '../habits/sites'
 import { fillClip } from '@shared/clip'
 import { worthSaying, type HeldBack } from '@shared/assistant-status'
 import { EMPTY_DIALOG, EMPTY_FORM, stepDialog, stepForm, type DialogState, type FormState } from '@shared/offers'
@@ -76,16 +81,32 @@ export interface RoutineFilesPort {
   reloadIfStale(): void
 }
 
-/** Off-the-record chats (OffRecordChats, wired through the controller). */
+/** Off-the-record chats (OffRecordChats, wired through the controller). `run` marks a Routine or Scheduled run for habit memory. */
 export interface OffRecordPort {
   available(helperId: string): boolean
-  start(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean }): boolean
+  start(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean
   all(): Record<string, ChatMessage[]>
   wipe(): void
 }
 
+/**
+ * Habit memory (HabitService in main/habits/service.ts, D68). The proactive path feeds it facts
+ * (the front app, a watch-list site label worked out here from the title, copy loops) and asks it
+ * for an offer, which then goes through this service's own `allowNudge`, budget, ladder and pause
+ * gate like any tip. The title never leaves this file.
+ */
+export interface HabitsPort {
+  onSample(front: { bundleId: string; name: string; site: string | null } | null, at: number): void
+  onCopyLoop(loop: CopyLoop): void
+  offer(gate: HabitGate): HabitBubble | null
+  shown(key: string): void
+  answer(key: string, answer: HabitAnswer | 'ignored'): { ok: true } | { ok: false; error: string }
+  dropMemory(): void
+}
+
 export interface ProactiveDeps {
   store: ProactiveStore
+  habits?: HabitsPort | null
   sensors: SensorSource
   signals?: SignalSource | null
   steps?: StepPort | null
@@ -405,6 +426,8 @@ export class ProactiveService {
     this.classifier = classify(prev, sample, { rules: [...this.settings.rules, ...DEFAULT_RULES], quietHours: this.settings.quietHours }, clock.minutes)
     this.last = sample
     const state = this.classifier.state
+    // Habit memory gets the app and, for a browser, a watch-list label: never the title.
+    this.deps.habits?.onSample(sample.app && !BLOCKED.has(sample.app.bundleId) ? { bundleId: sample.app.bundleId, name: sample.app.name, site: siteOf(sample.app.bundleId, sample.title) } : null, now)
 
     const events: TriggerEvent[] = []
     if (state !== prev.state) {
@@ -434,7 +457,10 @@ export class ProactiveService {
     // Copying in one app and switching to another, over and over. Blocked apps never count.
     const looped = stepCopyLoop(this.copyLoop, { at: now, app: sample.app, copies: raw.copies ?? null }, BLOCKED)
     this.copyLoop = looped.state
-    if (looped.loop) events.push({ type: 'copyLoop', from: showName(looped.loop.from.name), to: showName(looped.loop.to.name), rounds: looped.loop.rounds })
+    if (looped.loop) {
+      events.push({ type: 'copyLoop', from: showName(looped.loop.from.name), to: showName(looped.loop.to.name), rounds: looped.loop.rounds })
+      this.deps.habits?.onCopyLoop(looped.loop)
+    }
     // A dialog nobody has answered, and a form that was being filled in and stopped. Blocked apps never count.
     const front = sample.app && !BLOCKED.has(sample.app.bundleId) ? sample.app.bundleId : null
     const dialogStep = stepDialog(this.dialog, { at: now, app: front, dialog: raw.dialog ?? null })
@@ -460,7 +486,66 @@ export class ProactiveService {
     for (const e of events) this.fire(e)
     this.escalateWaiting(now)
     this.releaseHeld()
+    this.habitOffer()
     this.deps.emit()
+  }
+
+  // ---- habit offers (D68) ---------------------------------------------------------
+
+  /**
+   * A habit offer, after the tips had their turn: only with no bubble up, in a natural pause, and
+   * through `allowNudge` for the offer's own key, so the budget, quiet hours, the ladder, cooldown,
+   * Pause, meetings and full screen all hold.
+   */
+  private habitOffer(): void {
+    const h = this.deps.habits
+    if (!h || this.nudge || this.details || !this.settings.helperId || !this.active()) return
+    if (pauseGate(this.deps.now(), 'inference', { keyIdleS: this.last?.keyIdleS ?? 0, idleS: this.last?.idleS ?? 0, now: this.deps.now(), watching: false }) !== 'show') return
+    const b = h.offer({ verdict: (key) => this.verdict(habitRecipe(key)), budget: dailyCap(this.settings.perDay, this.prefs) })
+    if (b) this.showHabit(b)
+  }
+
+  private showHabit(b: HabitBubble): void {
+    const now = this.deps.now()
+    this.heldBack = null
+    this.nudge = { id: `${b.key}:${now}`, recipeId: b.key, helperId: this.settings.helperId!, text: b.text, choices: [...b.choices], expiresAt: now + NUDGE_MS, why: b.view.whyLine, habit: b.view }
+    this.nudgeChoices = []
+    this.addRecent(this.nudge.id, b.text)
+    this.outcome(b.key, 'shown')
+    this.habitReact(b.key, 'shown')
+    this.deps.habits?.shown(b.key)
+    this.nudgeTimer = this.deps.setTimer(() => this.closeNudge('ignored'), NUDGE_MS)
+  }
+
+  private habitReact(key: string, reaction: Reaction): void {
+    this.savePrefs(recordReaction(this.prefs, key, 'inference', reaction, localClock(this.deps.now())))
+  }
+
+  /**
+   * The user's answer to the habit offer in the bubble `nudgeId`, from its buttons or the panel.
+   * Run now and Make a Routine are taps; Never here also adds a Rules line; every answer feeds
+   * preference memory's ladder (Never here as "Less often": the Rules line already keeps that place quiet).
+   */
+  answerHabitOffer(nudgeId: unknown, answer: unknown): Ok {
+    const n = this.nudge
+    if (!n?.habit || n.id !== nudgeId) return { ok: false, error: 'That offer has gone.' }
+    if (answer !== 'accept' && answer !== 'later' && answer !== 'never' && answer !== 'dismiss') return { ok: false, error: 'Unknown answer.' }
+    this.dropNudge()
+    this.outcome(n.recipeId, answer === 'accept' ? 'tapped' : answer === 'later' ? 'later' : 'dismissed')
+    this.habitReact(n.recipeId, answer === 'accept' ? 'tapped' : answer === 'later' ? 'later' : 'dismissed')
+    const r = this.deps.habits?.answer(n.recipeId, answer) ?? { ok: false as const, error: 'Habit memory is off.' }
+    this.deps.emit()
+    return r
+  }
+
+  /** The menu-bar Pause (an hour, or until pressed again) is on. Habit memory logs nothing then. */
+  isPaused(): boolean {
+    return this.settings.pausedUntil !== null && this.settings.pausedUntil > this.deps.now()
+  }
+
+  /** The agent that nudges, or null. */
+  helper(): string | null {
+    return this.settings.helperId
   }
 
   /** A Klip helper finished a task: the `helper` agent trigger. */
@@ -530,10 +615,17 @@ export class ProactiveService {
 
   private allowed(r: Recipe): boolean {
     const now = this.deps.now()
-    const clock = localClock(now)
     // A routine file shows at most once a day (a wake can happen many times).
-    if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, clock.date)) return false
-    const verdict = allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
+    if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, localClock(now).date)) return false
+    const verdict = this.verdict(r)
+    if (!verdict.ok && worthSaying(verdict.why)) this.heldBack = { name: r.name, why: verdict.why, at: now }
+    return verdict.ok
+  }
+
+  private verdict(r: Recipe): NudgeVerdict {
+    const now = this.deps.now()
+    const clock = localClock(now)
+    return allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
       now,
       localDate: clock.date,
       localMinutes: clock.minutes,
@@ -547,8 +639,6 @@ export class ProactiveService {
       focusActive: this.focus !== null,
       studyTitle: studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, now, this.last?.title ?? null),
     })
-    if (!verdict.ok && worthSaying(verdict.why)) this.heldBack = { name: r.name, why: verdict.why, at: now }
-    return verdict.ok
   }
 
   private gate(heldAt: number, r: Recipe): 'show' | 'hold' | 'drop' {
@@ -689,16 +779,23 @@ export class ProactiveService {
   }
 
   /** Development aid only (KIROGO_CAPTURE_NUDGE): show a bubble as if a routine fired. Not counted. */
-  previewNudge(text: string): void {
-    if (!this.settings.helperId) return
+  previewNudge(text: string, habit?: HabitOfferView): void {
+    const helperId = this.settings.helperId ?? this.deps.helpers()[0]?.id ?? null
+    if (!helperId) return
     const now = this.deps.now()
-    this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId: this.settings.helperId, text, choices: ['Not now'], expiresAt: now + NUDGE_MS, why: '' }
-    this.nudgeChoices = [{ label: 'Not now', then: null }]
+    // A habit bubble's look, for the dev capture: its buttons go nowhere (the offer isn't the current one).
+    const choices = habit ? ['Run now', 'Not now', 'Never here'] : ['Not now']
+    this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId, text, choices, expiresAt: now + NUDGE_MS, why: habit?.whyLine ?? '', ...(habit ? { habit } : {}) }
+    this.nudgeChoices = choices.map((label) => ({ label, then: null }))
     this.deps.emit()
   }
 
   choose(nudgeId: unknown, index: unknown): void {
     const n = this.nudge
+    if (n?.habit && n.id === nudgeId) {
+      if (index === 0 || index === 1 || index === 2) this.answerHabitOffer(nudgeId, (['accept', 'later', 'never'] as const)[index])
+      return
+    }
     if (!n || n.id !== nudgeId || typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= this.nudgeChoices.length) return
     const then = this.nudgeChoices[index]!.then
     if (this.asksFirst(then)) {
@@ -733,15 +830,15 @@ export class ProactiveService {
    * the exact text they approved. It works with the proactive assistant off, on any agent that can run unsaved.
    */
   runRoutineFile(id: unknown, answers: unknown): Ok & { helperId?: string } {
-    if (typeof id !== 'string') return { ok: false, error: 'Unknown routine.' }
+    if (typeof id !== 'string') return { ok: false, error: 'Unknown scheduled routine.' }
     const text = typeof answers === 'string' ? answers.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '').slice(0, MAX_DETAILS_CHARS) : ''
     const run = this.deps.routineFiles?.prompt(id, text, localClock(this.deps.now()).date) ?? null
-    if (!run) return { ok: false, error: 'Review and approve this routine first.' }
+    if (!run) return { ok: false, error: 'Review and approve this scheduled routine first.' }
     const helperId = this.settings.helperId ?? this.deps.helpers()[0]?.id ?? null
-    if (!helperId || !this.deps.offRecord?.available(helperId)) return { ok: false, error: 'This agent’s AI app can’t run a routine without saving the chat. Pick another in Settings → Agent.' }
+    if (!helperId || !this.deps.offRecord?.available(helperId)) return { ok: false, error: 'This agent’s AI app can’t run a scheduled routine without saving the chat. Pick another in Settings → Agent.' }
     if (this.deps.helpers().some((h) => h.id === helperId && h.busy)) return { ok: false, error: 'The agent is busy. Try again when it finishes.' }
-    const started = this.deps.offRecord.start(helperId, run.display, run.prompt, { glance: run.glance, show: true })
-    return started ? { ok: true, helperId } : { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac) if the routine looks at it.' }
+    const started = this.deps.offRecord.start(helperId, run.display, run.prompt, { glance: run.glance, show: true, run: { routine: recipeIdOf(id), why: 'manual' } })
+    return started ? { ok: true, helperId } : { ok: false, error: 'Klip couldn’t start the scheduled routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac) if it looks at it.' }
   }
 
   /** The user's direction. Empty is fine: the tip starts as it is. Checked here, never trusted from the renderer. */
@@ -784,7 +881,7 @@ export class ProactiveService {
     }
     if (then.do === 'routine') {
       const run = this.deps.routineFiles?.prompt(then.id, direction, localClock(this.deps.now()).date) ?? null
-      const started = run ? (this.deps.offRecord?.start(helperId, run.display, run.prompt, { glance: run.glance, show: true }) ?? false) : false
+      const started = run ? (this.deps.offRecord?.start(helperId, run.display, run.prompt, { glance: run.glance, show: true, run: { routine: recipeIdOf(then.id), why: 'schedule' } }) ?? false) : false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
     }
@@ -792,7 +889,7 @@ export class ProactiveService {
       const glance = then.do === 'glance'
       const note = direction ? `\n\nWhat I'd like: ${direction}` : ''
       const display = glance ? `About my screen: ${then.question}${direction ? ` (${direction})` : ''}` : `${then.prompt}${direction ? ` (${direction})` : ''}`
-      const prompt = glance ? `Glance: look at the screen once with observe_screen, then answer in one to three short sentences from what you see. Glance only looks.\n\nQuestion: ${then.question}${note}` : `${then.prompt}${note}`
+      const prompt = glance ? `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Glance only looks.\n\nQuestion: ${then.question}${note}` : `${then.prompt}${note}`
       const started = this.deps.offRecord?.start(helperId, display, prompt, { glance }) ?? false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
@@ -804,6 +901,10 @@ export class ProactiveService {
   dismiss(nudgeId: unknown, how?: unknown): void {
     const n = this.nudge
     if (!n || n.id !== nudgeId) return
+    if (n.habit) {
+      this.answerHabitOffer(nudgeId, how === 'never' ? 'never' : how === 'less' ? 'dismiss' : 'later')
+      return
+    }
     const never = how === 'never'
     this.closeNudge(never || how === 'less' ? 'dismissed' : 'later', undefined, !never)
     if (never) this.react(n.recipeId, 'never')
@@ -826,6 +927,11 @@ export class ProactiveService {
     if (this.nudgeTimer !== null) this.deps.clearTimer(this.nudgeTimer)
     this.nudgeTimer = null
     this.outcome(n.recipeId, outcome, choice, counts)
+    // A habit offer left to time out is the user's "ignored"; one Klip took away says nothing.
+    if (n.habit && outcome === 'ignored' && counts) {
+      this.habitReact(n.recipeId, 'ignored')
+      this.deps.habits?.answer(n.recipeId, 'ignored')
+    }
     this.deps.emit()
   }
 
@@ -907,6 +1013,8 @@ export class ProactiveService {
     })
     // 2. Off-the-record chats: cancel, end the CLI, drop messages, delete the folder.
     step(() => this.deps.offRecord?.wipe())
+    // 2b. Habit memory's own memory (the front app, the switch trail, pending signals). Its log is not context and stays.
+    step(() => this.deps.habits?.dropMemory())
     // 3. Classifier state, the last sample, calendar and call memory, title memory and the ledger.
     step(() => {
       this.classifier = EMPTY_CLASSIFIER
@@ -1059,4 +1167,12 @@ function loadRecipes(bodies: unknown[], log: (code: string) => void): Recipe[] {
     }
   }
   return [...byId.values()]
+}
+
+/**
+ * The recipe a habit offer is judged as by `allowNudge`: a bubble, an inference, no group, so the
+ * daily budget, quiet hours, grace, the ladder and wrong-time learning apply to it by its own key.
+ */
+function habitRecipe(key: string): Recipe {
+  return { id: key, name: 'Routine offer', enabled: true, when: { on: 'app', bundleId: '' }, conditions: [], steps: [{ do: 'say', text: '' }], cooldownMin: 60, auto: false, origin: 'builtin', createdAt: 0 }
 }

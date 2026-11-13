@@ -17,8 +17,7 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
             <span className="irow__text">
               <span className="irow__label">Talk with Klip</span>
               <span className="irow__help">
-                Klip says when an agent finishes, needs your OK or has a tip, then listens a few seconds for your answer. Say “yes”, “no”, “yes, file it in Receipts”, or ask for something new.
-                {talkKey ? ` Press ${talkKey} to talk any time.` : ''}
+                Klip speaks up when an agent finishes or needs your OK, then listens for your answer.{talkKey ? ` Press ${talkKey} to talk any time.` : ''}
               </span>
             </span>
             <input type="checkbox" role="switch" checked={s.on} onChange={(e) => set({ on: e.target.checked })} />
@@ -28,12 +27,13 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
           <label className="irow irow--switch">
             <span className="irow__text">
               <span className="irow__label">Hey Klip</span>
-              <span className="irow__help">
-                Say “Hey Klip, how do I solve this?” and Klip picks what to use: it looks at your screen for questions about it, watches for “watch my screen”, or just answers. It never turns on Remote control by itself. While this is on the microphone is open and a small badge shows it; speech that doesn’t start with “Hey Klip” is thrown away on the spot.
-              </span>
+              <span className="irow__help">Say “Hey Klip” and a question, hands free, like “Hey Klip, how do I solve this?”</span>
             </span>
             <input type="checkbox" role="switch" disabled={!s.on} checked={s.hey} onChange={(e) => set({ hey: e.target.checked })} />
           </label>
+          <LearnMore>
+            Klip picks what to use: it looks at your screen for questions about it, watches when you say “watch my screen”, or just answers. It never turns on Remote control by itself. While this is on the microphone stays open and a small badge shows it. Speech that doesn’t start with “Hey Klip” is thrown away on the spot.
+          </LearnMore>
         </li>
         {(v.problem || v.hey.problem) && (
           <li className="irow">
@@ -106,5 +106,15 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
       )}
       <p className="irow__help">The first time you talk, Klip downloads a small speech model (about 140 MB). After that it works offline.</p>
     </>
+  )
+}
+
+/** The details behind a one-line help: there for anyone who wants them, out of the way for everyone else. */
+export function LearnMore({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="learnmore">
+      <summary>Learn more</summary>
+      <p>{children}</p>
+    </details>
   )
 }

@@ -8,6 +8,7 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import { countNote, recipientsIn, sendPlan, sendWording } from '@shared/action-file'
 import type { ActionFileView, AppSnapshot, SessionView } from '@shared/ipc'
+import { UI_NAMES } from '@shared/ui-names'
 import { PlayIcon } from './icons'
 
 /** The agents an action can run on: only those whose AI app can run a chat without saving it. */
@@ -92,7 +93,7 @@ export function ActionRunForm({ snap, action, onCancel, onStarted, compact = fal
       {agents.length > 1 && agent && (
         <div className="arun__agent">
           <label className="arun__q" htmlFor={`${uid}-agent`}>
-            Runs on
+            Agent
           </label>
           <select id={`${uid}-agent`} className="arun__select" value={agent.id} onChange={(e) => setPicked(e.target.value)}>
             {agents.map((s) => (
@@ -113,7 +114,7 @@ export function ActionRunForm({ snap, action, onCancel, onStarted, compact = fal
               : `Runs ${agents.length > 1 ? 'in' : `on ${agent.name}, in`} a new incognito chat. Pause or Esc stop it at any time.`}
           </li>
         ) : (
-          <li data-kind="warn">{snap.sessions.length === 0 ? 'Make an agent first.' : 'None of your agents can run an action: their AI app saves every chat. Pick another AI app in an agent’s profile.'}</li>
+          <li data-kind="warn">{snap.sessions.length === 0 ? 'Make an agent first.' : `None of your agents can run ${UI_NAMES.aRoutine}: their AI app saves every chat. Pick another AI app in an agent’s profile.`}</li>
         )}
         {lookOnly && <li data-kind="warn">Remote control is off for {agent?.name}, so it can only look. Turn it on next to the message box first.</li>}
       </ul>

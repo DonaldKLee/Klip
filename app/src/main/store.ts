@@ -188,6 +188,21 @@ export class Store {
     this.db.prepare(`DELETE FROM messages WHERE chat_id = ?`).run(chatId)
   }
 
+  /**
+   * The user's own messages since `sinceMs`, newest first, across chats: for habit memory's
+   * "same request, again" (D68), compared in memory and never copied anywhere.
+   */
+  userMessagesSince(sinceMs: number, limit = 500): Array<{ chatId: string; at: number; text: string }> {
+    const rows = this.db.prepare(`SELECT chat_id, text, at FROM messages WHERE role = 'user' AND at >= ? ORDER BY at DESC LIMIT ?`).all(sinceMs, limit) as Array<{ chat_id: string; text: string; at: number }>
+    return rows.map((r) => ({ chatId: String(r.chat_id), at: Number(r.at), text: String(r.text) }))
+  }
+
+  /** The user's message in a chat closest to `atMs` (within a minute), for a Routine draft. */
+  userMessageNear(chatId: string, atMs: number): string | null {
+    const r = this.db.prepare(`SELECT text FROM messages WHERE chat_id = ? AND role = 'user' AND at BETWEEN ? AND ? ORDER BY ABS(at - ?) ASC LIMIT 1`).get(chatId, atMs - 60_000, atMs + 60_000, atMs) as { text: string } | undefined
+    return r ? String(r.text) : null
+  }
+
   activity(): ActivityItem[] {
     const rows = this.db.prepare(`SELECT item FROM (SELECT * FROM actions ORDER BY at DESC LIMIT ?) ORDER BY at ASC`).all(KEEP) as Array<{ item: string }>
     return rows.flatMap((r) => {

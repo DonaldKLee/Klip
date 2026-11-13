@@ -58,6 +58,8 @@ const okCtx = (over: Partial<PolicyContext> = {}): PolicyContext => ({
   selfPids: [SELF_PID],
   mode: 'ask_risky',
   desktopBusy: false,
+  // The properties below are about other rules; the image rule has its own tests (D70).
+  screenshotsOk: true,
   ...over,
 })
 
@@ -411,6 +413,60 @@ describe('read_page and look-only scrolling (study-tools spec)', () => {
       fc.property(modes, fc.constantFrom(...DEFAULT_POLICY.blockedApps), (mode, bundleId) => {
         const v = evaluate(scrollAction({ name: 'B', bundleId, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, observeOnly: true, lookOnlyScroll: true }))
         expect(v.rule).toBe('blocked_app')
+      }),
+    )
+  })
+})
+
+describe('images of the screen (D70)', () => {
+  const modes = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const look = (screenshot: boolean, app: AppRef | null = SAFE_APPS[0]!): Action => ({ kind: 'observe', app, screenshot })
+
+  it('a text-only look never asks, in any mode, and look-only agents may use it', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), fc.boolean(), (mode, observeOnly, ok) => {
+        const v = evaluate(look(false), DEFAULT_POLICY, okCtx({ mode, observeOnly, screenshotsOk: ok }))
+        expect(v).toMatchObject({ decision: 'allow', rule: 'read_only' })
+      }),
+    )
+  })
+
+  it('the first image in a task asks in every mode, Full access included, and says where it goes', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), (mode, observeOnly) => {
+        const v = evaluate(look(true), DEFAULT_POLICY, okCtx({ mode, observeOnly, screenshotsOk: false }))
+        expect(v.decision).toBe('ask')
+        expect(v.rule).toBe('screenshot_first')
+        expect(v.reason).toMatch(/AI app/)
+      }),
+    )
+  })
+
+  it('once the user agreed (or asked for the look themselves), images go ahead', () => {
+    fc.assert(
+      fc.property(modes, (mode) => {
+        expect(evaluate(look(true), DEFAULT_POLICY, okCtx({ mode, screenshotsOk: true })).decision).toBe('allow')
+      }),
+    )
+  })
+
+  it('blocked apps, Klip and a missing task still beat the approval: an image of them is denied outright', () => {
+    fc.assert(
+      fc.property(modes, fc.boolean(), (mode, ok) => {
+        expect(evaluate(look(true, { name: 'B', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }), DEFAULT_POLICY, okCtx({ mode, screenshotsOk: ok })).rule).toBe('blocked_app')
+        expect(evaluate(look(true, { name: 'Klip', bundleId: 'x', pid: SELF_PID }), DEFAULT_POLICY, okCtx({ mode, screenshotsOk: ok })).rule).toBe('self')
+        expect(evaluate(look(true), DEFAULT_POLICY, okCtx({ mode, screenshotsOk: ok, taskActive: false })).rule).toBe('no_task')
+      }),
+    )
+  })
+
+  it('no other kind of action is affected by the image flag (property)', () => {
+    fc.assert(
+      fc.property(actionArb, modes, (action, mode) => {
+        if (action.kind === 'observe') return
+        const a = evaluate(action, DEFAULT_POLICY, okCtx({ mode, screenshotsOk: true }))
+        const b = evaluate(action, DEFAULT_POLICY, okCtx({ mode, screenshotsOk: false }))
+        expect([a.decision, a.rule]).toEqual([b.decision, b.rule])
       }),
     )
   })

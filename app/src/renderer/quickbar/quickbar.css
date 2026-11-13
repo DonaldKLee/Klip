@@ -782,3 +782,22 @@ body,
   background: color-mix(in srgb, var(--surface-2) 70%, transparent);
   border-color: color-mix(in srgb, var(--line-strong) 60%, transparent);
 }
+
+/* `display: flex` on the group would otherwise beat the hidden attribute. */
+.qb__ghosts[hidden] {
+  display: none;
+}
+
+/* Saved actions in the "/" menu, after the skills. */
+.skillmenu__opt[data-first-action] {
+  border-top: 1px solid var(--line);
+}
+.skillmenu__tag {
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+}

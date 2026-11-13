@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { WORKING } from '@shared/ghost-state'
 import { closeConfirmText } from '@shared/chats'
 import { moveItem } from '@shared/ghosts'
-import type { AppSnapshot, SessionView } from '@shared/ipc'
+import type { AppSnapshot, HabitDraft, SessionView } from '@shared/ipc'
 import { template } from '@shared/templates'
 import { personalityLabel } from '@shared/traits'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
@@ -11,31 +11,37 @@ import { KlipLogo } from '../shared/KlipLogo'
 import { RemoteNotice } from '../shared/RemoteNotice'
 import { ActionsIcon, BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
-import { moodOf, moodText, useNow, windowOf } from '../shared/useMood'
-import { MOOD_LABELS, leftOf, liveUse, lowBatteryText, whenFull, type Mood, type UsageWindow } from '@shared/usage'
+import { moodOf, useNow, windowOf } from '../shared/useMood'
+import { describeUse, leftOf, liveUse, lowBatteryText, whenFull, type Mood, type UsageWindow } from '@shared/usage'
 import { useTint } from '../shared/useTint'
-import { agentName } from '../shared/agent'
+import { isReady } from '../shared/setup'
+import { agentName, isOut, roomyAlternative } from '../shared/agent'
 import { Chat } from './Chat'
 import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
 import { NewHelper } from './NewHelper'
 import { RoutineEditor } from './RoutineEditor'
 import { ActionEditor } from './ActionEditor'
+import { HabitsEditor } from './HabitsEditor'
 import { Actions } from './Actions'
 import type { StarterKind } from '@shared/action-file'
-import { Settings, type SettingsPage } from './Settings'
+import { UI_NAMES } from '@shared/ui-names'
+import { Settings, SettingsNav, openScheduledTab, type SettingsPage } from './Settings'
 import { Shortcuts } from './Shortcuts'
 import { Wardrobe } from './Wardrobe'
 
 /** Chat is home. The other views open from the sidebar (or the header when narrow) and come back with Back or Esc. */
 const VIEWS = [
-  { id: 'actions', label: 'Actions', Icon: ActionsIcon },
+  { id: 'actions', label: UI_NAMES.routines, Icon: ActionsIcon },
   { id: 'style', label: 'Style', Icon: HangerIcon },
   { id: 'settings', label: 'Settings', Icon: GearIcon },
 ] as const
 
 /** Views without a nav button: a helper's profile, the template gallery, the shortcut sheet. */
-const OTHER_TITLES = { new: 'New agent', shortcuts: 'Shortcuts', routine: 'Routine', action: 'Action' } as const
+const OTHER_TITLES = { new: 'New agent', shortcuts: 'Shortcuts', routine: UI_NAMES.editScheduled, action: UI_NAMES.editRoutine, habits: 'Edit habits.md' } as const
+
+/** The views that are text editors: their own Back asks before throwing away unsaved text, and Esc stays in the text. */
+const EDITORS: ReadonlySet<string> = new Set(['routine', 'action', 'habits'])
 
 type ViewId = 'chat' | 'ghost' | keyof typeof OTHER_TITLES | (typeof VIEWS)[number]['id']
 
@@ -60,8 +66,14 @@ export function Panel() {
   // The routine being edited: a file's id, null for a new one. Only meaningful in the routine view.
   const [editing, setEditing] = useState<string | null>(null)
   // The action being edited (null: a new one, from `starter`). Only meaningful in the action view.
-  const [editingAction, setEditingAction] = useState<{ id: string | null; starter: StarterKind | null }>({ id: null, starter: null })
+  // `draft`: Klip's draft from a habit offer's Make a Routine (D68), not saved until Save.
+  const [editingAction, setEditingAction] = useState<{ id: string | null; starter: StarterKind | null; draft?: HabitDraft }>({ id: null, starter: null })
   const backRef = useRef<HTMLButtonElement>(null)
+  // A profile or the shortcut sheet opened from Settings goes back there, not to the chat.
+  const [backTo, setBackTo] = useState<'chat' | 'settings'>('chat')
+  useEffect(() => {
+    if (view !== 'ghost' && view !== 'shortcuts') setBackTo('chat')
+  }, [view])
 
   // Opened from a ghost, ⌥⌘G or the Dock: show the requested view with the cursor in the
   // message box, so the user can type straight away.
@@ -78,6 +90,16 @@ export function Panel() {
           } else if (tries > 0) setTimeout(() => focus(tries - 1), 40)
         }
         requestAnimationFrame(() => focus(5))
+      }),
+    [],
+  )
+
+  // Make a Routine on a habit offer: main shows the panel, then sends Klip's draft to open in the Routine editor.
+  useEffect(
+    () =>
+      window.kirogo.onHabitDraft((draft) => {
+        setEditingAction({ id: null, starter: null, draft })
+        setView('action')
       }),
     [],
   )
@@ -118,20 +140,26 @@ export function Panel() {
     return () => window.removeEventListener('keydown', onKey)
   }, [snap])
 
+  // Every page opens at its top; the last page's scroll position means nothing here.
+  const bodyRef = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 })
+  }, [view, settingsPage])
+
   useEffect(() => {
     if (view !== 'chat') backRef.current?.focus()
     // The editors are text boxes: Esc there must not throw away what was typed.
-    if (view === 'chat' || view === 'routine' || view === 'action') return
+    if (view === 'chat' || EDITORS.has(view)) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      setView('chat')
+      setView(backTo)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [view, settingsPage])
+  }, [view, settingsPage, backTo])
 
   const session = snap?.sessions.find((s) => s.id === snap.selectedId) ?? snap?.sessions[0] ?? null
-  const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' || view === 'routine' || view === 'action' ? { label: OTHER_TITLES[view] } : VIEWS.find((v) => v.id === view)
+  const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' || EDITORS.has(view) ? { label: OTHER_TITLES[view as keyof typeof OTHER_TITLES] } : VIEWS.find((v) => v.id === view)
   const fresh = Boolean(snap?.wardrobe.fresh)
   const now = useNow()
   const mood = snap && session ? moodOf(snap, session, now) : null
@@ -139,13 +167,23 @@ export function Panel() {
   const shown = snap && session ? windowOf(snap, session, now) : null
   const low = shown && agentNow ? lowBatteryText(shown, now, snap?.usageSpend?.[agentNow] ?? []) : null
   const others = shown && agentNow ? (snap?.usage?.[agentNow]?.windows ?? []).filter((w) => w.id !== shown.id) : []
+  // Out of its limit: a task can't start, so the strip says so instead of "Ready", and offers an agent app with room.
+  // Only once setup is done: during setup the steps are what matters.
+  const out = snap && session && isReady(snap) ? isOut(snap, agentNow, now) : false
+  const outWhen = out && shown ? whenFull(shown, now) : null
+  const outAgent = out && snap && session ? agentName(snap, session) : null
+  const alternative = out && snap ? roomyAlternative(snap, agentNow, now) : null
   useTint(session?.look)
 
   return (
     <div className="panel" data-view={view}>
       <header className="panel__header">
-        {current ? (
-          <button ref={backRef} type="button" className="panel__back" onClick={() => setView(view === 'routine' ? 'settings' : view === 'action' ? 'actions' : 'chat')} aria-label={view === 'routine' ? 'Back to routines' : view === 'action' ? 'Back to actions' : `Back to chat from ${current.label}`}>
+        {EDITORS.has(view) ? (
+          // The editors have their own Back, which asks before throwing away unsaved text. A second
+          // one up here skipped that question.
+          <span className="panel__view-title">{current?.label}</span>
+        ) : current ? (
+          <button ref={backRef} type="button" className="panel__back" onClick={() => setView(backTo)} aria-label={`Back to ${backTo} from ${current.label}`}>
             <BackIcon />
             <span className="panel__view-title">{current.label}</span>
           </button>
@@ -200,6 +238,7 @@ export function Panel() {
         </p>
         {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
         {session && view === 'chat' && <SideChats session={session} onOpen={() => setView('chat')} />}
+        {snap && view === 'settings' && <SettingsNav snap={snap} current={settingsPage ?? 'agent'} onPage={setSettingsPage} className="sidesettings" />}
         {snap && (
           <nav className="sidenav" aria-label="Klip views">
             {VIEWS.map(({ id, label, Icon }) => (
@@ -221,15 +260,17 @@ export function Panel() {
       </aside>
 
       {session && view === 'chat' && (
-        <button type="button" className="who" onClick={() => setView('ghost')} title={whoLine(session, snap ? agentName(snap, session) : null) || undefined} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${snap ? ` ${moodText(snap, session, now)}` : ''} Edit ${session.name}`}>
+        <div className="whobox">
+        <button type="button" className="who" onClick={() => setView('ghost')} title={whoLine(session, snap ? agentName(snap, session) : null) || undefined} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${shown ? ` ${describeUse(shown, now)}` : ''} Edit ${session.name}`}>
           <span className="who__text">
             <span className="who__line">
               <span className="who__name">{session.name}</span>
             </span>
-            <span className="who__status" data-status={session.ghost.status} aria-live="polite">
+            <span className="who__status" data-status={out && session.ghost.status === 'idle' ? 'out' : session.ghost.status} aria-live="polite">
               <span className="who__dot" aria-hidden="true" />
-              <span className="who__status-text">{session.taskRunning ? session.ghost.message : session.ghost.status === 'idle' && (mood === 'bored' || mood === 'sleeping') ? MOOD_LABELS[mood] : STATUS_LABELS[session.ghost.status]}</span>
-              {shown && (
+              {/* Plain facts only. The mood (bored, napping) lives on the mascot's face, not in words that read like an error. */}
+              <span className="who__status-text">{session.taskRunning ? session.ghost.message : out && session.ghost.status === 'idle' ? `Out of ${outAgent ?? 'agent'} limit` : STATUS_LABELS[session.ghost.status]}</span>
+              {shown && !out && (
                 <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
                   <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
                   {Math.max(0, Math.round(100 - liveUse(shown, now)))}% of limit left
@@ -251,9 +292,22 @@ export function Panel() {
           </span>
           <ChevronIcon />
         </button>
+        {out && !session.taskRunning && (
+          <div className="outnote" role="status">
+            <p className="outnote__text">
+              <strong>{session.name} can’t start a task{outWhen ? ` until ${outWhen.replace(/^on /, '')}` : ''}.</strong> {outAgent ?? 'Its agent app'} has used all of its {shown ? shown.label.charAt(0).toLowerCase() + shown.label.slice(1) : 'limit'}.
+            </p>
+            {alternative && (
+              <button type="button" className="btn btn--primary btn--small" title={`Switches ${session.name} to ${alternative.name}. This starts a fresh conversation.`} onClick={() => void window.kirogo.setGhostBackend(session.id, alternative.id)}>
+                Use {alternative.name} instead
+              </button>
+            )}
+          </div>
+        )}
+        </div>
       )}
 
-      <main className="panel__body" aria-label={current?.label ?? 'Chat'}>
+      <main ref={bodyRef} className="panel__body" aria-label={current?.label ?? 'Chat'}>
         {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
         {view === 'ghost' && <Profile snap={snap} session={session} />}
         {view === 'style' && <Wardrobe snap={snap} session={session} />}
@@ -270,19 +324,48 @@ export function Panel() {
               setSettingsPage('proactive')
               setView('routine')
             }}
+            onEditHabits={() => {
+              setSettingsPage('proactive')
+              setView('habits')
+            }}
+            onOpenProfile={() => {
+              setView('ghost')
+              setBackTo('settings')
+            }}
+            onOpenShortcuts={() => {
+              setView('shortcuts')
+              setBackTo('settings')
+            }}
           />
         )}
         {view === 'actions' && (
           <Actions
             snap={snap}
             onEdit={(id, starter) => {
-              setEditingAction({ id, starter: starter ?? null })
+              setEditingAction({ id, starter: starter ?? null, draft: undefined })
               setView('action')
             }}
             onStarted={() => setView('chat')}
+            onReviewScheduled={(id) => {
+              openScheduledTab()
+              setEditing(id)
+              setSettingsPage('proactive')
+              setView('routine')
+            }}
           />
         )}
-        {view === 'action' && snap && <ActionEditor key={editingAction.id ?? `new:${editingAction.starter ?? 'blank'}`} snap={snap} id={editingAction.id} starter={editingAction.starter} onClose={() => setView('actions')} onStarted={() => setView('chat')} />}
+        {view === 'action' && snap && (
+          <ActionEditor
+            key={editingAction.id ?? (editingAction.draft ? `habit:${editingAction.draft.offerId}` : `new:${editingAction.starter ?? 'blank'}`)}
+            snap={snap}
+            id={editingAction.id}
+            starter={editingAction.starter}
+            draft={editingAction.draft ?? null}
+            onClose={() => setView('actions')}
+            onStarted={() => setView('chat')}
+          />
+        )}
+        {view === 'habits' && <HabitsEditor onClose={() => setView('settings')} />}
         {view === 'routine' && snap && <RoutineEditor key={editing ?? 'new'} snap={snap} id={editing} onClose={() => setView('settings')} />}
       </main>
       <RemoteNotice snap={snap} />
@@ -421,7 +504,7 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
 
 function GhostTab({ session: s, selected, index, agent, mood, closable, confirming, dragging, dropAt, onDragStart, onDragOver, onDrop, onDragEnd, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; agent: string | null; mood: Mood; closable: boolean; confirming: boolean; dragging: boolean; dropAt: 'before' | 'after' | null; onDragStart: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onDragEnd: () => void; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
   const working = WORKING.has(s.ghost.status)
-  const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : mood === 'ok' ? null : MOOD_LABELS[mood]
+  const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : null
   return (
     <div className="ghosttab" data-selected={selected || undefined} data-look={s.look} data-dragging={dragging || undefined} data-drop={dropAt ?? undefined} draggable onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}>
       <button

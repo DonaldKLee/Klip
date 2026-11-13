@@ -119,6 +119,11 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                     <>
                       <LockIcon />
                       {it.hint}
+                      {t.need > 1 && (
+                        <span className="item__count">
+                          {Math.min(t.have, t.need)} of {t.need}
+                        </span>
+                      )}
                     </>
                   )}
                 </span>

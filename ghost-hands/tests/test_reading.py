@@ -364,3 +364,43 @@ def test_a_denied_read_shows_no_scan(tmp_path):
     with pytest.raises(ToolError):
         act.read_page()
     assert scans(bridge) == []
+
+
+# ---- text first: no image unless the task needs one -----------------------------------------
+
+
+def test_the_tool_is_text_only_by_default():
+    import inspect
+
+    from ghost_hands import server
+
+    assert inspect.signature(server.observe_screen).parameters["include_screenshot"].default is False
+
+
+def test_a_text_only_look_takes_no_image_and_needs_no_screen_recording(tmp_path):
+    act, desktop, bridge, home = make(tmp_path, raw=[button(f"B{i}", 20 + i * 30) for i in range(8)], perms={"accessibility": True, "screenRecording": False})
+    obs = act.observe(include_screenshot=False)
+    assert obs.jpeg is None and desktop.captures == 0
+    assert bridge.requests[-1]["screenshot"] is False
+    assert obs.summary["screenshot"].startswith("none")
+    assert "text_only_hint" not in obs.summary
+
+
+def test_a_thin_tree_says_how_to_ask_for_an_image():
+    act, desktop, bridge = _plain([button("Only one", 20)])
+    summary = act.observe(include_screenshot=False).summary
+    assert "include_screenshot=true" in summary["text_only_hint"] and "asks the user" in summary["text_only_hint"]
+
+
+def test_an_image_look_is_unchanged_and_says_so():
+    act, desktop, bridge = _plain([button("Only one", 20)])
+    obs = act.observe(include_screenshot=True)
+    assert obs.jpeg is not None and desktop.captures == 1
+    assert bridge.requests[-1]["screenshot"] is True
+    assert obs.summary["screenshot"] == "attached" and "text_only_hint" not in obs.summary
+
+
+def _plain(raw):
+    desktop = FakeDesktop(raw=raw)
+    bridge = FakeBridge(decision="allow")
+    return Actuator(desktop, bridge, sleep=lambda s: None, exclude_pids=set()), desktop, bridge

@@ -71,7 +71,7 @@ describe('ActionFiles: approval', () => {
     const { af } = setup({ 'a.md': GOOD })
     expect(view(af)).toMatchObject({ id: 'a', status: 'new', name: 'Send meeting message', desktop: 'act' })
     expect(af.runnable('a')).toBe(false)
-    expect(af.run('a', {}, 'd')).toEqual({ ok: false, error: 'Review and approve this action first.' })
+    expect(af.run('a', {}, 'd')).toEqual({ ok: false, error: 'Review and approve this routine first.' })
     expect(af.approve('a', GOOD)).toEqual({ ok: true })
     expect(view(af).status).toBe('ready')
     const run = af.run('a', { topic: 'Planning' }, '2026-11-16')
@@ -106,7 +106,7 @@ describe('ActionFiles: approval', () => {
     const { af, touch } = setup({ 'a.md': GOOD })
     af.approve('a', GOOD)
     touch('a.md', GOOD.replace('#tech', '#general'))
-    expect(af.run('a', {}, 'd')).toEqual({ ok: false, error: 'Review and approve this action first.' })
+    expect(af.run('a', {}, 'd')).toEqual({ ok: false, error: 'Review and approve this routine first.' })
   })
 
   it('changed text is never runnable without approving it again (any edit, anywhere)', () => {

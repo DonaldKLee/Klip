@@ -40,6 +40,10 @@ export interface Task {
   /** Notes saved in this task, and whether the user approved the first (later ones then just save). */
   notesSaved?: number
   notesApproved?: boolean
+  /** This task runs on a model on this Mac (D71): nothing in it leaves, so no image approval is needed. */
+  local?: boolean
+  /** The user agreed to an image of the screen for this task (they asked for a look, or approved the first one). */
+  screenshotsOk?: boolean
   aborted: boolean
   /** The user started this task in crew mode, so this ghost may hand out jobs. */
   crew: boolean

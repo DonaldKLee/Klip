@@ -1,5 +1,5 @@
 /**
- * A routine's or an action's run, on a screen of its own. It is a new incognito chat every time
+ * A Scheduled or a Routine run (D68 names; routine and action files in code), on a screen of its own. It is a new incognito chat every time
  * (main starts a fresh conversation for each run), so it shows only this run's work, never an
  * earlier answer, and it is not part of the agent's ordinary chat. While it works: what it is
  * doing now, the steps so far, Pause (holds every agent, D63) and Stop. Esc stops it too.
@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { SessionView } from '@shared/ipc'
+import { runKindLabel } from '@shared/ui-names'
 import type { RoutineRun as Run, RunKind } from '@shared/routine-run'
 import { BackIcon, PauseIcon, PlayIcon, StopIcon } from '../shared/icons'
 import { Markdown } from './Markdown'
@@ -21,7 +22,7 @@ export function RoutineRun({ run, session, onClose, approval, kind = 'routine', 
     const el = body.current
     if (el) el.scrollTop = el.scrollHeight
   }, [run.messages.length, last?.text, session.steps.length])
-  const label = kind === 'action' ? 'Action' : 'Routine'
+  const label = runKindLabel(kind)
 
   return (
     <section className="rrun" aria-label={`${label}: ${run.title}`} data-paused={(working && paused) || undefined}>

@@ -40,7 +40,7 @@ export function breakdownPrompt(question: string, canAct: boolean): string {
     'Break this down: work out how what is on the user\u2019s screen is made, then write a specs doc someone could build it from. Put the whole doc in your reply, in Markdown.',
     '',
     'How to look:',
-    '1. observe_screen first. Say what you are looking at (a website or web app, a UI design or mockup, a hardware or physical project, an app, something else) and how sure you are.',
+    '1. observe_screen first, with include_screenshot=true (you need to see it). Say what you are looking at (a website or web app, a UI design or mockup, a hardware or physical project, an app, something else) and how sure you are.',
     '2. In a browser, read_page for the text and outline, then scroll to see the rest. Use what you can see; do not guess at what you cannot.',
     `3. ${how[0]}`,
     `   ${how[1]}`,

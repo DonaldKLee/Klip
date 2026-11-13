@@ -1,0 +1,41 @@
+# Implementation Plan
+
+Built through wave 3 (UI); the Devpost writeup and video script (rest of 5.2) are left. Do not commit. Write each property test with the code it covers. Update `docs/02-high-level-design.md` (D68) in the same change as the first code.
+
+- [x] 1. Rename in the UI
+  - [x] 1.1 `UI_NAMES` map; sidebar, quick bar, Settings, run screens, errors, Hey Klip, docs facts
+    - _Requirements: 1.1, 1.2_
+  - [x] 1.2 Update the vocabulary test and docs-facts test; one-line notes at the top of docs 16 and 17
+    - _Requirements: 1.3_
+  - [x] 1.3 **Schedule it** on a Routine row (copy to the scheduled folder)
+    - _Requirements: 1.4_
+- [x] 2. Pure logic
+  - [x] 2.1 `shared/habits.ts`: record schema, summarize, confidence, parts of day; property tests
+    - _Requirements: 3.1, 3.2, 3.3, 6.2, 6.3_
+  - [x] 2.2 `shared/habits-file.ts`: format and parse, Rules, tombstone ids; round-trip and rejection tests
+    - _Requirements: 4.1, 4.2, 4.3, 4.5_
+  - [x] 2.3 Offers: `makeRoutineOffer`, `runRoutineOffer`, `similarRequest`; budget and tombstone properties
+    - _Requirements: 5.1, 5.2, 6.1, 6.4, 7.2_
+- [x] 3. Main process
+  - [x] 3.1 `main/habits/log.ts`: JSONL, 0600, retention, wipe; fake-disk tests
+    - _Requirements: 2.4, 3.4_
+  - [x] 3.2 `main/habits/files.ts`: read, save, keep Rules, tombstones in the store
+    - _Requirements: 4.3, 4.4, 4.6_
+  - [x] 3.3 Service and controller hooks: run records, offer records, offer answers into `prefs-memory`
+    - _Requirements: 3.1, 3.5, 7.1_
+  - [x] 3.4 Pact v2 and the on/off switch; pause stops logging; Forget everything
+    - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
+  - [x] 3.5 Privacy sentinel test over store, log, `habits.md` and temp folders; zero-model-call property
+    - _Requirements: 3.2, 7.3_
+- [x] 4. UI
+  - [x] 4.1 What Klip knows page and habits.md editor (reuse the routine editor) (`HabitMemory.tsx`, `HabitsEditor.tsx`, `shared/habits-view.ts`)
+    - _Requirements: 4.1, 4.2, 4.4_
+  - [x] 4.2 Offer bubbles: Make a Routine, Run now, Not now, Never here, Why am I seeing this? (`overlay/Bubble.tsx`; Make a Routine and Write it for me in `ActionEditor.tsx`)
+    - _Requirements: 5.3, 5.4, 6.1, 6.4, 6.5_
+  - [x] 4.3 "Last run" line on each Routine and Scheduled row (`renderer/shared/useLastRuns.ts`)
+    - _Requirements: 3.1_
+- [ ] 5. Demo
+  - [x] 5.1 Dev-only `KLIP_HABITS_SEED` fixture and a fake-clock test that reproduces it from events (`main/habits/seed.ts`, `seed.test.ts`)
+    - _Requirements: 8.1_
+  - [ ] 5.2 README, Devpost writeup (say the demo history is seeded), video script. README paragraph done; Devpost and video left
+    - _Requirements: 8.2_

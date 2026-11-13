@@ -11,7 +11,7 @@ import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
 import { applyStep, codexFriendlyError, parseCodexEvent, parseJsonLine } from './events'
-import type { Backend, TurnContext, TurnHandlers } from './types'
+import type { Backend, LocalTarget, TurnContext, TurnHandlers } from './types'
 import { ephemeralArgs, ghostBrief, lead } from './types'
 
 function toml(value: unknown): string {
@@ -23,6 +23,20 @@ function toml(value: unknown): string {
       .join(',')}}`
   }
   return String(value)
+}
+
+/**
+ * The settings that point Codex at a model on this Mac (D71), as `key=value` pairs for `-c`. A provider is
+ * defined here, on the command line, because Klip already passes `--ignore-user-config`. Codex speaks the
+ * Responses format, which Ollama serves under /v1. Pure.
+ */
+export function codexLocalConfig(local: LocalTarget): string[] {
+  return [
+    `model_provider="klip_local"`,
+    `model_providers.klip_local.name="A model on this Mac"`,
+    `model_providers.klip_local.base_url=${toml(`${local.baseUrl.replace(/\/+$/, '')}/v1`)}`,
+    `model_providers.klip_local.wire_api="responses"`,
+  ]
 }
 
 /** The arguments for one Codex turn. Pure, so a test can check that no secret is in them. */
@@ -44,9 +58,10 @@ export function codexArgs(ctx: TurnContext, threadId: string | null, text: strin
     `features.skill_mcp_dependency_install=false`,
     // Skills off: Codex skips the user's skill folders.
     ...(ctx.skills ? [] : [`features.skip_host_skill_discovery=true`]),
+    ...(ctx.local ? codexLocalConfig(ctx.local) : []),
     ...(ctx.pace ? [`model_reasoning_effort="${PACES.find((p) => p.id === ctx.pace)!.codexEffort}"`] : []),
   ].flatMap((c) => ['-c', c])
-  const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.model ? ['-m', ctx.model] : []), ...config]
+  const common = ['--json', '--skip-git-repo-check', '--ignore-user-config', ...(ctx.local ? ['-m', ctx.local.model] : ctx.model ? ['-m', ctx.model] : []), ...config]
   // `--image` takes several values, so `--` marks where the prompt starts.
   const images = (ctx.images ?? []).flatMap((p) => ['--image', p])
   return ctx.ephemeral

@@ -161,7 +161,7 @@ export function parseRoutineFile(id: string, source: string): Parsed {
   if (!r.ok) return r
   // Same check as actions (doc-file.ts): a file is sent to the AI app, and Klip never types passwords (rule 4).
   const secret = secretLine(source)
-  if (secret !== null) return { ok: false, error: `This looks like a password or a key. Take it out: a routine never needs one, and Klip never types passwords. (line ${secret})` }
+  if (secret !== null) return { ok: false, error: `This looks like a password or a key. Take it out: a scheduled routine never needs one, and Klip never types passwords. (line ${secret})` }
   const schedule = parseSchedule(r.doc.header.get('schedule')!) as Schedule
   return { ok: true, file: { id, name: r.doc.name, schedule, desktop: r.doc.desktop, sections: r.doc.sections } }
 }

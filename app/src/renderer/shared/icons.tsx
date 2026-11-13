@@ -323,3 +323,10 @@ export const PlugIcon = () => (
     <path d="M12 16v4.5" />
   </svg>
 )
+
+export const ChipIcon = () => (
+  <svg {...base}>
+    <rect x="7" y="7" width="10" height="10" rx="2" />
+    <path d="M10 3.5v3.5M14 3.5v3.5M10 17v3.5M14 17v3.5M3.5 10h3.5M3.5 14h3.5M17 10h3.5M17 14h3.5" />
+  </svg>
+)

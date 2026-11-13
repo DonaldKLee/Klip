@@ -1,5 +1,7 @@
 # Routine files: routines written like a lab report
 
+Called **Scheduled** in the UI (D68); docs/17's actions are called Routines there.
+
 Status: **phase 1 built** (format, loader, review-and-approve, schedules, Inputs, Run it now); later phases are proposed. HLD decision: D55. Code: `shared/routine-file.ts` (format, checks, recipe, prompt), `main/routine-files.ts` (folder, approvals), `main/proactive/service.ts` (offering and running), `renderer/panel/Routines.tsx` (the section). Builds on routines (`docs/09-proactive-mode-hld.md`, `docs/10-proactive-mode-lld.md`, `shared/recipes.ts`), notes (D43) and off-the-record tasks (P11).
 
 ## 1. The idea

@@ -740,6 +740,48 @@
   height: 14px;
 }
 
+/* A habit offer has three answers and no ×: a little more room keeps them on one line. */
+.nudge[data-habit] {
+  max-width: 304px;
+}
+
+/* A habit offer's other answers: still one tap, but quieter than the offer itself. */
+.nudge__choice[data-quiet] {
+  background: var(--surface-3);
+  color: var(--text-1);
+  box-shadow: none;
+}
+
+.nudge__choice[data-quiet]:hover {
+  background: color-mix(in srgb, var(--text-1) 16%, transparent);
+}
+
+/* "Why am I seeing this?": always there on a habit offer, but only a line of small text. */
+.nudge__whytoggle {
+  justify-self: start;
+  margin-top: calc(var(--space-1) * -1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.nudge__whytoggle:hover,
+.nudge__whytoggle[aria-expanded='true'] {
+  color: var(--text-1);
+}
+
+.nudge :is(button):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
 /* Why this nudge came, in the routine's own words. */
 .nudge__why {
   margin: 0;

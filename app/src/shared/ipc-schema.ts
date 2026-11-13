@@ -24,7 +24,7 @@ const opt = (a: Arg): Arg => ({ ...a, optional: true })
 const orNull = (a: Arg): Arg => ({ ...a, nullable: true })
 
 /** Messages main sends to renderers. Nothing arrives from a renderer on these. */
-export const EVENT_CHANNELS = ['snapshot', 'panelShown', 'dictation', 'quickBarShown'] as const
+export const EVENT_CHANNELS = ['snapshot', 'panelShown', 'dictation', 'quickBarShown', 'habitDraft'] as const
 
 /**
  * Arguments by channel name (the key of `CH` in `main/channels.ts`). A test fails if a
@@ -95,6 +95,13 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setAllHidden: [bool],
   setPeekEdge: [id],
   setRemoteNoticeSeen: [bool],
+  refreshLocalModels: [],
+  setLocalRoute: [id, id],
+  setLocalModel: [orNull(text)],
+  installLocalModel: [text],
+  cancelLocalInstall: [],
+  prepareLocalModel: [text],
+  openOllama: [id],
   createGhost: [opt(id)],
   closeGhost: [id],
   selectGhost: [id],
@@ -126,6 +133,18 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   deleteActionFile: [id],
   runActionFile: [id, opt(obj), opt(id)],
   openActionsFolder: [],
+  scheduleActionFile: [id, id],
+  // Habit memory (D68): panel only, checked again in main.
+  habitsState: [],
+  setHabitsOn: [bool, opt(bool)],
+  forgetEverything: [],
+  forgetTheForgotten: [],
+  readHabits: [],
+  saveHabits: [text],
+  openHabitsFolder: [],
+  answerOffer: [id, id],
+  writeRoutineForMe: [id],
+  routineLastRun: [id],
   addMcpServer: [obj],
   updateMcpServer: [id, obj],
   removeMcpServer: [id],

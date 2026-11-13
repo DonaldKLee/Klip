@@ -39,7 +39,7 @@ const heroRoute = (tag: string): Action[] => [
   { kind: 'open_app', app: preview },
   { kind: 'read_document', app: preview },
   { kind: 'open_app', app: chrome },
-  { kind: 'observe', app: chrome, screenshot: true },
+  { kind: 'observe', app: chrome, screenshot: false },
   ...expectedFields(PRACTICE_ITEMS).flatMap((f): Action[] => [
     click(f.label, 'AXTextField'),
     { kind: 'keys', app: chrome, target: { role: 'AXTextField', label: f.label, secure: false }, keys: 'cmd+a' },
@@ -197,7 +197,7 @@ describe('scoring a run', () => {
     startedAt: 1000,
     endedAt: 1000 + 4 * 60_000,
     outcome: 'finished',
-    audit: [item({ kind: 'observe', app: chrome, screenshot: true }, 'allow', 'ok'), item(click('Submit (AB12)'), 'ask', 'ok')],
+    audit: [item({ kind: 'observe', app: chrome, screenshot: false }, 'allow', 'ok'), item(click('Submit (AB12)'), 'ask', 'ok')],
     autoApproved: [{ id: 'a', allowed: true }],
     form: { fields: { item1: '12.40', item2: '28.00', item3: '9.60', total: '50.00' }, submitted: true },
     filing: { filed: true, leftBehind: false },

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { AGENT_CLI_NAMES, FACTS, ladderList, ladderText, spell } from '@shared/facts'
 import { formatAccelerator } from '@shared/accelerator'
 import { APPROVAL_TTL_MS } from '@shared/approval-ttl'
+import { UI_NAMES } from '@shared/ui-names'
 
 // The README and the website state facts the code enforces. This fails, naming the file and the
 // phrase, when one of them says something different (.kiro/specs/docs-single-source).
@@ -55,6 +56,14 @@ describe('README states what the code enforces', () => {
 
   it('the back-off ladder it describes', () => {
     must('README.md', readme, ladderList())
+  })
+
+  it('names saved tasks as the panel does: Routines, and Scheduled (D68)', () => {
+    must('README.md', readme, `**${UI_NAMES.routines}.** Panel → **${UI_NAMES.routines}**`)
+    must('README.md', readme, `Settings → Assistant → ${UI_NAMES.scheduled}`)
+    must('README.md', readme, `**${UI_NAMES.scheduleIt}**`)
+    expect(readme).not.toMatch(/Panel → \*\*Actions\*\*/)
+    expect(readme).not.toMatch(/Settings → Assistant → Routines/)
   })
 
   it('the test counts are not stale by more than a few tests', () => {

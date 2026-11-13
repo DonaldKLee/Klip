@@ -14,7 +14,7 @@ export function describeAction(action: Action): string {
   const where = action.app?.name ? ` in ${action.app.name}` : ''
   switch (action.kind) {
     case 'observe':
-      return `Look at the screen${where}`
+      return action.screenshot ? `Send an image of the screen${where} to your AI app` : `Look at the screen${where}`
     case 'read_page':
       return `Read the page${where}`
     case 'read_document':

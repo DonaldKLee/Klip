@@ -14,6 +14,11 @@ import type { AppSnapshot, RoutineView } from '@shared/ipc'
 import type { ProactiveSettings } from '@shared/nudge'
 import { WIPE_WORDS } from '@shared/privacy'
 import { ChevronIcon, CircleCheckIcon, ClipboardIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
+import { UI_NAMES } from '@shared/ui-names'
+import { suitability } from '@shared/local-models'
+import { GetLocalModelLink } from './LocalModelsPage'
+import { WhatKlipKnows } from './HabitMemory'
+
 
 const STATE_WORDS: Record<string, string> = {
   unknown: 'Not sure yet',
@@ -38,7 +43,7 @@ const FREQUENCY: { label: string; perDay: number }[] = [
   { label: 'Often', perDay: 5 },
 ]
 
-export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenRoutines: () => void }) {
+export function Proactive({ snap, onOpenRoutines, onOpenLocal, onEditHabits }: { snap: AppSnapshot; onOpenRoutines: () => void; onOpenLocal?: () => void; onEditHabits: () => void }) {
   const p = snap.proactive
   const s = p.settings
   const [pact, setPact] = useState(false)
@@ -85,7 +90,7 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
                 {!s.on && s.pactAcceptedAt === null && s.pactVersion > 0
                   ? 'Switched off: the pact now covers more. Switch on to read what changed.'
                   : !s.on
-                    ? 'Off. Klip stays quiet and your routines don’t offer themselves until you turn this on.'
+                    ? `Off. Klip stays quiet and your ${UI_NAMES.scheduledMany} don’t offer themselves until you turn this on.`
                     : paused
                       ? 'Paused.'
                       : `On. ${p.shownToday} of ${p.dailyCap} suggestions today. Never in full screen, on a call, or while an agent is using your Mac.`}
@@ -136,6 +141,14 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
             </span>
           </li>
         )}
+        {onOpenLocal && s.on && !snap.local.available.models.some((m) => suitability(m, { tools: true, vision: false }).ok) && (
+          <li className="irow irow--fact">
+            <span className="irow__help">
+              What Klip notices stays on your Mac. When you tap an offer, the task goes to your AI app. A local model would keep that on your Mac too.{' '}
+              <GetLocalModelLink onOpen={onOpenLocal}>Get a local model</GetLocalModelLink>
+            </span>
+          </li>
+        )}
       </ul>
 
       {pact && <PactSheet picks={picks} onPicks={setPicks} onCancel={() => setPact(false)} onAccept={() => void accept()} />}
@@ -146,6 +159,9 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
         </p>
       )}
 
+      {/* Everything below only matters while the Assistant is on. Still editable, so it can be set up first, but it must not look live. */}
+      <div className="dependent" data-off={!s.on || undefined}>
+      {!s.on && <p className="dependent__note">These take effect once Assistant is on.</p>}
       <ul className="ilist">
         <li className="irow irow--stack">
           <span className="irow__label" id="freq-label">
@@ -182,13 +198,17 @@ export function Proactive({ snap, onOpenRoutines }: { snap: AppSnapshot; onOpenR
           )
         })}
       </ul>
+      </div>
+
+      {/* Its own switch and pact: habit memory is not part of the Assistant switch above. */}
+      <WhatKlipKnows snap={snap} onEditHabits={onEditHabits} />
 
       <ul className="ilist">
         <li>
           <button type="button" className="irow irow--nav" onClick={onOpenRoutines}>
             <span className="irow__text">
-              <span className="irow__label">Your routines</span>
-              <span className="irow__help">Things you ask Klip to do when something happens.</span>
+              <span className="irow__label">{UI_NAMES.scheduled}</span>
+              <span className="irow__help">What Klip offers at a time you set, or when something happens.</span>
             </span>
             <span className="irow__value" data-warn={attention > 0 || undefined}>
               {attention > 0 ? `${attention} need a look` : custom.length === 0 ? 'None yet' : `${customOn} on`}
@@ -473,7 +493,7 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
         </div>
         <div>
           <dt>I remember</dt>
-          <dd>Only how you react to each kind of tip, so a no stays a no. You can see and clear it under Advanced.</dd>
+          <dd>Only how you react to each kind of tip, so a no stays a no. You can see and clear it under What Klip knows.</dd>
         </div>
         <div>
           <dt>Leaves your Mac</dt>
@@ -492,7 +512,7 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
   )
 }
 
-/** What people rarely touch: who nudges, login, and what Klip remembers. */
+/** What people rarely touch: who nudges, login, and what Klip forgets when the lid closes. */
 function Advanced({ snap, set }: { snap: AppSnapshot; set: (patch: Partial<ProactiveSettings>) => Promise<boolean> }) {
   const p = snap.proactive
   const s = p.settings
@@ -537,34 +557,7 @@ function Advanced({ snap, set }: { snap: AppSnapshot; set: (patch: Partial<Proac
         </ul>
       )}
 
-      {p.learned.length > 0 && (
-        <>
-          <h3 className="ihead">What I’ve learned</h3>
-          <ul className="ilist">
-            {p.learned.map((l) => (
-              <li key={l.id} className="irow">
-                <span className="irow__text">
-                  <span className="irow__label">{l.name}</span>
-                  <span className="irow__help">
-                    {l.line}
-                    {l.tapRate !== null && ` ${l.tapRate}% tapped.`}
-                  </span>
-                </span>
-                <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.forgetReactions(l.id)}>
-                  Forget
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="pagefoot">
-            <p className="pagefoot__note">Only how you reacted, never what you were doing. It stays on this Mac.</p>
-            <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.forgetReactions()}>
-              Forget everything
-            </button>
-          </div>
-        </>
-      )}
-
+      {/* How you answer tips ("What I've learned") now sits under What Klip knows. */}
       <h3 className="ihead">Memory</h3>
       <ul className="ilist">
         <li className="irow">

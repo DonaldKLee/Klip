@@ -59,7 +59,7 @@ const SPEC: DocSpec = {
   name: ACTION_FILE_LIMITS.name,
   section: ACTION_FILE_LIMITS.section,
   inputs: ACTION_FILE_LIMITS.inputs,
-  keyMessage: (key) => (key === 'schedule' ? 'Actions run only when you press Run now, so they have no schedule. To run something at a set time, make a routine.' : null),
+  keyMessage: (key) => (key === 'schedule' ? 'Routines run only when you press Run now, so they have no schedule. To run one at a set time, press Schedule it on its row.' : null),
   header: (h) => {
     const about = h.get('about')
     if (about === undefined) return null
@@ -74,7 +74,7 @@ export function parseActionFile(id: string, source: string): ActionParsed {
   const r = parseDoc(id, source, SPEC)
   if (!r.ok) return r
   const secret = secretLine(source)
-  if (secret !== null) return { ok: false, error: `This looks like a password or a key. Take it out: an action never needs one, and Klip never types passwords. (line ${secret})` }
+  if (secret !== null) return { ok: false, error: `This looks like a password or a key. Take it out: a routine never needs one, and Klip never types passwords. (line ${secret})` }
   const about = r.doc.header.get('about') || null
   return { ok: true, file: { id, name: r.doc.name, about, desktop: r.doc.desktop, sections: r.doc.sections } }
 }
@@ -108,7 +108,7 @@ export function cleanAnswers(inputs: readonly DocInput[], raw: unknown): Record<
   const given = raw as Record<string, unknown>
   const out: Record<string, string> = {}
   for (const key of Object.keys(given)) {
-    if (!inputs.some((x) => x.name === key)) return 'An answer is for an input this action doesn’t have.'
+    if (!inputs.some((x) => x.name === key)) return 'An answer is for an input this routine doesn’t have.'
     const v = given[key]
     if (typeof v !== 'string') return 'Each answer must be text.'
     if (v.length > ACTION_FILE_LIMITS.answer) return `Keep each answer under ${ACTION_FILE_LIMITS.answer} characters.`

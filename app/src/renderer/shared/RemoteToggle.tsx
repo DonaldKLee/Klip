@@ -73,14 +73,25 @@ export function remoteNeeds(snap: AppSnapshot, s: SessionView): string | null {
   return needs.length > 0 && !s.lookOnly ? `Needs ${needs.join(' and ')}. Click to open System Settings.` : null
 }
 
-export function RemoteToggle({ snap, session, className, off = false, disabled = false, onToggle }: { snap: AppSnapshot; session: SessionView; className: string; off?: boolean; disabled?: boolean; onToggle?: () => void }) {
+export function RemoteToggle({ snap, session, className, off = false, disabled = false, withHelp = false, onToggle }: { snap: AppSnapshot; session: SessionView; className: string; off?: boolean; disabled?: boolean; withHelp?: boolean; onToggle?: () => void }) {
   const needs = missingPermissions(snap).map((k) => NAMES[k])
   const on = remoteOn(snap, session) && !off
   // The same one line as everywhere else, unless macOS still has to allow something.
   const title = remoteNeeds(snap, session) ?? toolInfo('remote').help
   return (
-    <button type="button" className={className} aria-pressed={on} disabled={disabled} data-needs={needs.length > 0 || undefined} title={title} onClick={onToggle ?? (() => toggleRemote(snap, session))}>
-      <ToolIcon id="remote" /> {toolInfo('remote').name}
+    <button type="button" className={className} aria-pressed={on} disabled={disabled} data-needs={needs.length > 0 || undefined} title={withHelp ? undefined : title} onClick={onToggle ?? (() => toggleRemote(snap, session))}>
+      <ToolIcon id="remote" />
+      {withHelp ? (
+        <span className="tool__text">
+          <span className="tool__name">
+            {toolInfo('remote').name}
+            <span className="tool__state">{needs.length > 0 && !session.lookOnly ? 'Needs permission' : on ? 'On' : 'Off'}</span>
+          </span>
+          <span className="tool__help">{title}</span>
+        </span>
+      ) : (
+        <> {toolInfo('remote').name}</>
+      )}
     </button>
   )
 }

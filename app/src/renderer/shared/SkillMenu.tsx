@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import type { AppSnapshot, SessionView } from '@shared/ipc'
+import { UI_NAMES } from '@shared/ui-names'
 import { applySkillPick, moveActive, skillMenu } from '@shared/skill-menu'
 import type { SkillInfo } from '@shared/skills'
 import { agentOf } from './agent'
@@ -29,6 +30,20 @@ interface Options {
   on: boolean
   /** Off while dictating, or in a mode that doesn't use skills. */
   enabled: boolean
+  /** Saved actions to list after the skills: picking one runs it instead of putting text in the box. */
+  actions?: readonly { id: string; name: string; line: string }[]
+  onAction?: (id: string) => void
+}
+
+/** A row in the menu: one of the agent's skills, or one of the user's saved actions. */
+type Row = { kind: 'skill'; skill: SkillInfo } | { kind: 'action'; id: string; name: string; line: string }
+
+/** Actions whose name or line has the query in it, names that start with it first. */
+function rankActions(query: string, actions: readonly { id: string; name: string; line: string }[]) {
+  const q = query.toLowerCase()
+  const starts = actions.filter((a) => a.name.toLowerCase().startsWith(q))
+  const rest = actions.filter((a) => !starts.includes(a) && (a.name.toLowerCase().includes(q) || a.line.toLowerCase().includes(q)))
+  return [...starts, ...rest]
 }
 
 export interface SkillMenuHook {
@@ -50,7 +65,7 @@ export interface SkillMenuHook {
   menu: ReactNode
 }
 
-export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled }: Options): SkillMenuHook {
+export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled, actions = [], onAction }: Options): SkillMenuHook {
   const [caret, setCaret] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [blurred, setBlurred] = useState(false)
@@ -62,7 +77,8 @@ export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled 
   const at = el && el.value === text ? (el.selectionStart ?? text.length) : Math.min(caret, text.length)
   const state = skillMenu(text, at, skills)
   const open = enabled && state.open && !dismissed && !blurred
-  const count = state.matches.length
+  const rows: Row[] = [...state.matches.map((skill) => ({ kind: 'skill' as const, skill })), ...(onAction ? rankActions(state.query, actions).map((a) => ({ kind: 'action' as const, ...a })) : [])]
+  const count = rows.length
   const current = count > 0 ? Math.min(Math.max(active, 0), count - 1) : -1
   const listId = `${id}-list`
   const optionId = (i: number) => `${id}-opt-${i}`
@@ -97,6 +113,14 @@ export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled 
     })
   }
 
+  const choose = (row: Row) => {
+    if (row.kind === 'skill') return pick(row.skill)
+    // An action runs on its own: clear the "/word" so it isn't sent as a message too.
+    setText(text.slice(state.end).replace(/^[ \t]+/, ''))
+    setDismissed(true)
+    onAction?.(row.id)
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     setBlurred(false)
     if (!open || e.nativeEvent.isComposing) return false
@@ -115,7 +139,7 @@ export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled 
       return used()
     }
     if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
-      pick(state.matches[current]!)
+      choose(rows[current]!)
       return used()
     }
     return false
@@ -123,30 +147,39 @@ export function useSkillMenu({ id, text, setText, inputRef, skills, on, enabled 
 
   const menu = open ? (
     <div className="skillmenu">
-      {!on || skills.length === 0 ? (
+      {count === 0 ? (
         <p className="skillmenu__empty" role="status">
-          No skills yet. Settings → Agent.
-        </p>
-      ) : count === 0 ? (
-        <p className="skillmenu__empty" role="status">
-          No skills match.
+          {!onAction ? (!on || skills.length === 0 ? 'No skills yet. Turn them on in Settings → General.' : 'No skills match.') : (!on || skills.length === 0) && actions.length === 0 ? `No skills or ${UI_NAMES.routines.toLowerCase()} yet. Make one in ${UI_NAMES.routines}.` : 'Nothing matches.'}
         </p>
       ) : (
         // The text box keeps focus: a press on a row must not move it there.
-        <ul id={listId} className="skillmenu__list" role="listbox" aria-label="Skills" onMouseDown={(e) => e.preventDefault()}>
-          {state.matches.map((s, i) => (
+        <ul id={listId} className="skillmenu__list" role="listbox" aria-label={`Skills and ${UI_NAMES.routines.toLowerCase()}`} onMouseDown={(e) => e.preventDefault()}>
+          {rows.map((r, i) => (
             <li
-              key={s.name}
+              key={r.kind === 'skill' ? `s:${r.skill.name}` : `a:${r.id}`}
               id={optionId(i)}
               className="skillmenu__opt"
+              data-kind={r.kind}
+              data-first-action={(r.kind === 'action' && rows[i - 1]?.kind !== 'action') || undefined}
               role="option"
               aria-selected={i === current}
-              title={s.description}
+              title={r.kind === 'skill' ? r.skill.description : r.line}
               onMouseMove={() => i !== current && setActive(i)}
-              onClick={() => pick(s)}
+              onClick={() => choose(r)}
             >
-              <span className="skillmenu__name">/{s.name}</span>
-              <span className="skillmenu__desc">{s.description}</span>
+              {r.kind === 'skill' ? (
+                <>
+                  <span className="skillmenu__name">/{r.skill.name}</span>
+                  <span className="skillmenu__desc">{r.skill.description}</span>
+                </>
+              ) : (
+                <>
+                  <span className="skillmenu__name">
+                    <span className="skillmenu__tag">{UI_NAMES.runRoutine}</span> {r.name}
+                  </span>
+                  <span className="skillmenu__desc">{r.line}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>

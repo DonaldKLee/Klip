@@ -109,6 +109,11 @@ export interface PolicyContext {
    * Set by Klip from the template, never by the agent. Scrolling is the only input it gets.
    */
   lookOnlyScroll?: boolean
+  /**
+   * The user already agreed to an image of their screen going to the AI app for this task: they started
+   * a look themselves (About my screen, Break this down), or approved the first image. Set by Klip, never by the agent (D70).
+   */
+  screenshotsOk?: boolean
   /** Scrolls this task has already made, for the look-only cap. */
   scrollsThisTask?: number
   /** Notes this task has saved, and whether the user approved the first one (later ones then just save). */
@@ -324,6 +329,9 @@ function evaluateRisk(action: Action, config: PolicyConfig, ctx: PolicyContext):
 
   switch (action.kind) {
     case 'observe':
+      // A text-only look sends no image. An image goes to the AI app's company, so the first one in a task asks (D70).
+      if (action.screenshot && !ctx.screenshotsOk) return ask('screenshot_first', 'An image of your screen goes to your AI app, and from there to its company. Text-only looks do not need this.')
+      return allow('read_only')
     case 'read_page':
     case 'read_document':
     case 'point':

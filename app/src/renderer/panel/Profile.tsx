@@ -23,6 +23,7 @@ function paceNote(pace: PaceId | null, agent: BackendId | null, modelPicked: boo
 }
 
 const ASK_NAMES: Record<HelperAsk, string> = { ask_risky: 'Important steps', ask_every: 'Every step' }
+const DEFAULT_ASK_WORDS: Record<string, string> = { ask_risky: 'important steps', ask_every: 'every step', run_free: 'never' }
 
 /** The selected helper: its name and role, Brain level, when it asks, how it works, and Advanced. */
 export function Profile({ snap, session }: { snap: AppSnapshot | null; session: SessionView | null }) {
@@ -141,11 +142,11 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
 
       <section className="group" aria-labelledby="p-agent">
         <h2 id="p-agent" className="group__title">
-          Runs on
+          AI app
         </h2>
         <fieldset className="segmented" disabled={session.taskRunning}>
-          <legend className="sr-only">Agent CLI {session.name} runs on</legend>
-          {[{ id: null, label: 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
+          <legend className="sr-only">AI app {session.name} uses</legend>
+          {[{ id: null, label: snap.setup.selected ? `Default (${defaultName.replace(/ CLI$/, '')})` : 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
             <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
               <input type="radio" name="agent" checked={session.backend === o.id} onChange={() => void window.kirogo.setGhostBackend(session.id, o.id)} />
               <span>{o.label}</span>
@@ -186,7 +187,8 @@ export function Profile({ snap, session }: { snap: AppSnapshot | null; session: 
           {([null, 'ask_risky', 'ask_every'] as const).map((id) => (
             <label key={id ?? 'follow'} className="segmented__opt" title={id ? APPROVAL_MODES.find((m) => m.id === id)!.help : `Follow Settings: ${globalMode.name}`}>
               <input type="radio" name="ask" checked={session.ask === id} onChange={() => void window.kirogo.setGhostAsk(session.id, id)} />
-              <span>{id ? ASK_NAMES[id] : 'Same as Settings'}</span>
+              {/* "Default" says nothing on its own: name what it is now. */}
+              <span>{id ? ASK_NAMES[id] : `Default (${DEFAULT_ASK_WORDS[snap.approvalMode]})`}</span>
             </label>
           ))}
         </fieldset>

@@ -1,6 +1,6 @@
 /**
- * Routines (docs/10-proactive-mode-lld.md, section 13.3; docs/16-routine-files.md): what the
- * assistant does at set times and moments. Routine files come first (a document you write, which
+ * Scheduled in the UI (D68); routine files and recipes in code (docs/10-proactive-mode-lld.md,
+ * section 13.3; docs/16-routine-files.md): what the assistant does at set times and moments. Routine files come first (a document you write, which
  * Klip offers at its time); below them the rules behind Klip's suggestions. Each row says, in plain
  * words, when it fires and what it does. Main checks everything; nothing here is trusted.
  */
@@ -10,6 +10,9 @@ import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf } from '@shared/groups'
 import type { AppSnapshot, RoutineFileView, RoutineView } from '@shared/ipc'
 import { summarize } from '@shared/routine-summary'
+import { UI_NAMES } from '@shared/ui-names'
+import { recipeIdOf } from '@shared/routine-file'
+import { runsKey, useLastRuns } from '../shared/useLastRuns'
 
 type TriggerKind = 'state' | 'app' | 'title' | 'agent' | 'time' | 'calendar' | 'meeting'
 type ActionKind = 'none' | 'glance' | 'task' | 'url' | 'shortcut' | 'timer'
@@ -38,30 +41,34 @@ export function Routines({ snap, onEdit }: { snap: AppSnapshot | null; onEdit: (
       window.removeEventListener('focus', look)
     }
   }, [])
+  // Habit memory logs a Scheduled run as `file-<id>`.
+  const lastRuns = useLastRuns(snap?.proactive.routineFiles.map((f) => recipeIdOf(f.id)) ?? [], snap ? runsKey(snap.sessions) : '')
   if (!snap) return <div className="routines" aria-busy="true" />
   const p = snap.proactive
   const files = p.routineFiles
   return (
     <div className="routines">
       <div className="routines__top">
-        <p className="routines__lede">Things Klip does for you at a set time. Nothing starts without your tap.</p>
+        <p className="routines__lede">Klip offers these at the time you set. Nothing starts without your tap.</p>
         <button type="button" className="btn btn--primary btn--small" onClick={() => onEdit(null)}>
-          New routine
+          {UI_NAMES.newScheduled}
         </button>
       </div>
-      {!p.settings.on && files.some((f) => f.status === 'ready') && <p className="section__note">The assistant is off, so routines won’t offer themselves. Test still works.</p>}
+      {!p.settings.on && files.some((f) => f.status === 'ready') && <p className="section__note">The assistant is off, so these won’t offer themselves. {UI_NAMES.runNow} still works.</p>}
       {files.length === 0 ? (
-        <p className="routines__empty">No routines yet. Make one, write what you want done, and test it.</p>
+        <p className="routines__empty">
+          Nothing scheduled yet. Make one here, or press {UI_NAMES.scheduleIt} on one of your {UI_NAMES.routines}.
+        </p>
       ) : (
         <ul className="rlist">
           {files.map((f) => (
-            <FileRow key={f.id} f={f} onEdit={onEdit} />
+            <FileRow key={f.id} f={f} lastRun={lastRuns.get(recipeIdOf(f.id)) ?? null} onEdit={onEdit} />
           ))}
         </ul>
       )}
       {p.routineFilesDir && (
         <button type="button" className="linkbtn routines__folder" onClick={() => void window.kirogo.openRoutinesFolder()}>
-          Show the folder
+          Show the folder in Finder
         </button>
       )}
 
@@ -81,14 +88,14 @@ export function Routines({ snap, onEdit }: { snap: AppSnapshot | null; onEdit: (
           )}
         </div>
         {adding && <RoutineForm onDone={() => setAdding(false)} />}
-        <p className="section__note">You can also ask an agent in plain words, like “when I open Figma, open my design notes”. It shows you the routine to approve first.</p>
+        <p className="section__note">You can also ask an agent in plain words, like “when I open Figma, open my design notes”. It shows you the rule to approve first.</p>
       </details>
     </div>
   )
 }
 
-/** One routine: its name, one line about it, and what you do with it. */
-function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => void }) {
+/** One scheduled routine: its name, one line about it, and what you do with it. */
+function FileRow({ f, lastRun, onEdit }: { f: RoutineFileView; lastRun: string | null; onEdit: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const [answer, setAnswer] = useState('')
@@ -121,14 +128,15 @@ function FileRow({ f, onEdit }: { f: RoutineFileView; onEdit: (id: string) => vo
         <p className="rrow__desc" data-bad={f.status === 'invalid' || undefined} title={line}>
           {line}
         </p>
+        {lastRun && <p className="rrow__last">{lastRun}</p>}
       </div>
       <div className="rrow__actions">
         <button type="button" className="btn btn--secondary btn--small" onClick={() => onEdit(f.id)}>
           {review ? 'Review' : 'Edit'}
         </button>
         {!review && f.status !== 'invalid' && (
-          <button type="button" className="btn btn--secondary btn--small" onClick={() => (f.inputs.length ? setAsking((a) => !a) : void test(''))}>
-            Test
+          <button type="button" className="btn btn--secondary btn--small" aria-expanded={f.inputs.length ? asking : undefined} onClick={() => (f.inputs.length ? setAsking((a) => !a) : void test(''))}>
+            {UI_NAMES.runNow}
           </button>
         )}
         {(f.status === 'ready' || f.status === 'off') && <input type="checkbox" role="switch" checked={f.status === 'ready'} onChange={(e) => void toggle(e.target.checked)} aria-label={`${f.name} on`} />}
@@ -214,7 +222,7 @@ function Row({ r, groupOff }: { r: RoutineView; groupOff: string | null }) {
       <div className="routine__actions">
         {confirm ? (
           <>
-            <span>{builtin ? 'Put it back how it shipped?' : 'Delete this routine?'}</span>
+            <span>{builtin ? 'Put it back how it shipped?' : 'Delete this rule?'}</span>
             <button type="button" className="linkbtn" onClick={() => setConfirm(false)}>
               Cancel
             </button>
@@ -379,7 +387,7 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
           <option value="sleepy">Sleepy</option>
           <option value="droop">Droop</option>
         </select>
-        <select className="select" value={action} onChange={(e) => setAction(e.target.value as ActionKind)} aria-label="Action">
+        <select className="select" value={action} onChange={(e) => setAction(e.target.value as ActionKind)} aria-label="What it does">
           <option value="none">Nothing else</option>
           <option value="glance">Offer to look at my screen</option>
           <option value="task">Offer to ask the agent something</option>
@@ -425,7 +433,7 @@ function RoutineForm({ onDone }: { onDone: () => void }) {
           Cancel
         </button>
         <button type="submit" className="btn btn--primary btn--small">
-          Save routine
+          Save rule
         </button>
       </div>
     </form>
