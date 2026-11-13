@@ -4,8 +4,9 @@ export const VERSION = '0.1.0'
 export const REPO_URL = 'https://github.com/DonaldKLee/Klip'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
-export const DMG_NAME = `Klip-${VERSION}-arm64.dmg`
-/** GitHub serves the newest release's asset with this name. Upload the .dmg to a release under it. */
+/** The CI release workflow (.github/workflows/release.yml) uploads the .dmg under this fixed name, so the link never changes. */
+export const DMG_NAME = 'Klip-arm64.dmg'
+/** GitHub serves the newest release's asset with this name. */
 export const DOWNLOAD_URL = `${RELEASES_URL}/latest/download/${DMG_NAME}`
 export const DMG_SIZE = '128 MB'
 /** Where the site is hosted, for share previews. Set NEXT_PUBLIC_SITE_URL when you deploy. */
