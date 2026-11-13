@@ -500,6 +500,8 @@ export interface KiroGoApi {
   resolveApproval(approvalId: string, approved: boolean): Promise<void>
   selectBackend(id: BackendId): Promise<void>
   recheckSetup(): Promise<void>
+  /** Clears Klip's Accessibility and Screen Recording entries in macOS and asks again, for a switch that is on but not working. */
+  resetPermissions(): Promise<void>
   openPermissionSettings(kind: keyof Permissions): Promise<void>
   acceptDisclosure(): Promise<void>
   setApprovalMode(mode: ApprovalMode): Promise<void>

@@ -12,7 +12,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
+import { BrowserWindow, app, desktopCapturer, globalShortcut, powerMonitor, safeStorage, shell, systemPreferences } from 'electron'
+import { execFile } from 'node:child_process'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
@@ -862,9 +863,35 @@ export class Controller {
   async openPermissionSettings(kind: keyof Permissions): Promise<void> {
     // Klip notices the switch being flipped by itself, even with its windows closed.
     this.watchPermissionsUntil = Date.now() + PERMISSION_WATCH_MS
-    // Probing with prompt adds Klip to the list in System Settings, so the user only flips a switch.
+    // Asking from Klip itself (not only its Python helper) puts "Klip" in the list in System Settings and
+    // shows macOS's own prompt, so the user only flips a switch.
+    if (app.isPackaged) await this.askMacFromKlip(kind)
     if (this.uv) await probe(this.uv, kind).catch(() => undefined)
     await shell.openExternal(PERMISSION_URLS[kind])
+  }
+
+  private async askMacFromKlip(kind: keyof Permissions): Promise<void> {
+    try {
+      if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true)
+      // Asking for a screen picture is what makes macOS list the app under Screen Recording.
+      else await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+    } catch {
+      // The helper's own request and the Settings page below still work.
+    }
+  }
+
+  /**
+   * For a switch that is on in System Settings but still reads "off": an app that was rebuilt or moved
+   * leaves a stale entry. Clearing it and asking again gives a fresh one.
+   */
+  async resetPermissions(): Promise<void> {
+    if (app.isPackaged) {
+      for (const service of ['Accessibility', 'ScreenCapture']) {
+        await new Promise<void>((done) => execFile('/usr/bin/tccutil', ['reset', service, 'dev.kirogo.app'], () => done()))
+      }
+    }
+    await this.refreshPermissions()
+    await this.openPermissionSettings(this.setup.permissions?.accessibility ? 'screenRecording' : 'accessibility')
   }
 
   /** Just the macOS permissions, without the rest of setup's checks. Stops watching once both are on. */

@@ -386,6 +386,14 @@ function PermissionsPage({ snap }: { snap: AppSnapshot }) {
         {row('screenRecording', 'Screen Recording', 'See the screen to decide where to click.')}
       </ul>
       {s.ghostHandsProblem && <p className="section__error">{s.ghostHandsProblem}</p>}
+      {s.permissions && !(s.permissions.accessibility && s.permissions.screenRecording) && (
+        <div className="fineprint">
+          <p>Allow opens System Settings with Klip already in the list. Turn the switch on and Klip will notice. If it is on but still says off, or Klip isn’t in the list, reset and try again.</p>
+          <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.resetPermissions()}>
+            <RefreshIcon /> Reset and try again
+          </button>
+        </div>
+      )}
       <h3 className="ihead ihead--section">Fine print</h3>
       <div className="fineprint">
         <p>{REMOTE_FINE_PRINT}</p>

@@ -1,4 +1,4 @@
-import { app, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { CH } from './channels'
 import { argsFit } from '@shared/ipc-schema'
@@ -44,7 +44,31 @@ function on(key: ChannelKey, fn: (e: Electron.IpcMainEvent, ...args: unknown[]) 
   })
 }
 
+/**
+ * macOS ties Accessibility and Screen Recording to where an app lives. Run from the .dmg or Downloads,
+ * the switches can be on and still not work, so the first launch offers to move Klip to Applications.
+ */
+function offerMoveToApplications(): boolean {
+  if (process.platform !== 'darwin' || !app.isPackaged || app.isInApplicationsFolder()) return false
+  const choice = dialog.showMessageBoxSync({
+    type: 'question',
+    message: 'Move Klip to Applications?',
+    detail: 'Klip needs to live in Applications for macOS to remember the permissions you give it.',
+    buttons: ['Move to Applications', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  if (choice !== 0) return false
+  try {
+    return app.moveToApplicationsFolder()
+  } catch {
+    return false
+  }
+}
+
 app.whenReady().then(async () => {
+  // When the move works Klip relaunches from Applications, so this copy stops here.
+  if (offerMoveToApplications()) return
   // No renderer asks for the camera, mic, notifications or anything else; dictation runs in ghost-hands.
   // Copying text from a reply is the one thing a page does ask for.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
@@ -96,6 +120,7 @@ app.whenReady().then(async () => {
   handle('resolveApproval', (_e, id, approved) => c.resolveApproval(id, approved))
   handle('selectBackend', (_e, id) => (id === 'kiro' || id === 'claude' || id === 'codex' ? c.selectBackend(id) : undefined))
   handle('recheckSetup', () => c.recheckSetup())
+  handle('resetPermissions', () => c.resetPermissions())
   handle('openPermissionSettings', (_e, kind) => (kind === 'accessibility' || kind === 'screenRecording' ? c.openPermissionSettings(kind) : undefined))
   handle('acceptDisclosure', () => c.acceptDisclosure())
   handle('setApprovalMode', (_e, mode) => c.setApprovalMode(mode))
