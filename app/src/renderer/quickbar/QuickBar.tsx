@@ -537,16 +537,16 @@ export function QuickBar() {
           </button>
         )}
         <span>
-          <kbd>Return</kbd> send
+          <kbd>↵</kbd> send
         </span>
         {draft === '' && recent.length > 0 && (
           <span>
-            <kbd>↑</kbd> last task
+            <kbd>↑</kbd> last
           </span>
         )}
         {snap.shortcuts.dictate && (
-          <span>
-            <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> speak, press again to send
+          <span title="Speak, then press again to send">
+            <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> speak
           </span>
         )}
         {/* While a ghost has the desktop, Esc is its kill switch everywhere, here included. */}
@@ -554,8 +554,8 @@ export function QuickBar() {
           <kbd>esc</kbd> {holder ? `stop ${holder.name}` : 'close'}
         </span>
         {snap.proactive.settings.on && (
-          <button type="button" className="qb__quiet" onClick={() => void window.kirogo.setProactive({ pausedUntil: quiet ? null : Date.now() + 60 * 60_000 })}>
-            {quiet ? 'Resume nudges' : 'Quiet for an hour'}
+          <button type="button" className="qb__quiet" title={quiet ? 'Start nudges again' : 'No nudges for an hour'} onClick={() => void window.kirogo.setProactive({ pausedUntil: quiet ? null : Date.now() + 60 * 60_000 })}>
+            {quiet ? 'Resume' : 'Quiet 1h'}
           </button>
         )}
       </p>

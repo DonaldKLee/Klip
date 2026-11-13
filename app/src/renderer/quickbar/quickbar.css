@@ -672,9 +672,16 @@ body,
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-4);
+  gap: var(--space-3);
   color: var(--text-3);
   font-size: var(--text-caption);
+  /* One line, always: the hints are a footer, not content. */
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.qb__hint > * {
+  flex: none;
 }
 
 .qb__hint kbd {
