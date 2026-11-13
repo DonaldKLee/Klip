@@ -21,13 +21,15 @@ export interface VoiceSettings {
   listenAfter: boolean
   /** A clear spoken yes or no answers an approval card. Off by default. */
   approveByVoice: boolean
+  /** Say "Hey Klip" to start a request, hands-free (docs/19-hey-klip.md). Needs `on`. Off by default. */
+  hey: boolean
   /** A macOS voice name, or null for the system voice. */
   voice: string | null
   /** Words per minute for `say`, 120 to 300. */
   rate: number
 }
 
-export const DEFAULT_VOICE: VoiceSettings = { on: false, speakReplies: true, listenAfter: true, approveByVoice: false, voice: null, rate: 195 }
+export const DEFAULT_VOICE: VoiceSettings = { on: false, speakReplies: true, listenAfter: true, approveByVoice: false, hey: false, voice: null, rate: 195 }
 
 /** A voice name as `say -v` lists it: letters, digits, spaces, parentheses, dots, hyphens, apostrophes. */
 export const VOICE_NAME_RE = /^[A-Za-z][A-Za-z0-9 ().'-]{0,47}$/
@@ -36,7 +38,9 @@ export const VOICE_NAME_RE = /^[A-Za-z][A-Za-z0-9 ().'-]{0,47}$/
 export function parseVoiceSettings(v: unknown, base: VoiceSettings = DEFAULT_VOICE): VoiceSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const out = { ...base }
-  for (const k of ['on', 'speakReplies', 'listenAfter', 'approveByVoice'] as const) if (typeof o[k] === 'boolean') out[k] = o[k]
+  for (const k of ['on', 'speakReplies', 'listenAfter', 'approveByVoice', 'hey'] as const) if (typeof o[k] === 'boolean') out[k] = o[k]
+  // Hands-free listening is part of talking with Klip: with that off, it is off.
+  if (!out.on) out.hey = false
   if (o.voice === null || (typeof o.voice === 'string' && VOICE_NAME_RE.test(o.voice))) out.voice = o.voice as string | null
   if (typeof o.rate === 'number' && Number.isFinite(o.rate)) out.rate = Math.round(Math.min(300, Math.max(120, o.rate)))
   return out

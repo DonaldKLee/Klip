@@ -10,6 +10,7 @@
 
 import type { DictationEvent, NudgeView, VoiceView } from '@shared/ipc'
 import { EMPTY_WATCH, parseAnswer, parseVoiceSettings, spokenSummary, voiceCues, type Cue, type VoiceOption, type VoiceSettings, type VoiceWatch, type WatchedSession } from '@shared/voice'
+import type { HeyView } from '@shared/hey-klip'
 import type { ListenOptions } from './dictation'
 
 export interface Speaker {
@@ -56,6 +57,7 @@ export class VoiceHost {
   private level = 0
   private problem: string | null = null
   private voices: VoiceOption[] = []
+  private hey: HeyView = { on: false, phase: 'off', problem: null }
   /** Read aloud on request: whose reply, and which one. */
   private reading: { sessionId: string; messageId: string } | null = null
 
@@ -82,7 +84,30 @@ export class VoiceHost {
       voices: this.voices,
       problem: this.problem,
       reading: this.reading?.messageId ?? null,
+      hey: this.hey,
     }
+  }
+
+  /** The "Hey Klip" loop's state, for the screens. Set by whoever owns the loop. */
+  setHey(view: HeyView): void {
+    this.hey = view
+  }
+
+  /**
+   * Say one short line ("Yes?", "Let me look.") whether or not voice is on, never listen
+   * afterwards. Resolves when it is said or cut off. It gives way to anything more important.
+   */
+  say(line: string): Promise<void> {
+    if (this.current && this.current.phase !== 'speaking') return Promise.resolve()
+    this.hush()
+    const token = ++this.token
+    this.current = { cue: null, phase: 'speaking', token }
+    this.line = line
+    this.problem = null
+    this.onChange()
+    return this.speaker.say(line, this.settings.voice, this.settings.rate).finally(() => {
+      if (this.current?.token === token) this.done()
+    })
   }
 
   setVoices(voices: VoiceOption[]): void {

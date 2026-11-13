@@ -16,6 +16,7 @@ import type { ProactiveMood, Proposal, Recipe } from './recipes'
 import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
 import type { VoiceOption, VoiceSettings } from './voice'
+import type { HeyView } from './hey-klip'
 import type { Personality } from './traits'
 import type { SkillInfo } from './skills'
 import type { McpConnectionsView } from './mcp-connections'
@@ -116,6 +117,8 @@ export interface VoiceView {
   /** The English voices macOS has, for the picker. */
   voices: VoiceOption[]
   problem: string | null
+  /** The "Hey Klip" wake-phrase loop. */
+  hey: HeyView
   /** The reply being read aloud on request (Read aloud), by message id. */
   reading: string | null
 }

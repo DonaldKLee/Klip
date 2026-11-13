@@ -24,12 +24,23 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
             <input type="checkbox" role="switch" checked={s.on} onChange={(e) => set({ on: e.target.checked })} />
           </label>
         </li>
-        {v.problem && (
+        <li>
+          <label className="irow irow--switch">
+            <span className="irow__text">
+              <span className="irow__label">Hey Klip</span>
+              <span className="irow__help">
+                Say “Hey Klip, how do I solve this?” and Klip picks what to use: it looks at your screen for questions about it, watches for “watch my screen”, or just answers. It never turns on Remote control by itself. While this is on the microphone is open and a small badge shows it; speech that doesn’t start with “Hey Klip” is thrown away on the spot.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" disabled={!s.on} checked={s.hey} onChange={(e) => set({ hey: e.target.checked })} />
+          </label>
+        </li>
+        {(v.problem || v.hey.problem) && (
           <li className="irow">
             <span className="irow__text">
               <span className="irow__label">Voice can’t listen</span>
               <span className="irow__help" role="alert">
-                {v.problem}
+                {v.problem ?? v.hey.problem}
               </span>
             </span>
           </li>

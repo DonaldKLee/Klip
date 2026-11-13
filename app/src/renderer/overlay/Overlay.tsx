@@ -223,6 +223,7 @@ export function Overlay() {
           <ScanFrame key={s.id} scan={s.ghost.scan!} look={s.look} />
         ))}
       </div>
+      {snap.voice?.hey.on && snap.voice.state === 'idle' && <HeyBadge phase={snap.voice.hey.phase} />}
       {snap.voice && snap.voice.state !== 'idle' && <VoicePill voice={snap.voice} session={snap.sessions.find((s) => s.id === snap.voice.sessionId) ?? snap.sessions[0] ?? null} />}
       <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
         {snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)).map((s) => (
@@ -286,6 +287,24 @@ function VoicePill({ voice, session }: { voice: VoiceView; session: SessionView 
       </span>
       <button type="button" className="voice__stop" onClick={() => void window.kirogo.hushVoice()}>
         Stop
+      </button>
+    </div>
+  )
+}
+
+/** "Hey Klip" is on, so the microphone is open: always say so, with a way to turn it off. */
+function HeyBadge({ phase }: { phase: 'off' | 'waiting' | 'asking' | 'sending' }) {
+  const title = phase === 'asking' ? 'Listening…' : phase === 'sending' ? 'Got it' : 'Listening for “Hey Klip”'
+  return (
+    <div className="voice" data-hit role="status" aria-live="polite" style={{ '--level': 0 } as CSSProperties}>
+      <span className="voice__mic" aria-hidden="true">
+        <MicIcon />
+      </span>
+      <span className="voice__text">
+        <span className="voice__who">{title}</span>
+      </span>
+      <button type="button" className="voice__stop" onClick={() => void window.kirogo.setVoice({ hey: false })}>
+        Turn off
       </button>
     </div>
   )

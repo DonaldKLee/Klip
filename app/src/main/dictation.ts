@@ -15,7 +15,9 @@ import type { DictationEvent } from '@shared/ipc'
 import { childEnv } from './env'
 import { ghostHandsDir, pythonEnv } from './ghost-hands'
 
-export type DictationOwner = 'ui' | 'voice'
+/** `wake` (waiting for "Hey Klip") gives way to `voice` (an answer Klip asked for), which gives way to `ui` (push to talk). */
+export type DictationOwner = 'ui' | 'voice' | 'wake'
+const RANK: Record<DictationOwner, number> = { wake: 0, voice: 1, ui: 2 }
 
 export interface ListenOptions {
   /** Stop on a pause, and give up after `waitS` if nobody speaks. */
@@ -48,8 +50,8 @@ export class DictationHost {
 
   async start(options: ListenOptions = {}, owner: DictationOwner = 'ui'): Promise<void> {
     if (this.busy) {
-      // Push to talk always wins over Klip waiting for an answer.
-      if (!(owner === 'ui' && this.owner === 'voice')) return
+      // Push to talk always wins over Klip waiting for an answer, and that over waiting for the wake phrase.
+      if (RANK[owner] <= RANK[this.owner]) return
       this.swallowIdle += 1
       this.send({ cmd: 'cancel' })
     }

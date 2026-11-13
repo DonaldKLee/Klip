@@ -49,6 +49,7 @@ import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
 import { DictationHost } from './dictation'
 import { VoiceHost } from './voice'
+import { HeyKlip } from './hey-klip'
 import { SaySpeaker, listVoices } from './speak'
 import { locateUv, probe, serverSpec } from './ghost-hands'
 import { Session, makeBackend, type SessionRecord, type Task } from './session'
@@ -216,6 +217,7 @@ export class Controller {
   private dictationListening = false
   /** Talking with Klip: off until the user turns it on in Settings → Voice. */
   private voice!: VoiceHost
+  private hey!: HeyKlip
   private speaker = new SaySpeaker()
 
   constructor() {
@@ -275,6 +277,8 @@ export class Controller {
       () => this.uv,
       (event, owner) => {
         // Klip's own listening for an answer stays in main; push to talk goes to the windows.
+        if (owner === 'wake') return this.hey.onDictation(event)
+        if (event.state === 'starting') this.hey.preempted()
         if (owner === 'voice') return this.voice.onDictation(event)
         this.dictationListening = event.state === 'listening' || event.state === 'starting'
         if (event.state === 'starting') this.voice.userTalking()
@@ -299,9 +303,32 @@ export class Controller {
         dismissNudge: (id) => this.proactive.dismiss(id, 'later'),
         send: (id, text) => this.sendPrompt(id, text),
       },
-      () => this.emit(true),
+      () => {
+        if (this.voice.view().state === 'speaking') this.hey?.pause()
+        this.emit(true)
+      },
       (settings) => this.store.set('voice', settings),
     )
+    // "Hey Klip" (docs/19-hey-klip.md): waits for the phrase, then sends one request as an ordinary message.
+    this.hey = new HeyKlip(
+      { listen: (options) => void this.dictation.start(options, 'wake'), cancel: () => this.dictation.cancel('wake') },
+      {
+        target: () => {
+          const s = this.selected()
+          return s ? { id: s.id, remoteOn: s.record.lookOnly !== true } : null
+        },
+        send: (id, text, options) => this.sendPrompt(id, text, options),
+        say: (line) => this.voice.say(line),
+        hush: () => this.voice.hush(),
+        hold: () => this.voice.view().state !== 'idle' || this.dictation.currentOwner === 'ui' || this.dictation.currentOwner === 'voice',
+      },
+      { after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t) }, now: () => Date.now() },
+      () => {
+        this.voice.setHey(this.hey.view())
+        this.emit(true)
+      },
+    )
+    this.hey.setEnabled(this.voice.view().settings.hey)
     void listVoices().then((voices) => this.voice.setVoices(voices))
     this.loadSessions()
     const warn = (code: string) => console.warn(`proactive: ${code}`)
@@ -665,6 +692,7 @@ export class Controller {
     this.practiceKit?.dispose()
     this.usage.dispose()
     this.menuBar?.dispose()
+    this.hey.dispose()
     this.voice.hush()
     this.dictation.dispose()
     for (const s of this.sessions.values()) {
@@ -1994,6 +2022,7 @@ export class Controller {
 
   setVoice(patch: unknown): void {
     this.voice.setSettings(patch)
+    this.hey.setEnabled(this.voice.view().settings.hey)
   }
 
   testVoice(): void {
