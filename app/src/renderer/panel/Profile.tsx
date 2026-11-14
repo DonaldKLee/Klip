@@ -54,7 +54,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
 
   const p = session.personality
   const agent = session.backend ?? snap.setup.selected
-  const defaultName = snap.setup.backends.find((b) => b.id === snap.setup.selected)?.name ?? 'Default'
+  const defaultName = snap.local.isDefault ? 'Local' : (snap.setup.backends.find((b) => b.id === snap.setup.selected)?.name ?? 'Default')
   const tpl = template(session.template)
   const globalMode = APPROVAL_MODES.find((m) => m.id === snap.approvalMode)!
 
@@ -153,7 +153,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
         </h2>
         <fieldset className="segmented" disabled={session.taskRunning}>
           <legend className="sr-only">AI app {session.name} uses</legend>
-          {[{ id: null, label: snap.setup.selected ? `Default (${defaultName.replace(/ CLI$/, '')})` : 'Default', title: `Follow Settings (${defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
+          {[{ id: null, label: 'Default', title: `Follow Settings (${snap.local.isDefault ? 'Local' : defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
             <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
               <input type="radio" name="agent" checked={!session.local && session.backend === o.id} onChange={() => { setLocalError(null); void window.kirogo.setGhostBackend(session.id, o.id) }} />
               <span>{o.label}</span>
@@ -184,7 +184,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
                   : 'No local model is ready yet.'
                 : session.backend === null
               ? `Uses ${defaultName}, the default in Settings. Switching starts a fresh conversation.`
-              : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? 'Switching starts a fresh conversation.')}
+              : (snap.setup.backends.find((b) => b.id === session.backend)?.problem ?? `Switching starts a fresh conversation. Default is ${defaultName.replace(/ CLI$/, '')}.`)}
         </p>
         {onOpenLocal && (session.local || !localModel) && (
           <p className="group__note">

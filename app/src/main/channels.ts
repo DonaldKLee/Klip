@@ -60,6 +60,7 @@ export const CH = {
   setGhostRole: 'kirogo:set-ghost-role',
   setGhostLookOnly: 'kirogo:set-ghost-look-only',
   setGhostLocal: 'kirogo:set-ghost-local',
+  setDefaultLocal: 'kirogo:set-default-local',
   enableRemoteControl: 'kirogo:enable-remote-control',
   stopAll: 'kirogo:stop-all',
   setPaused: 'kirogo:set-paused',

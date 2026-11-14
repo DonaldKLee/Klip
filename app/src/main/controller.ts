@@ -190,6 +190,8 @@ export class Controller {
   private local: Availability = NO_LOCAL
   private localCheckedAt: number | null = null
   private localPrefs: LocalPrefs
+  /** Local is the default AI app: agents set to Default run on this Mac. */
+  private localDefault = false
   private localInstall: LocalInstallView | null = null
   private installAbort: AbortController | null = null
   /** The corner the ghosts rest in. */
@@ -268,6 +270,7 @@ export class Controller {
     this.allHidden = this.store.get('allHidden', false)
     this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
     this.localPrefs = parseLocalPrefs(this.store.get<unknown>('localModels', null))
+    this.localDefault = this.store.get<unknown>('localDefault', false) === true
     // Ask once at start-up, without waiting: a task that starts before the answer simply uses the AI app.
     void this.refreshLocalModels()
     const savedPeek = this.store.get<unknown>('peek', null)
@@ -396,7 +399,7 @@ export class Controller {
       steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
       offRecord: {
         available: (id) => {
-          const agent = this.sessions.get(id)?.record.backend ?? this.setup.selected
+          const agent = this.agentOfId(id)
           // An offer is not made when Local only is on for offers and nothing local can run it (D71).
           return this.offRecord.available(agent) && resolveRoute('offers', this.localPrefs.routes, this.local, agent, localNeed('offers', true), this.localPrefs.model).where !== 'blocked'
         },
@@ -812,7 +815,7 @@ export class Controller {
       crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
       proactive,
-      actions: { files: this.actionFiles.views(), dir: this.actionFiles.dir, agents: [...this.sessions.values()].filter((s) => this.offRecord.available(s.record.backend ?? this.setup.selected)).map((s) => s.id) },
+      actions: { files: this.actionFiles.views(), dir: this.actionFiles.dir, agents: [...this.sessions.values()].filter((s) => this.offRecord.available(this.agentOf(s))).map((s) => s.id) },
       ambient: { allowed: this.ambientNow(), level: proactive.settings.wander },
       abortMs: this.abortMs,
     }
@@ -1088,8 +1091,40 @@ export class Controller {
     else if (p && !p.screenRecording) await this.openPermissionSettings('screenRecording')
   }
 
+  /** Runs on a model on this Mac: its own Local pick, or it follows the default and the default is Local. */
+  private isLocal(s: Session): boolean {
+    return s.record.local === true || (s.record.backend == null && this.localDefault)
+  }
+
+  /** The agent CLI a helper's tasks go through. A Local one goes through a CLI that can point at Ollama. */
+  private agentOf(s: Session): BackendId | null {
+    if (s.record.backend == null && this.localDefault) {
+      const via = localAgentFor(this.setup.backends)
+      if (via === 'claude' || via === 'codex') return via
+    }
+    return s.record.backend ?? this.setup.selected
+  }
+
+  private agentOfId(id: string): BackendId | null {
+    const s = this.sessions.get(id)
+    return s ? this.agentOf(s) : this.setup.selected
+  }
+
+  /** Local as the default AI app: every agent set to Default runs on this Mac (D71). */
+  setDefaultLocal(on: unknown): { ok: true } | { ok: false; error: string } {
+    if (typeof on !== 'boolean') return { ok: false, error: 'Unknown setting.' }
+    if ([...this.sessions.values()].some((s) => s.task)) return { ok: false, error: 'You can switch once your agents finish their tasks.' }
+    if (on && !localAgentFor(this.setup.backends)) return { ok: false, error: 'Local needs Claude Code or Codex installed. Klip uses it to talk to the model on this Mac.' }
+    this.localDefault = on
+    this.store.set('localDefault', on)
+    this.emit()
+    return { ok: true }
+  }
+
   selectBackend(id: BackendId): void {
     if ([...this.sessions.values()].some((s) => s.task) || !(id in this.probes)) return
+    this.localDefault = false
+    this.store.set('localDefault', false)
     this.setup = { ...this.setup, selected: id }
     this.store.set('backend', id)
     this.emit()
@@ -1217,10 +1252,10 @@ export class Controller {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
       return null
     }
-    const agent = s.record.backend ?? this.setup.selected!
+    const agent = this.agentOf(s)!
     const info = this.setup.backends.find((b) => b.id === agent)
     // A Local agent's CLI only carries the request to Ollama on this Mac, so a cloud sign-in problem doesn't stop it.
-    const local = s.record.local === true
+    const local = this.isLocal(s)
     if (!info?.installed || (info.problem && !local)) {
       this.addMessage(s, 'system', `${s.name} uses ${info?.name ?? 'an agent CLI'}, which isn’t ready: ${info?.problem ?? 'it isn’t installed.'} Pick another agent for ${s.name}, or fix it and check again in Settings.`)
       return null
@@ -1420,7 +1455,7 @@ export class Controller {
   private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean {
     const s = this.sessions.get(helperId)
     if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false
-    const agent = s.record.backend ?? this.setup.selected
+    const agent = this.agentOf(s)
     if (!this.offRecord.available(agent)) return false
     // A routine's report is the point of it: when it ends, the chat comes up with the answer (like About my screen).
     if (opts.show) this.chatAfterLook.add(s.id)
@@ -1445,7 +1480,7 @@ export class Controller {
     const s = pick ? this.sessions.get(pick) : undefined
     if (!s) return { ok: false, error: 'Make an agent first.' }
     if (s.task) return { ok: false, error: `${s.name} is busy. Try again when it finishes.` }
-    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t write a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
+    if (!this.offRecord.available(this.agentOf(s))) return { ok: false, error: `${s.name}’s AI app can’t write a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
     if (!this.startProactiveTask(s.id, display, prompt, { glance: false, show: true })) return { ok: false, error: 'Klip couldn’t start the agent. Check that Klip is set up.' }
     return { ok: true }
   }
@@ -2088,7 +2123,7 @@ export class Controller {
   // ---- local models (docs/22, D71) ---------------------------------------------------------
 
   private localView(): LocalView {
-    return { available: this.local, routes: this.localPrefs.routes, model: this.localPrefs.model, install: this.localInstall, checkedAt: this.localCheckedAt }
+    return { available: this.local, routes: this.localPrefs.routes, model: this.localPrefs.model, install: this.localInstall, checkedAt: this.localCheckedAt, isDefault: this.localDefault }
   }
 
   async refreshLocalModels(): Promise<void> {
@@ -2430,7 +2465,7 @@ export class Controller {
     if (s.task) return { ok: false, error: `${s.name} is busy. Try again when it finishes, or pick another agent.` }
     const run = this.actionFiles.run(id, answers, localClock(Date.now()).date)
     if (!run.ok) return run
-    if (!this.offRecord.available(s.record.backend ?? this.setup.selected)) return { ok: false, error: `${s.name}’s AI app can’t run a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
+    if (!this.offRecord.available(this.agentOf(s))) return { ok: false, error: `${s.name}’s AI app can’t run a routine without saving the chat. Pick another AI app for ${s.name} in its profile.` }
     if (!this.startProactiveTask(s.id, run.display, run.prompt, { glance: run.glance, show: true, run: { routine: id, why: why === 'quick_bar' || why === 'offer' ? why : 'manual' } })) {
       return { ok: false, error: 'Klip couldn’t start the routine. Check that Klip is set up, and that it can see your screen (Settings → This Mac).' }
     }

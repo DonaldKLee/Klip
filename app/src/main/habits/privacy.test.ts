@@ -164,13 +164,25 @@ describe('habit memory privacy sentinel (requirement 3.2, task 3.5)', () => {
     expect(disk.length).toBeGreaterThan(0)
     for (const [f, text] of disk) expect({ f, hit: NEEDLE.test(text) }).toEqual({ f, hit: false })
     expect(JSON.stringify([...a.store.data.entries()])).not.toMatch(NEEDLE)
-    // Temp folders: nothing written there since the test started holds a sentinel either.
+    // Temp folders: nothing written there since the test started holds a sentinel either. Other
+    // test files share this folder and delete their files as they go, so one that vanishes
+    // between the listing and the read is skipped, not an error.
+    const safe = <T,>(f: () => T): T | null => {
+      try {
+        return f()
+      } catch {
+        return null
+      }
+    }
     const tmp = readdirSync(tmpdir(), { withFileTypes: true })
       .map((e) => join(tmpdir(), e.name))
-      .filter((p) => p !== dir && statSync(p, { throwIfNoEntry: false })?.mtimeMs! >= started)
-      .flatMap((p) => (statSync(p).isDirectory() ? filesUnder(p).slice(0, 200) : [p]))
-      .filter((p) => statSync(p).size < 1_000_000)
-    for (const p of tmp) expect({ p, hit: NEEDLE.test(readFileSync(p, 'utf8')) }).toEqual({ p, hit: false })
+      .filter((p) => p !== dir && (statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= started)
+      .flatMap((p) => (safe(() => statSync(p).isDirectory()) ? (safe(() => filesUnder(p).slice(0, 200)) ?? []) : [p]))
+      .filter((p) => (safe(() => statSync(p).size) ?? Infinity) < 1_000_000)
+    for (const p of tmp) {
+      const text = safe(() => readFileSync(p, 'utf8'))
+      if (text !== null) expect({ p, hit: NEEDLE.test(text) }).toEqual({ p, hit: false })
+    }
     // No tap, so no model call.
     expect(a.calls.model).toBe(0)
   })

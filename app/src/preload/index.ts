@@ -58,6 +58,7 @@ const api: KiroGoApi = {
   setGhostRole: (id, role) => ipcRenderer.invoke(CH.setGhostRole, id, role),
   setGhostLookOnly: (id, lookOnly) => ipcRenderer.invoke(CH.setGhostLookOnly, id, lookOnly),
   setGhostLocal: (id, on) => ipcRenderer.invoke(CH.setGhostLocal, id, on),
+  setDefaultLocal: (on) => ipcRenderer.invoke(CH.setDefaultLocal, on),
   enableRemoteControl: (id) => ipcRenderer.invoke(CH.enableRemoteControl, id),
   stopAll: () => ipcRenderer.invoke(CH.stopAll),
   setPaused: (on) => ipcRenderer.invoke(CH.setPaused, on),

@@ -3675,84 +3675,9 @@
 
 .prefs {
   display: grid;
-  grid-template-columns: 172px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
-}
-
-.prefs__nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-height: 0;
-  padding: var(--space-2) var(--space-3) var(--space-4) var(--space-4);
-  overflow-y: auto;
-  border-right: 1px solid var(--line);
-}
-
-.prefs__group {
-  display: grid;
-  gap: 1px;
-}
-
-.prefs__group-label {
-  margin: 0 0 var(--space-1) var(--space-2);
-  color: var(--text-3);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-}
-
-.prefs__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 32px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-s);
-  background: none;
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--text-small);
-  text-align: left;
-  cursor: pointer;
-}
-
-.prefs__item svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--text-2);
-}
-
-.prefs__item:hover {
-  background: var(--surface-2);
-}
-
-.prefs__item[aria-current='page'] {
-  background: var(--surface-3);
-  font-weight: var(--weight-semibold);
-}
-
-.prefs__item > span:first-of-type {
-  flex: 1;
-}
-
-.prefs__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-full);
-  background: var(--hue-ask);
-}
-
-.prefs__about {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: auto;
-  padding-left: var(--space-2);
-  color: var(--text-3);
-  font-size: var(--text-caption);
 }
 
 .prefs__page {
@@ -4312,9 +4237,54 @@
 
 .skills__agent {
   display: grid;
-  grid-template-columns: 110px 1fr;
   gap: var(--space-2);
   align-items: start;
+}
+
+.skills__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skills__toggle:hover {
+  background: var(--surface-2);
+}
+
+.skills__toggle svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  transform: rotate(-90deg);
+}
+
+.skills__toggle[aria-expanded='true'] svg {
+  transform: none;
+}
+
+.skills__toggle .skills__who {
+  padding-top: 0;
+}
+
+.skills__count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.skills__agent > .skills__list {
+  padding-left: var(--space-5);
 }
 
 .skills__who {
@@ -5499,35 +5469,6 @@
   }
 }
 
-/* ---- Settings sections in the main sidebar (wide panels) ----
- * Narrow panels keep the list beside the page; wide ones move it into the sidebar, where
- * the chats list sits in the chat, so the page gets the whole content column. */
-.sidesettings {
-  display: none;
-}
-@media (min-width: 680px) {
-  .sidesettings {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-height: 0;
-    overflow-y: auto;
-  }
-  .sidesettings .prefs__about {
-    display: none;
-  }
-  .prefs {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .prefs > .prefs__nav {
-    display: none;
-  }
-  .prefs__page {
-    padding-left: var(--space-4);
-  }
-}
-
 /* ---- "Learn more": the details behind a one-line help ---- */
 .learnmore {
   margin-top: var(--space-1);
@@ -5783,6 +5724,8 @@
 
 .hempty {
   margin: 0;
+  /* The heading above pulls its next sibling up by one gap (list rows have padding to spare; plain text doesn't). */
+  padding-top: var(--space-3);
   color: var(--text-2);
   font-size: var(--text-small);
 }
@@ -5950,4 +5893,46 @@
   color: var(--text-3);
   font-size: var(--text-small);
   line-height: var(--leading-tight);
+}
+
+/* ---- Settings home: sections as large rows ---- */
+.sindex {
+  display: grid;
+  gap: var(--space-2);
+}
+.sindex__label {
+  margin: 0 0 0 var(--space-1);
+}
+.sindex__row {
+  width: 100%;
+  min-height: 56px;
+  gap: var(--space-3);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+.sindex__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.sindex__icon svg {
+  width: 18px;
+  height: 18px;
+}
+.sindex__about {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sindex__row:hover .sindex__icon {
+  color: var(--text-1);
 }

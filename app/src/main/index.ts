@@ -140,6 +140,7 @@ app.whenReady().then(async () => {
   handle('setGhostRole', (_e, id, role) => c.setGhostRole(id, role))
   handle('setGhostLookOnly', (_e, id, lookOnly) => c.setGhostLookOnly(id, lookOnly))
   handle('setGhostLocal', (_e, id, on) => c.setGhostLocal(id, on))
+  handle('setDefaultLocal', (_e, on) => c.setDefaultLocal(on))
   handle('enableRemoteControl', (_e, id) => c.enableRemoteControl(id))
   handle('stopAll', () => c.stopAll())
   handle('setPaused', (_e, on) => c.setPaused(on))

@@ -26,7 +26,7 @@ import { HabitsEditor } from './HabitsEditor'
 import { Actions } from './Actions'
 import type { StarterKind } from '@shared/action-file'
 import { UI_NAMES } from '@shared/ui-names'
-import { Settings, SettingsNav, openScheduledTab, type SettingsPage } from './Settings'
+import { Settings, openScheduledTab, type SettingsPage } from './Settings'
 import { Shortcuts } from './Shortcuts'
 import { Wardrobe } from './Wardrobe'
 
@@ -141,6 +141,11 @@ export function Panel() {
   }, [snap])
 
   // Every page opens at its top; the last page's scroll position means nothing here.
+  // Back: out of one Settings section to the list of sections, otherwise to where this page was opened from.
+  const goBack = () => {
+    if (view === 'settings' && settingsPage) setSettingsPage(null)
+    else setView(backTo)
+  }
   const bodyRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 })
@@ -152,7 +157,7 @@ export function Panel() {
     if (view === 'chat' || EDITORS.has(view)) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      setView(backTo)
+      goBack()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -183,7 +188,7 @@ export function Panel() {
           // one up here skipped that question.
           <span className="panel__view-title">{current?.label}</span>
         ) : current ? (
-          <button ref={backRef} type="button" className="panel__back" onClick={() => setView(backTo)} aria-label={`Back to ${backTo} from ${current.label}`}>
+          <button ref={backRef} type="button" className="panel__back" onClick={goBack} aria-label={view === 'settings' && settingsPage ? 'Back to Settings' : `Back to ${backTo} from ${current.label}`}>
             <BackIcon />
             <span className="panel__view-title">{current.label}</span>
           </button>
@@ -238,7 +243,6 @@ export function Panel() {
         </p>
         {snap ? <GhostSwitcher snap={snap} now={now} adding={view === 'new'} onNew={() => setView(view === 'new' ? 'chat' : 'new')} onPick={() => setView('chat')} /> : <div className="switcher" aria-busy="true"><span className="skeleton skeleton--ghosttab" /></div>}
         {session && view === 'chat' && <SideChats session={session} onOpen={() => setView('chat')} />}
-        {snap && view === 'settings' && <SettingsNav snap={snap} current={settingsPage ?? 'agent'} onPage={setSettingsPage} className="sidesettings" />}
         {snap && (
           <nav className="sidenav" aria-label="Klip views">
             {VIEWS.map(({ id, label, Icon }) => (

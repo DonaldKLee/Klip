@@ -19,7 +19,7 @@ import { Routines } from './Routines'
 import { UI_NAMES } from '@shared/ui-names'
 import { VoicePage } from './VoicePage'
 import { GetLocalModelLink, LocalModelsPage } from './LocalModelsPage'
-import { suitability } from '@shared/local-models'
+import { localAgentFor, pickModel, suitability } from '@shared/local-models'
 import { Connections } from './Connections'
 import { BoltIcon, ChevronIcon, ChipIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
@@ -48,10 +48,9 @@ export const GROUPS: { label: string; pages: SettingsPage[] }[] = [
 
 export function Settings({ snap, session, page, onPage, onEditRoutine, onEditHabits, onOpenProfile, onOpenShortcuts }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void; onEditRoutine: (id: string | null) => void; onEditHabits: () => void; onOpenProfile: () => void; onOpenShortcuts: () => void }) {
   const top = useRef<HTMLDivElement>(null)
-  const current = page ?? 'agent'
   useEffect(() => {
     top.current?.scrollTo(0, 0)
-  }, [current])
+  }, [page])
 
   if (!snap) {
     return (
@@ -60,44 +59,64 @@ export function Settings({ snap, session, page, onPage, onEditRoutine, onEditHab
       </div>
     )
   }
-  const info = PAGES[current]
+  // Two levels in one column: the list of sections, then one section with Back (the panel's back
+  // arrow) returning to the list. Nothing sits beside the page, so it has the whole width.
+  if (page === null) {
+    return (
+      <div className="prefs">
+        <div className="prefs__page" ref={top}>
+          <SettingsIndex snap={snap} onPage={onPage} />
+        </div>
+      </div>
+    )
+  }
+  const info = PAGES[page]
   return (
     <div className="prefs">
-      {/* On a wide panel this list moves into the main sidebar (SettingsNav in Panel), so the page gets the room. */}
-      <SettingsNav snap={snap} current={current} onPage={onPage} className="prefs__nav" />
       <div className="prefs__page" ref={top}>
         <h2 className="prefs__title">{info.title}</h2>
         <p className="prefs__lede">{info.about}</p>
-        <PageBody page={current} snap={snap} session={session} onEditRoutine={onEditRoutine} onEditHabits={onEditHabits} onOpenProfile={onOpenProfile} onOpenShortcuts={onOpenShortcuts} onPage={onPage} />
+        <PageBody page={page} snap={snap} session={session} onEditRoutine={onEditRoutine} onEditHabits={onEditHabits} onOpenProfile={onOpenProfile} onOpenShortcuts={onOpenShortcuts} onPage={onPage} />
       </div>
     </div>
   )
 }
 
-/** The list of Settings sections: beside the page on a narrow panel, in the sidebar on a wide one. */
-export function SettingsNav({ snap, current, onPage, className }: { snap: AppSnapshot; current: SettingsPage; onPage: (p: SettingsPage) => void; className: string }) {
+/** The Settings home: every section as one large row, grouped. Click one to open it. */
+function SettingsIndex({ snap, onPage }: { snap: AppSnapshot; onPage: (p: SettingsPage) => void }) {
   return (
-    <nav className={className} aria-label="Settings sections">
+    <>
+      <h2 className="prefs__title">Settings</h2>
       {GROUPS.map((g) => (
-        <div key={g.label} className="prefs__group">
-          <p className="prefs__group-label">{g.label}</p>
-          {g.pages.map((id) => {
-            const P = PAGES[id]
-            return (
-              <button key={id} type="button" className="prefs__item" aria-current={current === id ? 'page' : undefined} onClick={() => onPage(id)}>
-                <P.Icon />
-                <span>{P.title}</span>
-                {needsAttention(id, snap) && <span className="prefs__dot" aria-label="needs attention" />}
-              </button>
-            )
-          })}
-        </div>
+        <section key={g.label} className="sindex" aria-label={g.label}>
+          <h3 className="ihead sindex__label">{g.label}</h3>
+          <ul className="ilist">
+            {g.pages.map((id) => {
+              const P = PAGES[id]
+              return (
+                <li key={id}>
+                  <button type="button" className="irow irow--nav sindex__row" onClick={() => onPage(id)}>
+                    <span className="sindex__icon" aria-hidden="true">
+                      <P.Icon />
+                    </span>
+                    <span className="irow__text">
+                      <span className="irow__label">{P.title}</span>
+                      <span className="irow__help sindex__about">{P.about}</span>
+                    </span>
+                    {needsAttention(id, snap) && <span className="prefs__dot" role="img" aria-label="needs attention" />}
+                    <ChevronIcon />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       ))}
       <p className="prefs__about">
         <KlipLogo size={18} />
         <span>0.1.0 · MIT</span>
       </p>
-    </nav>
+    </>
   )
 }
 
@@ -255,6 +274,8 @@ function PeekRow({ edge }: { edge: PeekEdge }) {
  */
 function SkillsRow({ snap }: { snap: AppSnapshot }) {
   useEffect(() => void window.kirogo.checkSkills(), [])
+  // Lists are long, so each starts closed: one line per agent with how many skills it has.
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const installed = snap.setup.backends.filter((b) => b.installed)
   return (
     <li>
@@ -269,19 +290,38 @@ function SkillsRow({ snap }: { snap: AppSnapshot }) {
         <div className="skills">
           {installed.map((b) => {
             const list = snap.skills.byAgent[b.id] ?? []
+            const isOpen = open.has(b.id)
+            const listId = `skills-${b.id}`
             return (
               <div key={b.id} className="skills__agent">
-                <span className="skills__who">{b.name}</span>
                 {list.length === 0 ? (
-                  <span className="skills__none">No skills found</span>
+                  <>
+                    <span className="skills__who">{b.name}</span>
+                    <span className="skills__none">No skills found</span>
+                  </>
                 ) : (
-                  <span className="skills__list">
-                    {list.map((k) => (
-                      <span key={k.name} className="chip" title={k.description}>
-                        /{k.name}
+                  <>
+                    <button
+                      type="button"
+                      className="skills__toggle"
+                      aria-expanded={isOpen}
+                      aria-controls={listId}
+                      onClick={() => setOpen((o) => (o.has(b.id) ? new Set([...o].filter((x) => x !== b.id)) : new Set(o).add(b.id)))}
+                    >
+                      <ChevronIcon />
+                      <span className="skills__who">{b.name}</span>
+                      <span className="skills__count">{list.length === 1 ? '1 skill' : `${list.length} skills`}</span>
+                    </button>
+                    {isOpen && (
+                      <span id={listId} className="skills__list">
+                        {list.map((k) => (
+                          <span key={k.name} className="chip" title={k.description}>
+                            /{k.name}
+                          </span>
+                        ))}
                       </span>
-                    ))}
-                  </span>
+                    )}
+                  </>
                 )}
               </div>
             )
@@ -340,6 +380,38 @@ function listNames(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
+/** Local as the default AI app: a model on this Mac (Ollama), through Claude Code or Codex. */
+function LocalDefaultRow({ snap, onOpenLocal }: { snap: AppSnapshot; onOpenLocal: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const via = localAgentFor(snap.setup.backends)
+  const model = snap.local.available.running ? (pickModel(snap.local.available.models, snap.local.model, { tools: true, vision: false })?.name ?? null) : null
+  const help = error ?? (!via ? 'Needs Claude Code or Codex installed.' : model ? `Runs on ${model}, on this Mac. Nothing leaves it.` : 'No local model is ready yet.')
+  return (
+    <label className="irow irow--radio" data-off={via ? undefined : true}>
+      <input
+        type="radio"
+        name="backend"
+        value="local"
+        checked={snap.local.isDefault}
+        disabled={!via}
+        onChange={async () => {
+          const r = await window.kirogo.setDefaultLocal(true)
+          setError(r.ok ? null : r.error)
+        }}
+      />
+      <span className="irow__text">
+        <span className="irow__label">Local</span>
+        <span className="irow__help" data-warn={(!model && snap.local.isDefault) || Boolean(error) || undefined}>
+          {help}{' '}
+          {(!model || snap.local.isDefault) && (
+            <GetLocalModelLink onOpen={onOpenLocal}>{model ? 'Local model settings' : 'Set up a local model'}</GetLocalModelLink>
+          )}
+        </span>
+      </span>
+    </label>
+  )
+}
+
 function AppPage({ snap, onOpenLocal }: { snap: AppSnapshot; onOpenLocal: () => void }) {
   const s = snap.setup
   const [rechecking, setRechecking] = useState(false)
@@ -359,7 +431,7 @@ function AppPage({ snap, onOpenLocal }: { snap: AppSnapshot; onOpenLocal: () => 
         {s.backends.length === 0 && <span className="skeleton skeleton--block" />}
         {s.backends.map((b) => (
           <label key={b.id} className="irow irow--radio">
-            <input type="radio" name="backend" value={b.id} checked={s.selected === b.id} onChange={() => void window.kirogo.selectBackend(b.id as BackendId)} />
+            <input type="radio" name="backend" value={b.id} checked={!snap.local.isDefault && s.selected === b.id} onChange={() => void window.kirogo.selectBackend(b.id as BackendId)} />
             <span className="irow__text">
               <span className="irow__label">{b.name}</span>
               <span className="irow__help" data-warn={Boolean(b.problem) || undefined}>
@@ -368,6 +440,7 @@ function AppPage({ snap, onOpenLocal }: { snap: AppSnapshot; onOpenLocal: () => 
             </span>
           </label>
         ))}
+        {s.backends.length > 0 && <LocalDefaultRow snap={snap} onOpenLocal={onOpenLocal} />}
       </fieldset>
       <div className="pagefoot">
         <p className="pagefoot__note">

@@ -69,6 +69,8 @@ Where else it shows up (small, never blocking):
 
 An agent's profile has **Local** next to Kiro, Claude Code and Codex. Picking it sets the agent to run every task on the local model, with no cloud fallback (all four kinds become Local only for that agent). Klip carries the request through the first installed CLI that can point at Ollama (Claude Code, else Codex; Kiro can't), so a cloud sign-in problem with that CLI does not stop a Local agent; it only needs to be installed. With no model ready, the task is not sent and the chat says why. Picking any other AI app turns Local off. The note under the picker says which model it runs on, and the page links to Settings → Local models.
 
+**Local as the default.** Settings → AI app lists **Local** under the installed apps. Picked there, every agent set to Default runs as above; an agent with its own pick keeps it. Picking another app there turns it off. Stored as `localDefault`.
+
 ## 6. When there is no local model
 
 Never a dead end and never a nag. Each private kind falls back to the AI app exactly as today, and Klip says so once per run in one line with the underlined link. It never says more than that and never repeats within a run. "Local only" is the one setting that turns something off, and the user chose it.

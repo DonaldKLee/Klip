@@ -74,6 +74,8 @@ export interface LocalView {
   install: LocalInstallView | null
   /** When Klip last asked Ollama; null until it has. */
   checkedAt: number | null
+  /** Local is the default AI app (Settings → AI app). */
+  isDefault: boolean
 }
 
 export interface ChatMessage {
@@ -603,6 +605,8 @@ export interface KiroGoApi {
   setGhostLookOnly(sessionId: string, lookOnly: boolean): Promise<void>
   /** Run this agent on a local model (Ollama) instead of its AI app's cloud model. */
   setGhostLocal(sessionId: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Make Local the default AI app for every agent set to Default. */
+  setDefaultLocal(on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** Let a helper use the mouse and keyboard, and take the user to whatever macOS still needs. */
   enableRemoteControl(sessionId: string): Promise<void>
   /** Stop every helper's task (⌥⌘. and the menu bar). */

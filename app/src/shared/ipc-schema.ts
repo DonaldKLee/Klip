@@ -89,6 +89,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setGhostRole: [id, text],
   setGhostLookOnly: [id, bool],
   setGhostLocal: [id, bool],
+  setDefaultLocal: [bool],
   enableRemoteControl: [id],
   stopAll: [],
   setPaused: [bool],
