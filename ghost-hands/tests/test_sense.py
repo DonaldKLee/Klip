@@ -216,3 +216,82 @@ def test_unknown_dialog_is_none_not_false():
     lp.tick()
     assert json.loads(out.getvalue())["dialog"] is None
     assert build_sample(1, None, None, False, 1.0, None, True, dialog="yes")["dialog"] is None
+
+
+# ---- energy (docs/23-energy.md) -------------------------------------------------------
+
+from ghost_hands.sense import AWAY_INTERVAL_S, INTERVAL_S, LID_EVERY_S, MEDIA_EVERY_S, next_interval  # noqa: E402
+
+
+@given(st.floats(min_value=0, max_value=86_400), st.floats(min_value=0, max_value=86_400), st.booleans())
+def test_interval_never_slows_while_the_user_is_more_active(a, b, battery):
+    lo, hi = sorted((a, b))
+    assert next_interval(lo, battery) <= next_interval(hi, battery)
+
+
+@given(st.floats(min_value=0, max_value=86_400), st.booleans())
+def test_interval_stays_within_two_and_fifteen_seconds(idle, battery):
+    # Main treats a sample older than 20 s as unknown; the slowest interval stays under that.
+    assert INTERVAL_S <= next_interval(idle, battery) <= AWAY_INTERVAL_S < 20
+
+
+def test_an_active_user_is_sampled_every_two_seconds():
+    assert next_interval(0, False) == INTERVAL_S
+    assert next_interval(59, True) == INTERVAL_S
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 1_793_500_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_lid_and_media_are_read_on_their_own_slower_clock():
+    sensors = FakeSensors()
+    clock = _Clock()
+    lp = SenseLoop(sensors, io.StringIO(), clock=clock)
+    for _ in range(5):  # 10 s of 2-second samples
+        lp.tick()
+        clock.t += 2
+    assert sensors.lid_reads == 1
+    assert sensors.media_reads == 2  # at 0 s and 6 s
+    clock.t += LID_EVERY_S
+    lp.tick()
+    assert sensors.lid_reads == 2
+    assert MEDIA_EVERY_S < LID_EVERY_S
+
+
+def test_a_clock_that_goes_back_reads_again():
+    sensors = FakeSensors()
+    clock = _Clock()
+    lp = SenseLoop(sensors, io.StringIO(), clock=clock)
+    lp.tick()
+    clock.t -= 3600
+    lp.tick()
+    assert sensors.lid_reads == 2
+
+
+def test_a_lid_closed_reading_is_still_passed_on():
+    sensors = FakeSensors()
+    sensors.lid = True
+    lp, out = loop(sensors)
+    lp.tick()
+    assert json.loads(out.getvalue().splitlines()[-1])["lidClosed"] is True
+
+
+def test_battery_comes_from_config_and_bad_values_are_ignored():
+    lp, _ = loop(FakeSensors())
+    lp.configure({"battery": True})
+    assert lp.battery is True
+    lp.configure({"battery": "yes"})
+    assert lp.battery is True
+    lp.configure({"battery": False})
+    assert lp.battery is False
+
+
+def test_wait_returns_at_once_when_stopped():
+    lp, _ = loop(FakeSensors())
+    lp.stopped.set()
+    lp.wait_next()  # would hang for 15 s if it ignored the stop

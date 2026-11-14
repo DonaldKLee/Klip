@@ -11,7 +11,9 @@ import { join } from 'node:path'
 import { MAX_SIGNAL_BYTES, parseSignal, workingAgents, type AgentEntry, type AgentSignal } from '@shared/signals'
 
 const PER_MINUTE = 20
-const POLL_MS = 2000
+// The folder watcher reads each file as it lands; this poll only catches one the watcher missed,
+// so it need not wake the Mac every two seconds (docs/23-energy.md).
+const POLL_MS = 15_000
 
 export interface SignalSource {
   start(): void

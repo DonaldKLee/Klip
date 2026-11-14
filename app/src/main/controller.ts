@@ -167,6 +167,8 @@ export class Controller {
   private freshItem: ItemId | null = null
   private uv: string | null = null
   private emitQueued = false
+  /** Read from powerMonitor at start and on each change (index.ts). */
+  private onBattery = false
   /** Development only: sizes and times of what is sent to windows. */
   private readonly meter = !app.isPackaged && process.env.KIROGO_DEBUG_SNAPSHOT ? new SnapshotMeter() : null
   private menuBar: MenuBar | null = null
@@ -788,6 +790,7 @@ export class Controller {
       chatOpenFor: this.windows.panelVisible() ? this.selectedId : null,
       desktopHolderId: this.desktopHolderId,
       paused: this.pausedNow(),
+      onBattery: this.onBattery,
       setup: this.setup,
       wardrobe: this.wardrobeState(),
       approvalMode: this.approvalMode,
@@ -840,6 +843,14 @@ export class Controller {
    * a burst (a reply streaming in) is folded into one send per 60 ms, with the latest state.
    * Urgent changes (an approval card, an abort, the end of a task, a nudge) never wait.
    */
+  /** The power source changed: idle agents go still sooner on battery, and the sensor helper samples less often. */
+  setOnBattery(on: boolean): void {
+    if (on === this.onBattery) return
+    this.onBattery = on
+    this.proactive?.setOnBattery(on)
+    this.emit()
+  }
+
   private emit(urgent = false): void {
     this.sender.call(urgent)
   }

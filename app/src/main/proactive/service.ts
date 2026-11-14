@@ -336,7 +336,16 @@ export class ProactiveService {
     // The pact names these: browsers, Mail and Calendar.
     // The clipboard is looked at only with its group on and a tip that uses it switched on (D58); the sensor checks again.
     const clipboard = this.settings.groups.clipboard && this.recipes.some((r) => r.enabled && r.when.on === 'clip')
-    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard }
+    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard, battery: this.onBattery }
+  }
+
+  private onBattery = false
+
+  /** The power source changed: the sensor samples less often on battery while the user is idle. */
+  setOnBattery(on: boolean): void {
+    if (on === this.onBattery) return
+    this.onBattery = on
+    this.reconfigure()
   }
 
   /** Tell the sensor what it may look at now, after a switch changed. */

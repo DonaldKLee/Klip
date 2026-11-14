@@ -27,9 +27,31 @@ from .core.sensing import build_sample
 from .macos.interface import Sensors
 
 INTERVAL_S = 2.0
+# Energy (docs/23-energy.md): sample less often while nobody is using the Mac. Main's STALE_MS
+# (20 s) is above the slowest interval, so a quiet Mac is never mistaken for an unknown one.
+IDLE_AFTER_S = 60.0
+IDLE_INTERVAL_S = 6.0
+IDLE_INTERVAL_BATTERY_S = 10.0
+AWAY_AFTER_S = 300.0
+AWAY_INTERVAL_S = 15.0
+# Between samples a cheap idle-time check (no app is asked anything) wakes it early on any input.
+SLICE_S = 2.0
+# The lid and the mic and camera change rarely; asking every 2 s cost a process launch (ioreg)
+# and a walk over every camera. Sleep and screen lock still wipe at once (Electron powerMonitor).
+LID_EVERY_S = 15.0
+MEDIA_EVERY_S = 6.0
 MAX_LINE = 4096
 EVENTS_EVERY_S = 30.0
 EVENTS_WITHIN_S = 30 * 60
+
+
+def next_interval(input_idle_s: float, battery: bool) -> float:
+    """Seconds until the next sample: every 2 s while the user is active, less often while idle."""
+    if input_idle_s >= AWAY_AFTER_S:
+        return AWAY_INTERVAL_S
+    if input_idle_s >= IDLE_AFTER_S:
+        return IDLE_INTERVAL_BATTERY_S if battery else IDLE_INTERVAL_S
+    return INTERVAL_S
 
 
 class SenseLoop:
@@ -45,6 +67,11 @@ class SenseLoop:
         self._copies: int | None = None
         self._events: list | None = None
         self._events_at = float("-inf")
+        self.battery = False
+        self._lid: bool | None = None
+        self._lid_at = float("-inf")
+        self._media: tuple[bool | None, bool | None] = (None, None)
+        self._media_at = float("-inf")
         self.stopped = threading.Event()
 
     def configure(self, msg: dict) -> None:
@@ -57,6 +84,8 @@ class SenseLoop:
         if isinstance(msg.get("clipboard"), bool):
             self.clipboard = msg["clipboard"]
             self._copies = None  # a copy made before it was turned on is never looked at
+        if isinstance(msg.get("battery"), bool):
+            self.battery = msg["battery"]
         if isinstance(msg.get("calendar"), bool):
             self.calendar = msg["calendar"]
             self._events_at = float("-inf")
@@ -97,9 +126,35 @@ class SenseLoop:
             if copies is not None and self._copies is not None and copies > self._copies:
                 clip = classify_clip(self.sensors.clipboard_text())
             self._copies = copies
-        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self.sensors.lid_closed(), ax, self.sensors.mic_in_use(), self.sensors.camera_in_use(), events, copies, dialog, clip)
+        if now - self._lid_at >= LID_EVERY_S or now < self._lid_at:
+            self._lid = self.sensors.lid_closed()
+            self._lid_at = now
+        if now - self._media_at >= MEDIA_EVERY_S or now < self._media_at:
+            self._media = (self.sensors.mic_in_use(), self.sensors.camera_in_use())
+            self._media_at = now
+        mic, camera = self._media
+        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self._lid, ax, mic, camera, events, copies, dialog, clip)
         self.emit(sample)
         return sample
+
+    def input_idle(self) -> float:
+        """Seconds since any key, click or pointer move. Cheap: asks no app anything."""
+        try:
+            return float(self.sensors.seconds_since_input())
+        except Exception:
+            return 0.0
+
+    def wait_next(self) -> None:
+        """Sleep until the next sample is due, or until the user does anything."""
+        interval = next_interval(self.input_idle(), self.battery)
+        waited = 0.0
+        while waited < interval and not self.stopped.is_set():
+            step = min(SLICE_S, interval - waited)
+            if self.stopped.wait(step):
+                return
+            waited += step
+            if waited < interval and self.input_idle() < step + 0.5:
+                return
 
 
 def _read_commands(loop: SenseLoop, stdin: TextIO) -> None:
@@ -128,7 +183,7 @@ def main() -> None:
             loop.tick()
         except Exception:  # A failed reading skips one sample; main treats silence as stale.
             pass
-        loop.stopped.wait(INTERVAL_S)
+        loop.wait_next()
 
 
 if __name__ == "__main__":

@@ -272,6 +272,8 @@ export interface AppSnapshot {
   desktopHolderId: string | null
   /** The user paused every agent: new steps are held until they resume. */
   paused: boolean
+  /** The Mac is running on battery: idle agents hold still sooner to save it (docs/23-energy.md). */
+  onBattery: boolean
   setup: Setup
   wardrobe: WardrobeState
   approvalMode: ApprovalMode

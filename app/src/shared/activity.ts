@@ -61,7 +61,8 @@ export interface ClassifierState {
 
 export const HISTORY_MS = 10 * 60_000
 export const MAX_HISTORY = 300
-export const STALE_MS = 10_000
+/** A sample older than this means "unknown". Above the sensor's slowest idle interval (15 s, docs/23-energy.md). */
+export const STALE_MS = 20_000
 
 export const EMPTY_CLASSIFIER: ClassifierState = { state: 'unknown', since: 0, history: [], pending: null }
 

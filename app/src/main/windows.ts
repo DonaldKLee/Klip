@@ -47,8 +47,13 @@ const webPreferences = {
   nodeIntegration: false,
   sandbox: true,
   spellcheck: false,
-  backgroundThrottling: false,
+  // Hidden windows (the panel and quick bar, most of the day) slow their timers and stop
+  // drawing; snapshots still arrive over IPC. Only the overlay is never throttled: it shows
+  // every action as it happens (tenet 1). See docs/23-energy.md.
+  backgroundThrottling: true,
 }
+
+const overlayPreferences = { ...webPreferences, backgroundThrottling: false }
 
 function contains(r: Rectangle, p: { x: number; y: number }): boolean {
   return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height
@@ -168,7 +173,7 @@ export class Windows {
       show: false,
       type: 'panel',
       enableLargerThanScreen: true,
-      webPreferences,
+      webPreferences: overlayPreferences,
     })
     win.setAlwaysOnTop(true, 'screen-saver')
     // Keep the ghosts out of screenshots and screen recordings (NSWindowSharingNone).

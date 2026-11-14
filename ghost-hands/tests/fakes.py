@@ -284,10 +284,18 @@ class FakeSensors:
         return self.dialog
 
     def lid_closed(self):
+        self.lid_reads += 1
         return self.lid
 
     def seconds_since_key(self):
         return self.key_idle
+
+    input_idle: float = 3.0
+    lid_reads: int = 0
+    media_reads: int = 0
+
+    def seconds_since_input(self):
+        return self.input_idle
 
     copy_count: int | None = 7
 
@@ -309,6 +317,7 @@ class FakeSensors:
     events_read: int = 0
 
     def mic_in_use(self):
+        self.media_reads += 1
         return self.mic
 
     def camera_in_use(self):

@@ -32,6 +32,9 @@ IOREG = "/usr/sbin/ioreg"
 class QuartzSensors:
     def __init__(self) -> None:
         self._desktop = QuartzDesktop()
+        # One sample asks for the focused window up to three times (title, full screen, dialog):
+        # ask the app once per sample instead of waking it three times.
+        self._focused: tuple[int, float, Any] | None = None
 
     def permissions(self) -> dict[str, bool]:
         return {"accessibility": bool(AX.AXIsProcessTrusted())}
@@ -40,9 +43,14 @@ class QuartzSensors:
         return self._desktop.target_app(exclude_pids)
 
     def _focused_window(self, app: AppInfo):
+        now = time.monotonic()
+        if self._focused is not None and self._focused[0] == app.pid and now - self._focused[1] < 0.5:
+            return self._focused[2]
         root = AX.AXUIElementCreateApplication(app.pid)
         AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
-        return _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        self._focused = (app.pid, now, window)
+        return window
 
     def window_title(self, app: AppInfo) -> str | None:
         window = self._focused_window(app)
@@ -80,6 +88,9 @@ class QuartzSensors:
 
     def seconds_since_key(self) -> float:
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventKeyDown))
+
+    def seconds_since_input(self) -> float:
+        return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGAnyInputEventType))
 
     def copies(self) -> int | None:
         try:

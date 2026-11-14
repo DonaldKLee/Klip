@@ -124,6 +124,9 @@ class Sensors(Protocol):
     def seconds_since_key(self) -> float:
         """Seconds since the last key press (not which key)."""
 
+    def seconds_since_input(self) -> float:
+        """Seconds since any key, click or pointer move (not what it was). Cheap: asks no app."""
+
     def copies(self) -> int | None:
         """How many times anything has been copied (the pasteboard's change count), never
         what was copied. None: unknown."""

@@ -36,6 +36,7 @@ import { NudgeBubble } from './Bubble'
 import { narration, readingMs } from './narration'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 import { scanPosition, type ScanState } from '@shared/scan'
+import { BLINK_MS, blinkGap, calmIn } from '@shared/calm'
 
 const SIZE = DESKTOP_GHOST_SIZE
 /** Where a working ghost hovers relative to its target: up and to the right, clear of the cursor. */
@@ -79,6 +80,32 @@ function destination(ghost: GhostState, home: Pos, flush: boolean): { to: Pos; m
   // Tucked in peek mode, the home spot is flush against the screen edge. Out of its edge
   // (a tip, a reply, a finished task) it keeps the usual margin, so its legs show.
   return { to: flush ? clampTo(home, SIZE, areas(), 0, 0) : clamp(home), ms: null }
+}
+
+/**
+ * While calm, the overlay is still; the eyes close for a moment every few seconds so the agents
+ * don't look switched off. One short animation per blink instead of one that never stops.
+ */
+function useBlinkWhileCalm(calm: boolean) {
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-calm', calm)
+    if (!calm || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let open: ReturnType<typeof setTimeout> | undefined
+    let next: ReturnType<typeof setTimeout>
+    const blink = () => {
+      root.setAttribute('data-blink', '')
+      open = setTimeout(() => root.removeAttribute('data-blink'), BLINK_MS)
+      next = setTimeout(blink, blinkGap(Math.random()))
+    }
+    next = setTimeout(blink, blinkGap(Math.random()))
+    return () => {
+      clearTimeout(next)
+      if (open) clearTimeout(open)
+      root.removeAttribute('data-blink')
+      root.removeAttribute('data-calm')
+    }
+  }, [calm])
 }
 
 /** Drives one ghost's position and lean with requestAnimationFrame, writing to the DOM directly. */
@@ -128,9 +155,20 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  // The frame loop runs only while something moves (a trip, a drag, a scan, the lean settling)
+  // and stops at rest, so a resting agent costs no frames (docs/23-energy.md). Anything that
+  // starts a movement kicks it again.
+  const raf = useRef(0)
+  const frameRef = useRef<((now: number) => void) | null>(null)
+  const kick = () => {
+    if (!raf.current && frameRef.current) raf.current = requestAnimationFrame(frameRef.current)
+  }
+  useEffect(kick, [key])
+
   useEffect(() => {
-    let raf = 0
+    const written = { outer: '', lean: '' }
     const frame = (now: number) => {
+      raf.current = 0
       const s = state.current
       if (dragRef.current) {
         s.pos = dragRef.current
@@ -151,17 +189,28 @@ function useGhostMotion(dest: { to: Pos; ms: number | null }, dragging: Pos | nu
           markArrived(true)
         }
       }
+      let moving = Boolean(dragRef.current) || s.tween !== null || (scanRef.current !== null && !reducedMotion())
       if (s.pos) {
         const vx = s.lastPos ? s.pos.x - s.lastPos.x : 0
         s.lean = reducedMotion() ? 0 : nextLean(s.lean, vx)
+        // A lean this small can't be seen: settle it to upright so the loop can stop.
+        if (Math.abs(s.lean) < 0.05 && vx === 0) s.lean = 0
+        else moving = true
         s.lastPos = s.pos
-        if (outer.current) outer.current.style.transform = `translate3d(${s.pos.x}px, ${s.pos.y}px, 0)`
-        if (lean.current) lean.current.style.transform = `rotate(${s.lean.toFixed(2)}deg)`
+        const t = `translate3d(${s.pos.x}px, ${s.pos.y}px, 0)`
+        const l = `rotate(${s.lean.toFixed(2)}deg)`
+        if (outer.current && t !== written.outer) outer.current.style.transform = written.outer = t
+        if (lean.current && l !== written.lean) lean.current.style.transform = written.lean = l
       }
-      raf = requestAnimationFrame(frame)
+      if (moving) raf.current = requestAnimationFrame(frame)
     }
-    raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
+    frameRef.current = frame
+    kick()
+    return () => {
+      cancelAnimationFrame(raf.current)
+      raf.current = 0
+      frameRef.current = null
+    }
   }, [])
 
   return { outer, lean, arrived, current: () => state.current.pos }
@@ -198,6 +247,31 @@ export function Overlay() {
 
   useEffect(() => startGaze(), [])
 
+  // Calm (docs/23-energy.md): after a quiet spell every looping animation pauses where it is
+  // and the agents only blink now and then, so a resting overlay costs almost no frames.
+  const [over, setOver] = useState(false)
+  const shown = snap ? snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)) : []
+  const busy = Boolean(snap) && (snap!.paused || Boolean(snap!.proactive.nudge) || Boolean(snap!.proactive.cue) || shown.some((s) => s.taskRunning || s.approval || (s.ghost.status !== 'idle' && s.ghost.status !== 'offline') || s.ghost.scan))
+  const voice = Boolean(snap?.voice && snap.voice.state !== 'idle')
+  const lastTouch = Math.max(0, ...Object.values(touched))
+  const activity = `${shown.map((s) => `${s.id}:${s.ghost.status}:${s.home.x},${s.home.y}:${s.hidden}`).join('|')}|${snap?.allHidden}|${snap?.peekEdge}|${lastTouch}`
+  const lastActive = useRef(Date.now())
+  const [calm, setCalm] = useState(false)
+  useEffect(() => {
+    lastActive.current = Date.now()
+    setCalm(false)
+  }, [activity])
+  useEffect(() => {
+    const wait = snap ? calmIn({ busy, touching: over, voice, lastActiveAt: lastActive.current, now: Date.now(), onBattery: snap.onBattery }) : null
+    if (wait === null) {
+      setCalm(false)
+      return
+    }
+    const t = setTimeout(() => setCalm(true), wait)
+    return () => clearTimeout(t)
+  }, [activity, busy, over, voice, snap?.onBattery, Boolean(snap)])
+  useBlinkWhileCalm(calm)
+
   // Click-through hit testing.
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -205,6 +279,7 @@ export function Overlay() {
       const hit = Boolean(el?.closest('[data-hit]')) || dragging.current
       if (hit !== interactive.current) {
         interactive.current = hit
+        setOver(hit)
         window.kirogo.setOverlayInteractive(hit)
       }
     }

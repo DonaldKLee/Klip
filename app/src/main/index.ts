@@ -82,6 +82,9 @@ app.whenReady().then(async () => {
   const c = controller
 
   // Proactive context is wiped first thing on each of these, before any other work (section 8.6).
+  c.setOnBattery(powerMonitor.isOnBatteryPower())
+  powerMonitor.on('on-battery', () => c.setOnBattery(true))
+  powerMonitor.on('on-ac', () => c.setOnBattery(false))
   powerMonitor.on('suspend', () => c.proactive.wipe('sleep'))
   powerMonitor.on('lock-screen', () => c.proactive.wipe('lock'))
   powerMonitor.on('shutdown', () => c.proactive.wipe('shutdown'))

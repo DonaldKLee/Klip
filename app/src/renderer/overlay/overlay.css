@@ -1319,3 +1319,30 @@
     top: 50%;
   }
 }
+
+/*
+ * Calm (docs/23-energy.md). After a quiet spell the overlay holds still: every looping
+ * animation pauses where it is (so nothing jumps), the eyes stay open, and a blink is one
+ * short animation now and then. Work, a hover, a tip or the microphone ends it at once.
+ */
+:root[data-calm] body * {
+  animation-play-state: paused !important;
+}
+
+:root[data-calm] .klip__eye {
+  animation: none !important;
+}
+
+:root[data-calm][data-blink] .klip__eye {
+  animation: klip-blink-once 220ms ease-in-out 1 !important;
+}
+
+@keyframes klip-blink-once {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.12);
+  }
+}
