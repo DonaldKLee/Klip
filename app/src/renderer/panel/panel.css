@@ -3316,6 +3316,11 @@
   font-size: var(--text-small);
 }
 
+/* One fact per line in the pact update (D76). */
+.pact__fact {
+  display: block;
+}
+
 .pact__actions {
   display: flex;
   justify-content: flex-end;

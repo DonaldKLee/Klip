@@ -297,6 +297,19 @@ class FakeSensors:
     def seconds_since_input(self):
         return self.input_idle
 
+    scroll_idle: float | None = 4.0
+    scroll_reads: int = 0
+    url: str | None = "https://user:pw@News.Example.com:8443/story/42?id=7#top"
+    urls_read: list[str] = field(default_factory=list)
+
+    def seconds_since_scroll(self):
+        self.scroll_reads += 1
+        return self.scroll_idle
+
+    def page_url(self, app):
+        self.urls_read.append(app.bundle_id)
+        return self.url
+
     copy_count: int | None = 7
 
     def copies(self):

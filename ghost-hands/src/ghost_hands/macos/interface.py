@@ -127,6 +127,15 @@ class Sensors(Protocol):
     def seconds_since_input(self) -> float:
         """Seconds since any key, click or pointer move (not what it was). Cheap: asks no app."""
 
+    def seconds_since_scroll(self) -> float | None:
+        """Seconds since the last scroll-wheel or trackpad scroll (not where or how far). Cheap:
+        asks no app. Only called when main turned scroll sensing on."""
+
+    def page_url(self, app: AppInfo) -> str | None:
+        """The address of the front tab of a browser (AXDocument of the window, or AXURL of its
+        web area), from attributes only. Only called for a watched browser when main turned
+        domain sensing on; the caller keeps the host alone (core/sensing.clean_domain)."""
+
     def copies(self) -> int | None:
         """How many times anything has been copied (the pasteboard's change count), never
         what was copied. None: unknown."""

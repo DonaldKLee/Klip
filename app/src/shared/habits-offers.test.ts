@@ -84,8 +84,10 @@ describe('Run X now?', () => {
     const later = [42, 49, 56].flatMap((d) => [shown(day(d, '09:10')), answer(day(d, '09:11'), 'later')])
     expect(runRoutineOffer(base({ log: [...SIX_MONDAYS, ...later.slice(0, 4)], now: day(63, '09:10') }))).not.toBeNull()
     expect(runRoutineOffer(base({ log: [...SIX_MONDAYS, ...later], now: day(63, '09:10') }))).toBeNull()
-    // Shown and never answered counts as ignored.
-    expect(runRoutineOffer(base({ log: [...SIX_MONDAYS, shown(day(42, '09:10')), shown(day(49, '09:10')), shown(day(56, '09:10'))], now: day(63, '09:10') }))).toBeNull()
+    // Shown and never answered, or timed out, was most likely never seen: it doesn't stop it (D73).
+    expect(runRoutineOffer(base({ log: [...SIX_MONDAYS, shown(day(42, '09:10')), shown(day(49, '09:10')), shown(day(56, '09:10'))], now: day(63, '09:10') }))).not.toBeNull()
+    const unseen = [42, 49, 56].flatMap((d) => [shown(day(d, '09:10')), answer(day(d, '09:11'), 'ignored')])
+    expect(runRoutineOffer(base({ log: [...SIX_MONDAYS, ...unseen], now: day(63, '09:10') }))).not.toBeNull()
     const dismissed = (n: number) => Array.from({ length: n }, (_, i) => [shown(day(42 + i * 7, '09:10')), answer(day(42 + i * 7, '09:11'), 'dismissed')]).flat()
     const c1 = runRoutineOffer(base({ log: [...SIX_MONDAYS, ...dismissed(1)], now: day(49, '09:10') }))!.confidence
     expect(c1).toBeLessThan(1)
@@ -149,7 +151,7 @@ describe('Make this a Routine?', () => {
     expect(makeRoutineOffer(make({ copyLoop: LOOP, log: [shown(at, o!.id)] }))).toBeNull()
     expect(makeRoutineOffer(make({ copyLoop: LOOP, log: [shown(day(40), o!.id), answer(day(40), 'later', o!.id)] }))).not.toBeNull()
     for (const a of ['accepted', 'dismissed', 'never'] as const) expect(makeRoutineOffer(make({ copyLoop: LOOP, log: [shown(day(10), o!.id), answer(day(10), a, o!.id)] }))).toBeNull()
-    const soft = [30, 35, 40].flatMap((d) => [shown(day(d), o!.id), answer(day(d), 'ignored', o!.id)])
+    const soft = [30, 35, 40].flatMap((d) => [shown(day(d), o!.id), answer(day(d), 'later', o!.id)])
     expect(makeRoutineOffer(make({ copyLoop: LOOP, log: soft }))).toBeNull()
   })
 

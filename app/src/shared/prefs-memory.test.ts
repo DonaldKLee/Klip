@@ -35,9 +35,22 @@ describe('the back-off ladder', () => {
   })
 
   it('three soft nos in a row count as one "Less often", and a tap resets them', () => {
-    expect(many(EMPTY_PREFS, 'ignored', 'later').routines[R]!.ladder).toBe(0)
-    expect(many(EMPTY_PREFS, 'ignored', 'later', 'ignored').routines[R]!.ladder).toBe(1)
-    expect(many(EMPTY_PREFS, 'ignored', 'later', 'tapped', 'ignored').routines[R]!.ladder).toBe(0)
+    expect(many(EMPTY_PREFS, 'later', 'later').routines[R]!.ladder).toBe(0)
+    expect(many(EMPTY_PREFS, 'later', 'later', 'later').routines[R]!.ladder).toBe(1)
+    expect(many(EMPTY_PREFS, 'later', 'later', 'tapped', 'later').routines[R]!.ladder).toBe(0)
+  })
+
+  it('a bubble that timed out unseen backs nothing off, however many times (D73)', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 30 }), (n) => {
+        const p = many(EMPTY_PREFS, ...Array<Reaction>(n).fill('ignored'))
+        expect(p.routines[R]!.ladder).toBe(0)
+        expect(p.routines[R]!.softNos).toBe(0)
+        expect(p.routines[R]!.ignored).toBe(n)
+        expect(isQuietDay(p, DAY)).toBe(false)
+        expect(isWrongTime(p, R, 9 * 60)).toBe(false)
+      }),
+    )
   })
 
   it('"Never" retires at once', () => {
@@ -71,10 +84,10 @@ describe('the back-off ladder', () => {
 
 describe('quiet days', () => {
   it('three guesses in a row with no tap quiet the rest of the day, and a tap resets the run', () => {
-    const quiet = many(EMPTY_PREFS, 'ignored', 'ignored', 'ignored')
+    const quiet = many(EMPTY_PREFS, 'later', 'later', 'later')
     expect(isQuietDay(quiet, DAY)).toBe(true)
     expect(isQuietDay(quiet, addDays(DAY, 1))).toBe(false)
-    expect(isQuietDay(many(EMPTY_PREFS, 'ignored', 'ignored', 'tapped', 'ignored'), DAY)).toBe(false)
+    expect(isQuietDay(many(EMPTY_PREFS, 'later', 'later', 'tapped', 'later'), DAY)).toBe(false)
   })
 
   it('an ignored fact never counts toward it', () => {
@@ -92,11 +105,11 @@ describe('part of day', () => {
   })
 
   it('stops a routine only in the part of the day it keeps getting a no', () => {
-    const mornings = many(EMPTY_PREFS, 'ignored', 'dismissed', 'ignored')
+    const mornings = many(EMPTY_PREFS, 'later', 'dismissed', 'later')
     expect(isWrongTime(mornings, R, 9 * 60)).toBe(true)
     expect(isWrongTime(mornings, R, 14 * 60)).toBe(false)
-    expect(isWrongTime(many(EMPTY_PREFS, 'ignored', 'dismissed'), R, 9 * 60)).toBe(false)
-    expect(isWrongTime(many(EMPTY_PREFS, 'tapped', 'ignored', 'dismissed', 'tapped'), R, 9 * 60)).toBe(false)
+    expect(isWrongTime(many(EMPTY_PREFS, 'later', 'dismissed'), R, 9 * 60)).toBe(false)
+    expect(isWrongTime(many(EMPTY_PREFS, 'tapped', 'later', 'dismissed', 'tapped'), R, 9 * 60)).toBe(false)
   })
 })
 

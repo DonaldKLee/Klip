@@ -7,6 +7,7 @@
 import type { Clip } from './clip'
 import { parseClip } from './clip'
 import type { ParseResult } from './protocol'
+import { FEED_DOMAINS, domainMatches, normaliseHost } from './domains'
 
 export type AppCategory = 'work' | 'comms' | 'distracting' | 'meeting' | 'agent' | 'other'
 
@@ -30,12 +31,21 @@ export interface Sample {
   eventNow: boolean | null
   /** Klip helpers with a task, plus external agent CLIs reporting "working". */
   agentsWorking: number
+  /**
+   * Seconds since the last scroll, and the bare host of the front browser tab (watched browsers
+   * only). null: unknown or not allowed (the pact that names them, WEB_FACTS_VERSION, isn't
+   * accepted). In memory only: never logged, stored or put in the habit log.
+   */
+  scrollIdleS: number | null
+  domain: string | null
 }
 
 export interface CategoryRule {
   bundleId: string
   /** Lowercase substring of the window title; only for watched apps. */
   titleContains?: string
+  /** A bare host: matches it and its subdomains (`x.com` matches `mobile.x.com`). Only for watched browsers. */
+  domain?: string
   category: AppCategory
 }
 
@@ -72,13 +82,16 @@ export const BROWSERS: readonly string[] = ['com.google.Chrome', 'com.apple.Safa
 export const WATCHED_APPS: readonly string[] = [...BROWSERS, 'com.apple.mail', 'com.apple.iCal']
 
 const each = (ids: readonly string[], category: AppCategory, titleContains?: string): CategoryRule[] => ids.map((bundleId) => (titleContains ? { bundleId, titleContains, category } : { bundleId, category }))
+const byDomain = (domain: string, category: AppCategory): CategoryRule[] => BROWSERS.map((bundleId) => ({ bundleId, domain, category }))
 
 /**
  * Default categories. Bundle ids checked on the demo Mac with mdls (Codex's desktop app
- * and some browsers weren't installed there). Title rules come first, so a browser on
- * YouTube is distracting even though browsers have no app-wide category.
+ * and some browsers weren't installed there). Domain rules come first, then title rules, so a
+ * browser on YouTube is distracting even though browsers have no app-wide category. The title
+ * rules stay for helpers that send no domain, and for YouTube Shorts, which only the title shows.
  */
 export const DEFAULT_RULES: readonly CategoryRule[] = [
+  ...FEED_DOMAINS.flatMap((d) => byDomain(d, 'distracting')),
   ...['youtube', 'reddit', 'instagram', 'tiktok', '/ x', 'twitter'].flatMap((t) => each(BROWSERS, 'distracting', t)),
   ...['gmail', 'outlook'].flatMap((t) => each(BROWSERS, 'comms', t)),
   ...each(BROWSERS, 'work', 'google calendar'),
@@ -89,11 +102,13 @@ export const DEFAULT_RULES: readonly CategoryRule[] = [
   ...each(['us.zoom.xos', 'com.microsoft.teams2', 'com.apple.FaceTime'], 'meeting'),
 ]
 
-export function categorize(sample: Pick<Sample, 'app' | 'title'>, rules: readonly CategoryRule[]): AppCategory {
+export function categorize(sample: Pick<Sample, 'app' | 'title'> & { domain?: string | null }, rules: readonly CategoryRule[]): AppCategory {
   if (!sample.app) return 'other'
   const title = sample.title?.toLowerCase() ?? null
+  const domain = sample.domain ?? null
   for (const r of rules) {
     if (r.bundleId !== sample.app.bundleId) continue
+    if (r.domain !== undefined && (domain === null || !domainMatches(domain, r.domain))) continue
     if (r.titleContains === undefined) return r.category
     if (title !== null && title.includes(r.titleContains)) return r.category
   }
@@ -139,8 +154,11 @@ function candidate(history: readonly Sample[], s: Sample, cfg: ActivityConfig, l
       const c = categorize(x, cfg.rules)
       return c === 'work' || c === 'agent'
     }).length
-    const typing = last10.filter((x) => x.keyIdleS < 30).length
-    if (work >= 0.8 * last10.length && typing >= 0.6 * last10.length) return 'focused'
+    // Hands on the Mac: any key, click or scroll in the last minute. Working with an agent means
+    // typing a prompt and then reading, so keys alone missed it (D73).
+    const typing = last10.filter((x) => Math.min(x.keyIdleS, x.idleS) < 60).length
+    // A look at a browser tab (docs, a ticket) doesn't end focus: 70% in work apps is enough.
+    if (work >= 0.7 * last10.length && typing >= 0.6 * last10.length) return 'focused'
   }
   if (s.idleS >= 60) return 'idle'
   if (inQuietHours(localMinutes, cfg.quietHours)) return 'winding_down'
@@ -184,6 +202,10 @@ export interface SensorSample {
   dialog: boolean | null
   /** Set only on the sample right after a copy that looked like a tracking number, date, address or error line, and only when clipboard nudges are on. */
   clip: Clip | null
+  /** Seconds since the last scroll. null: not allowed yet (pact v2), unknown, or an older helper. */
+  scrollIdleS?: number | null
+  /** Bare lowercase host of a watched browser's front tab. null: not a browser, not allowed, unknown. */
+  domain?: string | null
 }
 
 export interface CalendarEvent {
@@ -254,7 +276,13 @@ export function parseSensorLine(line: string): ParseResult<SensorLine> {
   if (dialog === undefined) return { ok: false, error: 'bad dialog' }
   const clip = parseClip(o.clip)
   if (clip === undefined) return { ok: false, error: 'bad clip' }
-  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies, dialog, clip } }
+  // An older helper, or one not allowed to look yet, sends neither: unknown.
+  const scrollIdleS = o.scrollIdleS === undefined || o.scrollIdleS === null ? null : num(o.scrollIdleS, 0, 86_400) ? (o.scrollIdleS as number) : undefined
+  if (scrollIdleS === undefined) return { ok: false, error: 'bad scrollIdleS' }
+  // Only a host already in its plain form: anything with a path, port, scheme or odd letters is refused.
+  const domain = o.domain === undefined || o.domain === null ? null : typeof o.domain === 'string' && normaliseHost(o.domain) === o.domain ? o.domain : undefined
+  if (domain === undefined) return { ok: false, error: 'bad domain' }
+  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies, dialog, clip, scrollIdleS, domain } }
 }
 
 /** Minutes after local midnight, and the local date and weekday, for a time. */

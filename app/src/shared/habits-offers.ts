@@ -128,21 +128,17 @@ function historyOf(log: readonly HabitRecord[], id: string, now: LocalTime, clos
   let shownToday = false
   let closed = false
   let softNos = 0
-  let open = false
   for (const r of log) {
     if (!('routine' in r) || r.routine !== id) continue
     if (r.kind === 'offer_shown') {
       if (today(r, now)) shownToday = true
-      if (open) softNos++
-      open = true
     } else if (r.kind === 'offer_answer') {
-      open = false
       if (closing.includes(r.answer)) closed = true
       if (r.answer === 'accepted') softNos = 0
-      else if (r.answer === 'later' || r.answer === 'ignored') softNos++
+      // A timed-out offer was most likely never seen, so it isn't a soft no (D73).
+      else if (r.answer === 'later') softNos++
     }
   }
-  if (open && !shownToday) softNos++
   return { shownToday, closed, softNos }
 }
 

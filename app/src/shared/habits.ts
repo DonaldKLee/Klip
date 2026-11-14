@@ -350,7 +350,8 @@ export interface HabitContext {
 export const USER_WHYS: readonly RunWhy[] = ['manual', 'quick_bar', 'hey_klip']
 /** Runs that show a habit: the user's own and accepted offers. A Scheduled run happens by itself. */
 const HABIT_WHYS: readonly RunWhy[] = ['manual', 'quick_bar', 'hey_klip', 'offer']
-const NEGATIVE: readonly OfferAnswer[] = ['dismissed', 'ignored', 'never']
+// A timed-out offer (ignored) was most likely never seen: it says nothing about the habit (D73).
+const NEGATIVE: readonly OfferAnswer[] = ['dismissed', 'never']
 
 function weight(at: LocalTime, now: LocalTime): number {
   const age = Math.max(0, wallMinutes(now) - wallMinutes(at)) / 1440
@@ -360,7 +361,7 @@ function weight(at: LocalTime, now: LocalTime): number {
 const inContext = (r: HabitRecord, c: HabitContext): boolean => 'routine' in r && r.routine === c.routine && r.where === c.where && partOfDay(r.at) === c.part
 
 /**
- * (accepted offers + runs the user started, in the context) ÷ (those + dismissed and ignored
+ * (accepted offers + runs the user started, in the context) ÷ (those + dismissed and never
  * offers), each weighted by recency with a 21-day half-life (requirement 6.2). 0 with no
  * evidence. "Not now" is a soft no: it counts towards stopping, not against confidence.
  */
@@ -528,7 +529,8 @@ function pairHabits(log: readonly HabitRecord[], now: LocalTime): Array<Omit<Pai
 function declineHabits(log: readonly HabitRecord[]): Array<Omit<DeclineHabit, 'id'> & { key: string }> {
   const groups = new Map<string, { routine: string; part: Part; yes: number; no: number; days: Set<string> }>()
   for (const r of log) {
-    if (r.kind !== 'offer_answer' || HABIT_ID_RE.test(r.routine)) continue
+    // A timed-out offer was most likely never seen: it is neither a yes nor a no (D73).
+    if (r.kind !== 'offer_answer' || r.answer === 'ignored' || HABIT_ID_RE.test(r.routine)) continue
     const part = partOfDay(r.at)
     const k = `no\n${r.routine}\n${part}`
     const g = groups.get(k) ?? { routine: r.routine, part, yes: 0, no: 0, days: new Set<string>() }

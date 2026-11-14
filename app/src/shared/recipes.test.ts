@@ -102,7 +102,7 @@ describe('recipe schema properties', () => {
   it('every built-in recipe parses and describes itself', () => {
     for (const r of BUILTIN_RECIPES) expect(describeRecipe(r).length).toBeGreaterThan(1)
     // The agent-waiting pair ships on: the design's routine table lists "Agent needs you" as On (proactive-mode 6.1).
-    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-dialog-waiting', 'builtin-unfinished-form', 'builtin-stuck', 'builtin-agent-needs-you', 'builtin-agent-waiting-long'])
+    expect(BUILTIN_RECIPES.filter((r) => r.enabled).map((r) => r.id)).toEqual(['builtin-agent-finished', 'builtin-copy-loop', 'builtin-dialog-waiting', 'builtin-unfinished-form', 'builtin-stuck', 'builtin-doomscroll', 'builtin-agent-needs-you', 'builtin-agent-waiting-long', 'builtin-break', 'builtin-welcome-back', 'builtin-tldr'])
   })
 })
 
@@ -198,5 +198,48 @@ describe('the details box (ask)', () => {
   it('Copying by hand, Unfinished form and Copied a date ask first; the other built-ins do not', () => {
     const asking = BUILTIN_RECIPES.filter((r) => JSON.stringify(r.steps).includes('"ask"')).map((r) => r.id)
     expect(asking).toEqual(['builtin-copy-loop', 'builtin-unfinished-form', 'builtin-clip-date'])
+  })
+})
+
+describe('break and welcome back triggers (D74)', () => {
+  const base = { id: 'mine', name: 'Mine', enabled: true, auto: false, origin: 'form', createdAt: 0, conditions: [], steps: [{ do: 'say', text: 'Stretch?' }] }
+  const ctx = { state: 'focused' as const, localMinutes: 600, day: 'mon' as const, idleS: 5, agentsWorking: 0 }
+
+  it('parse with their bounds, and a routine of your own can’t come more often than the built-ins', () => {
+    expect(parseRecipe({ ...base, when: { on: 'break_due', afterMin: 60 }, cooldownMin: 10 }).when).toEqual({ on: 'break_due', afterMin: 60 })
+    expect(parseRecipe({ ...base, when: { on: 'returned', extra: 1 }, cooldownMin: 60 }).when).toEqual({ on: 'returned' })
+    for (const afterMin of [19, 181, 2.5, '50']) expect(() => parseRecipe({ ...base, when: { on: 'break_due', afterMin }, cooldownMin: 10 })).toThrow()
+    expect(() => parseRecipe({ ...base, when: { on: 'break_due', afterMin: 50 }, cooldownMin: 9 })).toThrow(/cooldownMin/)
+    expect(() => parseRecipe({ ...base, when: { on: 'returned' }, cooldownMin: 59 })).toThrow(/cooldownMin/)
+    // A proposal without a cooldown gets the floor, never less.
+    expect(parseProposal({ name: 'Back', when: { on: 'returned' }, steps: [{ do: 'say', text: 'Hi.' }] }).cooldownMin).toBe(60)
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 200 }), fc.constantFrom('break_due', 'returned'), (cooldownMin, on) => {
+        try {
+          const r = parseRecipe({ ...base, when: on === 'break_due' ? { on, afterMin: 50 } : { on }, cooldownMin })
+          expect(r.cooldownMin).toBeGreaterThanOrEqual(on === 'break_due' ? 10 : 60)
+        } catch {
+          // Refused is fine; accepted below the floor is not.
+        }
+      }),
+    )
+  })
+
+  it('a break matches once its minutes are reached, and never again for a routine already offered this stretch', () => {
+    const r = parseRecipe({ ...base, when: { on: 'break_due', afterMin: 50 }, cooldownMin: 10 })
+    expect(matchRecipes([r], { type: 'break_due', minutes: 49, offered: [] }, ctx)).toEqual([])
+    expect(matchRecipes([r], { type: 'break_due', minutes: 50, offered: [] }, ctx)).toEqual([r])
+    expect(matchRecipes([r], { type: 'break_due', minutes: 75, offered: [] }, ctx)).toEqual([r])
+    expect(matchRecipes([r], { type: 'break_due', minutes: 75, offered: ['mine'] }, ctx)).toEqual([])
+  })
+
+  it('describes the snooze as a snooze, and the app stand-in in plain words', () => {
+    const brk = BUILTIN_RECIPES.find((r) => r.id === 'builtin-break')!
+    const lines = describeRecipe(brk)
+    expect(lines[0]).toBe('When you’ve used the Mac 50 minutes without a 5-minute break')
+    expect(lines).toContain('If you tap “In 10 min”: Ask again in 10 minutes')
+    const back = BUILTIN_RECIPES.find((r) => r.id === 'builtin-welcome-back')!
+    expect(describeRecipe(back)).toContain('If you tap “Go back”: Open the app you were in')
+    expect(renderSay('Welcome back. You were in {app}{working}.', { app: 'Code', working: '' })).toBe('Welcome back. You were in Code.')
   })
 })

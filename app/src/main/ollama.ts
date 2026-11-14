@@ -7,6 +7,7 @@
 
 import { existsSync } from 'node:fs'
 import { PREPARED_WINDOW, isModelName, preparedName, type Availability, type LocalModel } from '@shared/local-models'
+import { JOB_PROMPTS, KEEP_ALIVE, cleanReply, jobOptions, trimForJob, type DirectJob } from '@shared/local-jobs'
 import { which } from './env'
 
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
@@ -161,6 +162,40 @@ export class Ollama {
     } catch (err) {
       if (signal.aborted) return { ok: false, error: 'Cancelled.' }
       return { ok: false, error: err instanceof Error && err.message ? 'Ollama stopped the download.' : 'Ollama stopped the download.' }
+    }
+  }
+
+  /**
+   * One direct job (D75): no tools, a one-line instruction, the input already trimmed by code, a
+   * window sized to it and a short keep-alive. Never throws.
+   */
+  async job(model: string, job: DirectJob, input: string, timeoutMs = 120_000): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+    if (!isModelName(model)) return { ok: false, error: 'That is not a model name.' }
+    const text = trimForJob(input, job)
+    if (!text) return { ok: false, error: 'There was nothing to read.' }
+    const body = { model, stream: false, keep_alive: KEEP_ALIVE, options: jobOptions(job, text), messages: [{ role: 'system', content: JOB_PROMPTS[job] }, { role: 'user', content: text }] }
+    try {
+      const res = await this.call('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs)
+      const reply = obj(json(await readCapped(res, 256 * 1024)))
+      const content = obj(reply?.message)?.content
+      if (!res.ok || typeof content !== 'string') return { ok: false, error: typeof reply?.error === 'string' ? reply.error.slice(0, 200) : 'The local model didn’t answer.' }
+      return { ok: true, text: cleanReply(job, content) }
+    } catch {
+      return { ok: false, error: 'The local model didn’t answer in time.' }
+    }
+  }
+
+  /**
+   * Take a model out of memory now (Ollama otherwise keeps it loaded for five minutes). Klip calls
+   * this when a local agent task ends. Never throws; a model that isn't loaded is fine.
+   */
+  async unload(model: string): Promise<void> {
+    if (!isModelName(model)) return
+    try {
+      const res = await this.call('/api/generate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, keep_alive: 0 }) }, TIMEOUT_MS)
+      await readCapped(res, 64 * 1024)
+    } catch {
+      // Ollama gone or busy: it unloads by itself after its own keep-alive.
     }
   }
 

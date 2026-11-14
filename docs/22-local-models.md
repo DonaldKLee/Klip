@@ -19,7 +19,7 @@ A model served by [Ollama](https://ollama.com) on this Mac, at `127.0.0.1`. Klip
 | What | A full agent run: tools, Remote control, the whole task loop | One question, one answer, no tools |
 | How | Claude Code pointed at Ollama's Anthropic-compatible API, or Codex in its local-provider mode, with Klip's own MCP server as before | A request to `127.0.0.1:11434` from Klip's main process |
 | Used for | Tapped offers, About my screen, Break this down, Remote control if the user chooses | Wording and ranking offers, classifying a screen from its tags, summarising habits, describing an image so text can go instead |
-| Phase | 1 (built) | 2 (not built) |
+| Phase | 1 (built) | 2: built for summarize, classify and word (D75); not yet used by a feature |
 
 The agent CLI path is the one that matters first, because every existing feature already runs through it, and the policy engine, approvals, text-first looks, scan and limits all stay exactly as they are.
 

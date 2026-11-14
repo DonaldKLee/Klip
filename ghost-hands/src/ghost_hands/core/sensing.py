@@ -3,6 +3,10 @@
 A window title is read only for apps on the watch list, stripped of control characters
 and cut to 256 characters. It is sent to Klip's main process, matched there in memory,
 and never logged or stored. Nothing here keeps history: each sample replaces the last.
+
+Only when main turned them on (the proactive pact that names them): seconds since the last
+scroll, and the host of the front browser tab, cut to a bare lowercase domain by
+`clean_domain`. Neither is written anywhere.
 """
 
 from __future__ import annotations
@@ -38,6 +42,65 @@ def is_dialog(subrole: object, modal: object, child_roles: object = ()) -> bool:
     if modal is True:
         return True
     return isinstance(child_roles, (list, tuple)) and any(r == "AXSheet" for r in child_roles)
+
+
+MAX_DOMAIN = 253
+_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+# Names that only mean something on this Mac or this network: never sent.
+_PRIVATE_SUFFIXES = ("localhost", "local", "internal", "lan", "home", "home.arpa", "localdomain", "intranet", "corp")
+
+
+def clean_domain(raw: object) -> str | None:
+    """The lowercase host of a web address, or None.
+
+    Only the host leaves: no scheme, path, query, fragment, port or user info. Anything that
+    is not an http(s) address (file://, about:, chrome://), an IP address, localhost, a
+    single-label or private name (.local, .internal and the like) becomes None. A bare host
+    is accepted too, so cleaning a cleaned domain gives the same domain."""
+    if not isinstance(raw, str) or not raw or len(raw) > 4096:
+        return None
+    s = raw.strip()
+    if "://" in s:
+        scheme, _, rest = s.partition("://")
+        if scheme.lower() not in ("http", "https"):
+            return None
+        host = re.split(r"[/?#\\]", rest, maxsplit=1)[0]
+        host = host.rpartition("@")[2]
+        if host.startswith("["):  # an IPv6 literal
+            return None
+        host = host.partition(":")[0]
+    else:
+        host = s
+    host = host.lower().rstrip(".")
+    if not host or len(host) > MAX_DOMAIN:
+        return None
+    try:
+        host.encode("ascii")
+    except UnicodeEncodeError:
+        try:
+            host = host.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            return None
+    if len(host) > MAX_DOMAIN:
+        return None
+    labels = host.split(".")
+    if len(labels) < 2 or not all(_LABEL.match(label) for label in labels):
+        return None
+    if labels[-1].isdigit():  # 10.0.0.1, or a name that ends like one
+        return None
+    if any(host == p or host.endswith("." + p) for p in _PRIVATE_SUFFIXES):
+        return None
+    return host
+
+
+def clean_idle(value: object) -> float | None:
+    """Seconds since something happened, rounded and in range, or None when unknown."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    if v != v or v in (float("inf"), float("-inf")):
+        return None
+    return round(min(86_400.0, max(0.0, v)), 1)
 
 
 MAX_EVENTS = 5
@@ -94,6 +157,8 @@ def build_sample(
     copies: int | None = None,
     dialog: bool | None = None,
     clip: dict[str, Any] | None = None,
+    scroll_idle_s: float | None = None,
+    domain: str | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "sample",
@@ -115,5 +180,9 @@ def build_sample(
         # Only on the sample right after a copy that looked like a tracking number, date, address or error
         # (core/clipboard.py), and only when main asked for it. Never anything else from the clipboard.
         "clip": _clean_clip(clip),
+        # Seconds since the last scroll-wheel or trackpad scroll (not where or how far). None: not asked for, or unknown.
+        "scrollIdleS": clean_idle(scroll_idle_s),
+        # The host of the front browser tab, only when main asked for it. Never a path or query.
+        "domain": clean_domain(domain),
         "permissions": {"accessibility": bool(accessibility)},
     }

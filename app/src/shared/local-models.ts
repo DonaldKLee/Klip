@@ -5,6 +5,8 @@
  * chooses, and nothing a page or a file says can change the answer (security rule 6).
  */
 
+import { fitsInMemory } from './local-jobs'
+
 export const PRIVACY_KINDS = ['habits', 'offers', 'looking', 'work'] as const
 export type PrivacyKind = (typeof PRIVACY_KINDS)[number]
 
@@ -111,7 +113,7 @@ export function pickModel(models: readonly LocalModel[], chosen: string | null, 
   return [...fits].sort((a, b) => Number(isPrepared(b.name)) - Number(isPrepared(a.name)) || a.sizeBytes - b.sizeBytes)[0] ?? null
 }
 
-export type Notice = 'get_local' | 'start_ollama' | 'prepare' | 'agent_cannot' | 'no_vision'
+export type Notice = 'get_local' | 'start_ollama' | 'prepare' | 'agent_cannot' | 'no_vision' | 'low_memory'
 
 export type Route = { where: 'local'; model: string } | { where: 'agent'; notice: Notice | null } | { where: 'blocked'; reason: Notice }
 
@@ -120,7 +122,11 @@ export type Route = { where: 'local'; model: string } | { where: 'agent'; notice
  * when nothing local can do it. "Local when installed" falls back to the AI app with a notice,
  * once, so the user knows why and how to fix it. Work on "My AI app" says nothing.
  */
-export function resolveRoute(kind: PrivacyKind, routes: Routes, avail: Availability, agent: string | null, need: Need, chosen: string | null = null): Route {
+/**
+ * `memoryBytes`: the Mac's memory. When given, a model whose weights plus its agent window would
+ * take more than its share (local-jobs.ts) is not used, so a local run can't make the Mac swap (D75).
+ */
+export function resolveRoute(kind: PrivacyKind, routes: Routes, avail: Availability, agent: string | null, need: Need, chosen: string | null = null, memoryBytes: number | null = null): Route {
   const choice = routes[kind]
   if (choice === 'agent') return { where: 'agent', notice: null }
   const why = (): Notice => {
@@ -132,11 +138,13 @@ export function resolveRoute(kind: PrivacyKind, routes: Routes, avail: Availabil
     if (need.vision && avail.models.every((m) => !m.vision)) return 'no_vision'
     return 'prepare'
   }
+  let tooBig = false
   if (canRunLocally(agent) && avail.running) {
     const model = pickModel(avail.models, chosen, need)
-    if (model) return { where: 'local', model: model.name }
+    if (model && (memoryBytes === null || fitsInMemory(model.sizeBytes, model.window ?? MIN_AGENT_WINDOW, memoryBytes))) return { where: 'local', model: model.name }
+    tooBig = model !== null
   }
-  const reason = why()
+  const reason = tooBig ? 'low_memory' : why()
   if (choice === 'only_local') return { where: 'blocked', reason }
   return { where: 'agent', notice: isPrivateKind(kind) ? reason : null }
 }
@@ -184,6 +192,7 @@ export const NOTICE_WORDS: Record<Notice, string> = {
   prepare: 'You have a local model, but it needs one step to work with agents, so this ran on your AI app.',
   agent_cannot: 'This agent’s AI app can’t run on a local model, so this ran on it. Claude Code and Codex can.',
   no_vision: 'Your local model can’t read images, so this ran on your AI app.',
+  low_memory: 'Your local model needs more memory than this Mac can spare for it, so this ran on your AI app. A smaller model would fit.',
 }
 
 export const BLOCKED_WORDS: Record<Notice, string> = {
@@ -192,6 +201,7 @@ export const BLOCKED_WORDS: Record<Notice, string> = {
   prepare: 'Local only is on, and your local model needs one step to work with agents. Settings → Local models has it.',
   agent_cannot: 'Local only is on, and this agent’s AI app can’t run on a local model. Pick Claude Code or Codex for it.',
   no_vision: 'Local only is on, and your local model can’t read images, so nothing was sent.',
+  low_memory: 'Local only is on, and your local model needs more memory than this Mac can spare for it, so nothing was sent. Pick a smaller model in Settings → Local models.',
 }
 
 /** What the warning says when a private kind is switched to the AI app. */

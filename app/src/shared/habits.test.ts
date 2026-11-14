@@ -354,7 +354,8 @@ describe('summarize', () => {
 
   it('notices offers that are usually turned down in one part of the day', () => {
     const log = [answer(day(0, '08:00'), 'dismissed', 'email-check'), answer(day(1, '08:00'), 'later', 'email-check'), answer(day(2, '08:00'), 'ignored', 'email-check'), answer(day(3, '08:00'), 'accepted', 'email-check'), answer(day(4, '08:00'), 'dismissed', 'email-check'), answer(day(5, '08:00'), 'dismissed', 'email-check')]
-    expect(summarize(log, day(6)).habits).toMatchObject([{ kind: 'decline', routine: 'email-check', part: 'morning', noes: 5, yeses: 1 }])
+    // The timed-out one (ignored) counts as neither (D73).
+    expect(summarize(log, day(6)).habits).toMatchObject([{ kind: 'decline', routine: 'email-check', part: 'morning', noes: 4, yeses: 1 }])
     expect(summarize(log.slice(0, 2), day(6)).habits).toEqual([])
   })
 })

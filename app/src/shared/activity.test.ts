@@ -18,6 +18,8 @@ const sampleArb = (at: fc.Arbitrary<number>) =>
     camera: fc.option(fc.boolean(), { nil: null }),
     eventNow: fc.option(fc.boolean(), { nil: null }),
     agentsWorking: fc.nat({ max: 5 }),
+    scrollIdleS: fc.option(fc.double({ min: 0, max: 86_400, noNaN: true }), { nil: null }),
+    domain: fc.option(fc.constantFrom('youtube.com', 'medium.com', 'github.com'), { nil: null }),
   })
 
 /** A run of samples 2 s apart. */
@@ -84,7 +86,7 @@ describe('activity classifier properties', () => {
   })
 
   it('becomes distracted after three minutes on a distracting site', () => {
-    const s = (i: number): Sample => ({ at: 1_000_000 + i * 2000, app: APPS[2]!, title: 'YouTube', fullScreen: false, keyIdleS: 50, idleS: 5, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0 })
+    const s = (i: number): Sample => ({ at: 1_000_000 + i * 2000, app: APPS[2]!, title: 'YouTube', fullScreen: false, keyIdleS: 50, idleS: 5, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0, scrollIdleS: null, domain: null })
     const states = feed(Array.from({ length: 100 }, (_, i) => s(i)), 600)
     expect(states[80]!.state).toBe('active')
     expect(states.at(-1)!.state).toBe('distracted')
@@ -92,7 +94,7 @@ describe('activity classifier properties', () => {
 
   it('a brief title change (a tab losing the keyword for a few seconds) doesn’t reset distracted', () => {
     // A YouTube title that drops "youtube" for 6 seconds mid-stream, as real tab titles do.
-    const s = (i: number): Sample => ({ at: 1_000_000 + i * 2000, app: APPS[2]!, title: i >= 100 && i < 103 ? 'Loading…' : 'Lo-fi beats - YouTube', fullScreen: true, keyIdleS: 300, idleS: 300, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0 })
+    const s = (i: number): Sample => ({ at: 1_000_000 + i * 2000, app: APPS[2]!, title: i >= 100 && i < 103 ? 'Loading…' : 'Lo-fi beats - YouTube', fullScreen: true, keyIdleS: 300, idleS: 300, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0, scrollIdleS: null, domain: null })
     const states = feed(Array.from({ length: 200 }, (_, i) => s(i)), 600)
     // Still distracted right after the blip and at the end.
     expect(states[104]!.state).toBe('distracted')
@@ -130,5 +132,80 @@ describe('sensor lines', () => {
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'a\nb' })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'x'.repeat(257) })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, keyIdleS: -1 })).ok).toBe(false)
+  })
+})
+
+describe('focus while working with an agent (D73)', () => {
+  const base: Omit<Sample, 'at' | 'app' | 'keyIdleS' | 'idleS'> = { title: null, fullScreen: false, locked: false, mic: null, camera: null, eventNow: null, agentsWorking: 0, scrollIdleS: null, domain: null }
+  const VSCODE = { bundleId: 'com.microsoft.VSCode', name: 'Code' }
+  const CLAUDE = { bundleId: 'com.anthropic.claudefordesktop', name: 'Claude' }
+  const CHROME = { bundleId: 'com.google.Chrome', name: 'Chrome' }
+  /** Ten minutes at 2 s: prompt an agent, read and scroll its answer, glance at a doc tab. */
+  const vibe = (): Sample[] =>
+    Array.from({ length: 300 }, (_, i) => ({
+      ...base,
+      at: 1_000_000 + i * 2000,
+      app: i % 10 < 4 ? CLAUDE : i % 10 < 8 ? VSCODE : CHROME,
+      // Keys only now and then (a prompt), the mouse in between.
+      keyIdleS: (i % 30) * 2 + 1,
+      idleS: (i % 5) * 2,
+    }))
+
+  it('counts reading and scrolling in work apps as focus, not only typing', () => {
+    expect(feed(vibe(), 600).at(-1)!.state).toBe('focused')
+  })
+
+  it('is not focus once the hands leave the Mac', () => {
+    const away = vibe().map((s) => ({ ...s, keyIdleS: 120 + s.keyIdleS, idleS: 90 }))
+    expect(feed(away, 600).at(-1)!.state).not.toBe('focused')
+  })
+
+  it('is not focus when most of the time is in a browser', () => {
+    const browsing = vibe().map((s, i) => ({ ...s, app: i % 10 < 5 ? CHROME : VSCODE }))
+    expect(feed(browsing, 600).at(-1)!.state).not.toBe('focused')
+  })
+})
+
+describe('scroll idle and domain (proactive wellbeing)', () => {
+  const good = { type: 'sample', v: 1, at: 1, app: { name: 'Chrome', bundleId: 'com.google.Chrome', pid: 3 }, title: 'Home', fullScreen: false, keyIdleS: 2, lidClosed: false, mic: null, camera: null, events: null, permissions: { accessibility: true } }
+  const line = (o: object) => parseSensorLine(JSON.stringify({ ...good, ...o }))
+
+  it('an older helper that sends neither is unknown, not an error', () => {
+    expect(line({})).toMatchObject({ ok: true, value: { scrollIdleS: null, domain: null } })
+    expect(line({ scrollIdleS: 3.5, domain: 'www.reddit.com' })).toMatchObject({ ok: true, value: { scrollIdleS: 3.5, domain: 'www.reddit.com' } })
+  })
+
+  it('refuses a domain that is anything more than a bare host', () => {
+    for (const bad of ['https://x.com', 'x.com/home', 'X.com', 'x.com:443', 'localhost', '127.0.0.1', 'printer.local', 'a@x.com', 'x', '', 7, true, 'x'.repeat(300) + '.com']) expect(line({ domain: bad }).ok).toBe(false)
+    for (const bad of [-1, 86_401, 'x', true, [1]]) expect(line({ scrollIdleS: bad }).ok).toBe(false)
+  })
+
+  it('a domain rule matches the host and its subdomains, before title rules', () => {
+    const chrome = { bundleId: 'com.google.Chrome', name: 'Chrome' }
+    expect(categorize({ app: chrome, title: 'Home', domain: 'mobile.x.com' }, DEFAULT_RULES)).toBe('distracting')
+    expect(categorize({ app: chrome, title: 'Inbox (3) - Gmail', domain: 'www.reddit.com' }, DEFAULT_RULES)).toBe('distracting')
+    expect(categorize({ app: chrome, title: 'Home', domain: 'notx.com' }, DEFAULT_RULES)).toBe('other')
+    // No domain (an older helper, or not allowed yet): the title rules still work.
+    expect(categorize({ app: chrome, title: 'Shorts - YouTube' }, DEFAULT_RULES)).toBe('distracting')
+    expect(categorize({ app: chrome, title: 'Inbox (3) - Gmail', domain: null }, DEFAULT_RULES)).toBe('comms')
+    // A user's own rule still comes first.
+    const mine = [{ bundleId: chrome.bundleId, titleContains: 'reddit', category: 'work' as const }, ...DEFAULT_RULES]
+    expect(categorize({ app: chrome, title: 'r/typescript - Reddit', domain: 'reddit.com' }, mine)).toBe('work')
+    // A domain rule never matches outside a browser it names.
+    expect(categorize({ app: { bundleId: 'com.microsoft.VSCode', name: 'Code' }, title: null, domain: 'x.com' }, DEFAULT_RULES)).toBe('work')
+  })
+
+  it('every sample the parser accepts carries a plain host or null', () => {
+    fc.assert(
+      fc.property(fc.option(fc.string({ maxLength: 40 }), { nil: undefined }), fc.option(fc.double(), { nil: undefined }), (domain, scrollIdleS) => {
+        const r = line({ domain, scrollIdleS })
+        if (r.ok && r.value.type === 'sample') {
+          const d = r.value.domain ?? null
+          expect(d === null || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)).toBe(true)
+          const v = r.value.scrollIdleS ?? null
+          expect(v === null || (v >= 0 && v <= 86_400)).toBe(true)
+        }
+      }),
+    )
   })
 })

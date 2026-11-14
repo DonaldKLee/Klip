@@ -207,32 +207,51 @@ describe('proactive service', () => {
     store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 3 })
     const h = harness(store)
     const groups = h.service.view().settings.groups
-    // Shipped on: copy loop, stuck, inbox, agent finished.
-    expect(groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: false, health: false, shortcuts: false })
+    // Shipped on: copy loop, stuck, agent finished, and since D74 Break and Doomscroll (tips nobody touched get the new default).
+    expect(groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: true, health: true, shortcuts: false })
     expect(store.get<{ groups?: unknown } | null>('proactive', null)?.groups).toEqual(groups)
   })
-  it('a fresh install starts with Helping hand and Productivity on and the rest off', () => {
+  it('a fresh install starts with Helping hand, Productivity, Focus and Health on (D74), Clipboard and Shortcut tips off', () => {
     const h = harness()
-    expect(h.service.view().settings.groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: false, health: false, shortcuts: false })
+    expect(h.service.view().settings.groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: true, health: true, shortcuts: false })
+  })
+  it('saved settings keep the group switches they have: new defaults never flip them', () => {
+    const store = new MemoryStore()
+    const saved = { hand: true, productivity: true, clipboard: false, focus: false, health: false, shortcuts: false }
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 4, groups: saved })
+    store.bodies = [{ ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-doomscroll')!, enabled: false }]
+    const h = harness(store)
+    expect(h.service.view().settings.groups).toEqual(saved)
+    const enabled = (id: string) => h.service.view().recipes.find((r) => r.recipe.id === id)!.recipe.enabled
+    // A tip the user switched keeps its switch; one never touched gets the new default.
+    expect(enabled('builtin-doomscroll')).toBe(false)
+    expect(enabled('builtin-break')).toBe(true)
   })
   it('switching a group on turns on its starter tips, and its tips do nothing while it is off', () => {
     const h = harness()
     h.turnOn()
     const enabled = (id: string) => h.service.view().recipes.find((r) => r.recipe.id === id)!.recipe.enabled
-    expect(enabled('builtin-focus-streak')).toBe(false)
+    // Health ships on (D74): switch it and its tips off first, as a user might have.
+    h.service.setSettings({ groups: { health: false } })
+    h.service.setRecipeEnabled('builtin-break', false)
+    expect(enabled('builtin-break')).toBe(false)
     expect(h.service.setSettings({ groups: { health: true } })).toEqual({ ok: true })
-    expect(enabled('builtin-focus-streak')).toBe(true)
+    expect(enabled('builtin-break')).toBe(true)
     expect(enabled('builtin-wind-down')).toBe(true)
+    expect(enabled('builtin-focus-streak')).toBe(false)
     expect(enabled('builtin-agent-still-going')).toBe(false)
+    h.service.setRecipeEnabled('builtin-focus-streak', true)
     // Off again: the tips keep their own switches, but cannot fire.
     h.service.setSettings({ groups: { health: false } })
     expect(enabled('builtin-focus-streak')).toBe(true)
     for (let i = 0; i < 70 * 30; i++) h.work(2 / 60)
     expect(h.service.view().mood).toBeNull()
+    expect(h.service.view().nudge).toBeNull()
   })
   it('turning on one tip brings its group on with it', () => {
     const h = harness()
     h.turnOn()
+    h.service.setSettings({ groups: { focus: false } })
     expect(h.service.view().settings.groups.focus).toBe(false)
     h.service.setRecipeEnabled('builtin-doomscroll', true)
     expect(h.service.view().settings.groups.focus).toBe(true)
@@ -241,6 +260,8 @@ describe('proactive service', () => {
     const h = harness()
     h.turnOn()
     h.service.setRecipeEnabled('builtin-focus-streak', true)
+    // Break would offer a stretch at the same 50 minutes; this test is about the streak alone.
+    h.service.setRecipeEnabled('builtin-break', false)
     for (let i = 0; i < 70 * 30 && !h.service.view().cue; i++) h.work(2 / 60)
     const v = h.service.view()
     expect(v.state).toBe('focused')
@@ -254,12 +275,14 @@ describe('proactive service', () => {
     expect(h.service.view().recent).toEqual([])
   })
 
-  it('the bubble goes after 20 s, and turning off hides it at once and stops sensing', () => {
+  it('the bubble stays up 45 s, and turning off hides it at once and stops sensing', () => {
     const h = harness(new MemoryStore(), { idleS: { value: 200 } })
     h.turnOn()
     h.agentDone()
     expect(h.service.view().nudge).not.toBeNull()
     h.advance(20_001)
+    expect(h.service.view().nudge).not.toBeNull()
+    h.advance(25_000)
     expect(h.service.view().nudge).toBeNull()
 
     const h2 = harness(new MemoryStore(), { idleS: { value: 200 } })
@@ -643,7 +666,7 @@ describe('watching YouTube', () => {
       h.service.onSample(h.sample({ ...YOUTUBE, fullScreen: true, keyIdleS: idle.value }))
     }
     expect(h.service.view().state).toBe('distracted')
-    expect(h.service.view().nudge?.text).toBe('Five minutes on this site. Set a timer?')
+    expect(h.service.view().nudge?.text).toBe('Five minutes here. Want a 5-minute timer?')
   })
 
   describe('a focus session', () => {
@@ -667,6 +690,7 @@ describe('watching YouTube', () => {
       const idleA = { value: 0 }
       const without = harness(new MemoryStore(), { idleS: idleA })
       without.turnOn()
+      without.service.setRecipeEnabled('builtin-doomscroll', false)
       watch(without, idleA, 12)
       expect(without.service.view().state).toBe('distracted')
       expect(without.service.view().nudge).toBeNull()
@@ -1314,5 +1338,245 @@ describe('clipboard nudges', () => {
     h.work(1, { keyIdleS: 200 })
     h.untilNudge(1, { keyIdleS: 200, clip: { kind: 'error', text: 'ENOENT: no such file or directory, open secret-name.txt' } })
     expect(JSON.stringify(h.service.view())).not.toContain('secret-name')
+  })
+})
+
+describe('breaks and welcome back (D74)', () => {
+  /** No input for `minutes`, sampled every 15 s the way the sensor does while idle. */
+  const awayFor = (h: ReturnType<typeof harness>, idle: { value: number }, minutes: number) => {
+    for (let i = 0; i < (minutes * 60) / 15; i++) {
+      h.advance(15_000)
+      idle.value += 15
+      h.service.onSample(h.sample({ keyIdleS: idle.value }))
+    }
+  }
+  const back = (h: ReturnType<typeof harness>, idle: { value: number }, minutes: number, o: Partial<SensorSample> = {}) => {
+    idle.value = 1
+    h.advance(2000)
+    h.service.onSample(h.sample({ keyIdleS: 1, ...o }))
+    idle.value = 8
+    h.untilNudge(minutes, { keyIdleS: 8, ...o })
+  }
+
+  it('offers a stretch about 50 minutes into continuous use, from its own budget, once per stretch', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(55)
+    const n = h.service.view().nudge
+    expect(n?.recipeId).toBe('builtin-break')
+    expect(n?.text).toBe('50 minutes in. Stand up, look 20 feet away for 20 seconds?')
+    expect(n?.choices).toEqual(['Done', 'In 10 min'])
+    // Health tips don't use the user's daily tips.
+    expect(h.service.view().shownToday).toBe(0)
+    expect(h.store.get<{ health?: number }>('proactiveCounters', {}).health).toBe(1)
+    h.service.dismiss(n!.id)
+    h.untilNudge(60)
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('"In 10 min" asks again ten minutes later, without a timer bubble; Done starts the count again', () => {
+    const h = harness()
+    h.turnOn()
+    h.untilNudge(55)
+    const first = h.service.view().nudge!
+    const at = h.now()
+    h.service.choose(first.id, 1)
+    expect(h.service.view().timer).toBeNull()
+    h.untilNudge(15)
+    const again = h.service.view().nudge!
+    expect(again.recipeId).toBe('builtin-break')
+    expect(h.now() - at).toBeGreaterThanOrEqual(10 * 60_000)
+    expect(h.now() - at).toBeLessThan(11 * 60_000)
+    expect(again.text).toMatch(/^6\d minutes in\./)
+    h.service.choose(again.id, 0)
+    expect(h.service.view().mood).toBe('cheer')
+    const done = h.now()
+    h.untilNudge(55)
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-break')
+    expect(h.now() - done).toBeGreaterThanOrEqual(50 * 60_000)
+  })
+
+  it('a 5-minute break starts the count again', () => {
+    const idle = { value: 8 }
+    const h = harness(new MemoryStore(), { idleS: idle })
+    h.turnOn()
+    h.service.setRecipeEnabled('builtin-welcome-back', false)
+    h.work(45)
+    awayFor(h, idle, 6)
+    back(h, idle, 30)
+    expect(h.service.view().nudge).toBeNull()
+    h.untilNudge(25)
+    expect(h.service.view().nudge?.recipeId).toBe('builtin-break')
+  })
+
+  it('never shows in full screen or on a call, and waits while you type', () => {
+    const full = harness()
+    full.turnOn()
+    full.untilNudge(60, { fullScreen: true })
+    expect(full.service.view().nudge).toBeNull()
+    const call = harness()
+    call.turnOn()
+    call.untilNudge(60, { mic: true })
+    expect(call.service.view().nudge).toBeNull()
+    const typing = harness()
+    typing.turnOn()
+    typing.untilNudge(55, { keyIdleS: 1 })
+    expect(typing.service.view().nudge).toBeNull()
+    typing.untilNudge(1)
+    expect(typing.service.view().nudge?.recipeId).toBe('builtin-break')
+  })
+
+  it('welcome back: after ten minutes away from work, one bubble that can bring that app back', () => {
+    const idle = { value: 8 }
+    const steps = { ran: [] as { step: unknown; link: string | null }[] }
+    const h = harness(new MemoryStore(), { idleS: idle, steps })
+    h.turnOn()
+    h.service.setRecipeEnabled('builtin-stuck', false)
+    h.work(12)
+    awayFor(h, idle, 10)
+    expect(h.service.view().nudge).toBeNull()
+    back(h, idle, 1, { app: CHROME })
+    const n = h.service.view().nudge!
+    expect(n.recipeId).toBe('builtin-welcome-back')
+    expect(n.text).toBe('Welcome back. You were in Code. Pick up where you left off?')
+    expect(n.choices).toEqual(['Go back'])
+    h.service.choose(n.id, 0)
+    expect(steps.ran).toEqual([{ step: { do: 'open', target: { kind: 'app', bundleId: VSCODE.bundleId } }, link: null }])
+  })
+
+  it('no welcome back after a short pause, a long absence, or time away from work', () => {
+    for (const [minutes, app] of [[3, VSCODE], [35, VSCODE], [10, CHROME]] as const) {
+      const idle = { value: 8 }
+      const h = harness(new MemoryStore(), { idleS: idle })
+      h.turnOn()
+      h.service.setRecipeEnabled('builtin-stuck', false)
+      h.work(12, { app })
+      awayFor(h, idle, minutes)
+      back(h, idle, 1)
+      expect(h.service.view().nudge?.recipeId, `${minutes} min in ${app.name}`).not.toBe('builtin-welcome-back')
+    }
+  })
+
+  it('forgets continuous use with the rest of the context', () => {
+    const h = harness()
+    h.turnOn()
+    h.work(45)
+    h.service.wipe('user')
+    h.untilNudge(10)
+    expect(h.service.view().nudge).toBeNull()
+  })
+})
+
+describe('feeds and long reads (D76)', () => {
+  const READ = { app: CHROME, title: 'How we scaled Postgres – Medium', domain: 'medium.com', keyIdleS: 90, scrollIdleS: 3 }
+  const FEED = { app: CHROME, title: 'Threads', domain: 'threads.net', keyIdleS: 90, scrollIdleS: 2 }
+  const offRecord = () => ({ available: true, started: [] as { display: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
+  /** Samples every 2 s for `minutes`; returns each bubble text that came up, closing it as "Not now". */
+  const run = (h: ReturnType<typeof harness>, minutes: number, o: Partial<SensorSample>) => {
+    const seen: string[] = []
+    for (let i = 0; i < (minutes * 60) / 2; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample(o))
+      const n = h.service.view().nudge
+      if (n) {
+        seen.push(n.text)
+        h.service.dismiss(n.id)
+      }
+    }
+    return seen
+  }
+  const DOOM = 'Five minutes here. Want a 5-minute timer?'
+  const TLDR = 'Long read? Want a 3-line TL;DR?'
+
+  it('an older pact keeps working without the new facts, and the sensor reads them only after Allow', () => {
+    const store = new MemoryStore()
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 4 })
+    const h = harness(store, { offRecord: offRecord() })
+    h.service.start()
+    expect(h.service.view().settings).toMatchObject({ on: true, pactVersion: 4 })
+    expect(h.sensors.config).toMatchObject({ scroll: false, domain: false })
+    // Reading an article with the facts sent anyway: dropped unread, so no TL;DR.
+    run(h, 1, { keyIdleS: 2 })
+    expect(run(h, 5, READ)).not.toContain(TLDR)
+    h.service.acceptPact()
+    expect(h.service.view().settings).toMatchObject({ on: true, pactVersion: 5 })
+    expect(h.sensors.config).toMatchObject({ scroll: true, domain: true })
+    expect(run(h, 3, { ...READ, title: 'Why Postgres – Medium' })).toContain(TLDR)
+  })
+
+  it('a fresh pact turns both facts on', () => {
+    const h = harness()
+    h.turnOn()
+    expect(h.sensors.config).toMatchObject({ scroll: true, domain: true })
+  })
+
+  it('steady scrolling on a feed brings Doomscroll at about 5 minutes, with "Back to" the last work app, then not again for an hour', () => {
+    const steps = { ran: [] as { step: unknown; link: string | null }[] }
+    const h = harness(new MemoryStore(), { steps })
+    h.turnOn()
+    run(h, 1, { keyIdleS: 2 })
+    let shown: { text: string; choices: string[] } | null = null
+    for (let i = 0; i < (7 * 60) / 2 && !shown; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample(FEED))
+      const n = h.service.view().nudge
+      if (n) shown = { text: n.text, choices: n.choices }
+    }
+    // Well before the 8 minutes the distracted state alone takes.
+    expect(shown).toEqual({ text: DOOM, choices: ['5-min timer', 'Back to Code'] })
+    h.service.choose(h.service.view().nudge!.id, 1)
+    expect(steps.ran).toEqual([{ step: { do: 'open', target: { kind: 'app', bundleId: VSCODE.bundleId } }, link: null }])
+    // Health off, so a Break answered "Not now" doesn't hush everything for half an hour.
+    h.service.setSettings({ groups: { ...h.service.view().settings.groups, health: false } })
+    expect(run(h, 55, FEED)).not.toContain(DOOM)
+    expect(run(h, 10, FEED)).toContain(DOOM)
+  })
+
+  it('without the new pact, a feed only counts once it is the distracting site in front for 8 minutes', () => {
+    const store = new MemoryStore()
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 4 })
+    const h = harness(store)
+    h.service.start()
+    expect(run(h, 6, { ...FEED, title: 'Reddit - Dive into anything' })).not.toContain(DOOM)
+    expect(run(h, 4, { ...FEED, title: 'Reddit - Dive into anything' })).toContain(DOOM)
+  })
+
+  it('TL;DR comes once per page, at most every 30 minutes, and its tap reads the page as an offer', () => {
+    const off = offRecord()
+    const h = harness(new MemoryStore(), { offRecord: off })
+    h.turnOn()
+    run(h, 1, { keyIdleS: 2 })
+    for (let i = 0; i < (3 * 60) / 2 && !h.service.view().nudge; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample(READ))
+    }
+    const n = h.service.view().nudge!
+    expect(n).toMatchObject({ text: TLDR, choices: ['TL;DR'] })
+    h.service.choose(n.id, 0)
+    expect(off.started).toEqual([{ display: expect.stringContaining('read_page'), glance: false, show: undefined }])
+    // The same page: never again. Another page within 30 minutes: not yet.
+    expect(run(h, 20, READ)).not.toContain(TLDR)
+    expect(run(h, 5, { ...READ, title: 'Why we left Kubernetes – Medium' })).not.toContain(TLDR)
+    expect(run(h, 8, { ...READ, title: 'Why we left Kubernetes – Medium' })).toContain(TLDR)
+  })
+
+  it('no TL;DR on a feed, a place you work, or a page that isn’t being read', () => {
+    const h = harness(new MemoryStore(), { offRecord: offRecord() })
+    h.turnOn()
+    expect(run(h, 4, { ...READ, domain: 'x.com', title: 'How we scaled – X' })).not.toContain(TLDR)
+    expect(run(h, 4, { ...READ, domain: 'github.com', title: 'How to build – GitHub' })).not.toContain(TLDR)
+    // Typing all the while: writing, not reading.
+    expect(run(h, 4, { ...READ, keyIdleS: 1 })).not.toContain(TLDR)
+    // Not scrolling: the tab is just open.
+    expect(run(h, 4, { ...READ, scrollIdleS: 600 })).not.toContain(TLDR)
+  })
+
+  it('forgets pages, the work app and the feed with the rest of the context', () => {
+    const h = harness(new MemoryStore(), { offRecord: offRecord() })
+    h.turnOn()
+    expect(run(h, 3, READ)).toContain(TLDR)
+    h.service.wipe('user')
+    h.advance(31 * 60_000)
+    expect(run(h, 3, READ)).toContain(TLDR)
   })
 })

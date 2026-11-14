@@ -156,3 +156,32 @@ describe('prepare', () => {
     expect(new Set(calls.map((c) => new URL(c.url).pathname))).toEqual(new Set(['/api/tags', '/api/show', '/api/create', '/api/pull']))
   })
 })
+
+describe('direct jobs and unloading (D75)', () => {
+  it('sends a small, trimmed request: one-line instruction, no tools, a sized window, a short keep-alive', async () => {
+    const { ollama, calls } = server({ '/api/chat': () => reply({ message: { role: 'assistant', content: 'Sure, here is the summary:\n- Builds were slow\n- Caching fixed it' } }) })
+    const page = ['Menu', 'Accept all cookies', 'How we cut our build time in half', 'Our builds took 20 minutes.', 'We cached the dependencies.', '© 2026 Example'].join('\n')
+    const r = await ollama.job('klip-gemma4:12b', 'summarize', page)
+    expect(r).toEqual({ ok: true, text: '- Builds were slow\n- Caching fixed it' })
+    const body = calls[0]!.body as { messages: { role: string; content: string }[]; options: { num_ctx: number; num_predict: number }; keep_alive: string; tools?: unknown }
+    expect(body.tools).toBeUndefined()
+    expect(body.keep_alive).toBe('30s')
+    expect(body.options.num_ctx).toBe(2048)
+    expect(body.options.num_predict).toBeLessThanOrEqual(200)
+    expect(body.messages[0]!.content.split('. ').length).toBe(1)
+    expect(body.messages[1]!.content).not.toMatch(/cookies|Menu|©/)
+  })
+
+  it('never throws, and says so when the model doesn’t answer', async () => {
+    const { ollama } = server({})
+    expect(await ollama.job('klip-gemma4:12b', 'summarize', 'Some text that is long enough to keep.')).toEqual({ ok: false, error: 'The local model didn’t answer in time.' })
+    expect((await ollama.job('not a model!', 'word', 'x')).ok).toBe(false)
+  })
+
+  it('unloads with keep_alive 0, and a failure is quiet', async () => {
+    const { ollama, calls } = server({ '/api/generate': () => reply({ done: true }) })
+    await ollama.unload('klip-gemma4:12b')
+    expect(calls[0]!.body).toEqual({ model: 'klip-gemma4:12b', keep_alive: 0 })
+    await expect(server({}).ollama.unload('klip-gemma4:12b')).resolves.toBeUndefined()
+  })
+})

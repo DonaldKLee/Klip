@@ -263,3 +263,17 @@ describe('Local agents', () => {
     expect(routesFor(routes, false)).toBe(routes)
   })
 })
+
+describe('memory guard (D75)', () => {
+  const gb = 1024 ** 3
+  const big: LocalModel = { name: 'klip-gemma4:12b', sizeBytes: 7.7 * gb, tools: true, vision: true, window: 32_768 }
+
+  it('a model too big for this Mac is not used: the AI app runs it with a notice, or Local only blocks', () => {
+    const avail = up(big)
+    expect(resolveRoute('offers', { habits: 'prefer_local', offers: 'prefer_local', looking: 'agent', work: 'agent' }, avail, 'claude', AGENT, null, 8 * gb)).toEqual({ where: 'agent', notice: 'low_memory' })
+    expect(resolveRoute('offers', { habits: 'only_local', offers: 'only_local', looking: 'agent', work: 'agent' }, avail, 'claude', AGENT, null, 8 * gb)).toEqual({ where: 'blocked', reason: 'low_memory' })
+    expect(resolveRoute('offers', { habits: 'prefer_local', offers: 'prefer_local', looking: 'agent', work: 'agent' }, avail, 'claude', AGENT, null, 32 * gb)).toEqual({ where: 'local', model: big.name })
+    // Without a memory figure nothing changes.
+    expect(resolveRoute('offers', { habits: 'prefer_local', offers: 'prefer_local', looking: 'agent', work: 'agent' }, avail, 'claude', AGENT)).toEqual({ where: 'local', model: big.name })
+  })
+})

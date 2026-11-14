@@ -20,6 +20,19 @@ export const DIALOG_RETRY_MIN = 5
 /** `bundleId: 'browser'` in a title trigger matches any known browser. */
 export const ANY_BROWSER = 'browser'
 
+/**
+ * `bundleId: 'previous'` in an open-app step: the app that was in front before a welcome back,
+ * or the last work app before a feed (Doomscroll). Filled in by main from the event; anywhere
+ * else, or with no such app, the choice is dropped. Real bundle ids have dots.
+ */
+export const PREVIOUS_APP = 'previous'
+
+/**
+ * The fewest minutes between two offers for the wellbeing triggers, the same as the built-ins (D74),
+ * so a routine of the user's own can't make them come more often. A break also comes once per stretch.
+ */
+export const MIN_COOLDOWN_OF: Readonly<Partial<Record<Trigger['on'], number>>> = { break_due: 10, returned: 60, feed: 60, reading: 30 }
+
 export const KLIP_EVENTS = ['panel_clicks', 'hide_menu', 'stop_button'] as const
 export type KlipEvent = (typeof KLIP_EVENTS)[number]
 export type AgentName = 'claude' | 'codex' | 'helper' | 'any'
@@ -43,6 +56,14 @@ export type Trigger =
   | { on: 'clip'; kind: ClipKind }
   /** Klip's own windows opened or stopped the long way (shared/shortcut-tips.ts). */
   | { on: 'klip'; event: KlipEvent }
+  /** This many minutes of continuous use with no 5-minute break (shared/wellbeing.ts). Once per stretch. */
+  | { on: 'break_due'; afterMin: number }
+  /** The first input after 5 to 30 minutes away from mostly focused work (shared/wellbeing.ts). */
+  | { on: 'returned' }
+  /** Five minutes on a feed or distracting site: steady scrolling with almost no typing, or the site in front (shared/reading.ts, D76). */
+  | { on: 'feed' }
+  /** A long read: the same article-looking tab for 2+ minutes, scrolling, almost no typing. Once per page (shared/reading.ts, D76). */
+  | { on: 'reading' }
 
 export type Condition =
   | { if: 'state'; is: ActivityState[] }
@@ -161,7 +182,7 @@ const states = (v: unknown, key: string) => [...new Set(list(v, key, ACTIVITY_ST
 
 function trigger(v: unknown): Trigger {
   const o = obj(v, 'when')
-  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'dialog', 'form', 'clip', 'klip'] as const)) {
+  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'dialog', 'form', 'clip', 'klip', 'break_due', 'returned', 'feed', 'reading'] as const)) {
     case 'state': {
       const t: Trigger = { on: 'state', state: oneOf(o.state, 'state', ACTIVITY_STATES.filter((s) => s !== 'unknown') as Exclude<ActivityState, 'unknown'>[]) }
       if (o.forMin !== undefined) t.forMin = int(o, 'forMin', 1, 240)
@@ -198,6 +219,14 @@ function trigger(v: unknown): Trigger {
       return { on: 'clip', kind: oneOf(o.kind, 'kind', CLIP_KINDS) }
     case 'klip':
       return { on: 'klip', event: oneOf(o.event, 'event', KLIP_EVENTS) }
+    case 'break_due':
+      return { on: 'break_due', afterMin: int(o, 'afterMin', 20, 180) }
+    case 'returned':
+      return { on: 'returned' }
+    case 'feed':
+      return { on: 'feed' }
+    case 'reading':
+      return { on: 'reading' }
   }
 }
 
@@ -306,7 +335,8 @@ function body(o: Obj, defaultCooldown?: number): Proposal {
   const conditions = o.conditions === undefined ? [] : list(o.conditions, 'conditions', RECIPE_LIMITS.conditions, condition)
   const steps = list(o.steps, 'steps', RECIPE_LIMITS.steps, (s) => step(s), 1)
   if (steps.filter((s) => s.do === 'say').length > 1) throw new Invalid('a routine can say one thing')
-  const cooldownMin = o.cooldownMin === undefined && defaultCooldown !== undefined ? defaultCooldown : int(o, 'cooldownMin', RECIPE_LIMITS.minCooldownMin, RECIPE_LIMITS.maxCooldownMin)
+  const floor = MIN_COOLDOWN_OF[when.on] ?? RECIPE_LIMITS.minCooldownMin
+  const cooldownMin = o.cooldownMin === undefined && defaultCooldown !== undefined ? Math.max(floor, defaultCooldown) : int(o, 'cooldownMin', floor, RECIPE_LIMITS.maxCooldownMin)
   return { name, when, conditions, steps, cooldownMin }
 }
 
@@ -380,6 +410,14 @@ export type TriggerEvent =
   /** The text is for the prompt the user taps, never for a bubble or a log. */
   | { type: 'clip'; kind: ClipKind; text: string }
   | { type: 'klip'; event: KlipEvent }
+  /** `minutes` of continuous use; `offered`: break routines already offered this stretch. */
+  | { type: 'break_due'; minutes: number; offered: readonly string[] }
+  /** `app` is cleaned for display (showName), for the bubble only; `bundleId` fills a "Go back" choice. */
+  | { type: 'returned'; app: string; bundleId: string; awayMin: number }
+  /** `app`/`bundleId`: the last work app before the feed (app cleaned by showName, for the bubble only), or null. */
+  | { type: 'feed'; app: string | null; bundleId: string | null }
+  /** `page` keys "once per page" (domain and title, memory only); never shown or logged. */
+  | { type: 'reading'; page: string }
 
 export interface MatchContext {
   state: ActivityState
@@ -418,6 +456,14 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
       return e.type === 'clip' && e.kind === t.kind
     case 'klip':
       return e.type === 'klip' && e.event === t.event
+    case 'break_due':
+      return e.type === 'break_due' && e.minutes >= t.afterMin && !e.offered.includes(id)
+    case 'returned':
+      return e.type === 'returned'
+    case 'feed':
+      return e.type === 'feed'
+    case 'reading':
+      return e.type === 'reading'
   }
 }
 
@@ -492,6 +538,7 @@ function dayList(d: readonly Weekday[]): string {
 
 function appWord(bundleId: string): string {
   if (bundleId === ANY_BROWSER) return 'a browser'
+  if (bundleId === PREVIOUS_APP) return 'the app you were in'
   return bundleId.split('.').at(-1) ?? bundleId
 }
 
@@ -521,6 +568,14 @@ export function describeTrigger(t: Trigger): string {
       return `When you copy ${{ tracking: 'a tracking number', date: 'a date or time', address: 'a street address', error: 'an error message' }[t.kind]}`
     case 'klip':
       return { panel_clicks: 'When you keep opening this by clicking an agent', hide_menu: 'When you keep hiding agents from the menu bar', stop_button: 'When you keep stopping an agent with its Stop button' }[t.event]
+    case 'break_due':
+      return `When you’ve used the Mac ${t.afterMin} minutes without a 5-minute break`
+    case 'returned':
+      return 'When you come back after 5 to 30 minutes away from focused work'
+    case 'feed':
+      return 'When you’ve scrolled a feed or a distracting site for 5 minutes'
+    case 'reading':
+      return 'When you’re reading a long article in your browser'
   }
 }
 
@@ -596,7 +651,13 @@ export function describeRecipe(r: Pick<Recipe, 'when' | 'conditions' | 'steps' |
   const lines = [describeTrigger(r.when), ...r.conditions.map(describeCondition)]
   for (const s of r.steps) {
     lines.push(describeStep(s, r))
-    if (s.do === 'say') for (const c of s.choices ?? []) if (c.then) lines.push(`If you tap “${c.label}”: ${describeStep(c.then, { auto: false }).replace(/ \(asks first\)/, '')}`)
+    if (s.do === 'say')
+      for (const c of s.choices ?? []) {
+        if (!c.then) continue
+        // In a break routine a timer choice is a snooze: the same offer comes back (D74).
+        const what = r.when.on === 'break_due' && c.then.do === 'timer' ? `Ask again in ${c.then.minutes} minute${c.then.minutes === 1 ? '' : 's'}` : describeStep(c.then, { auto: false }).replace(/ \(asks first\)/, '')
+        lines.push(`If you tap “${c.label}”: ${what}`)
+      }
   }
   lines.push(`At most once every ${r.cooldownMin >= 1440 && r.cooldownMin % 1440 === 0 ? `${r.cooldownMin / 1440} day${r.cooldownMin === 1440 ? '' : 's'}` : `${r.cooldownMin} minutes`}`)
   return lines
@@ -619,10 +680,14 @@ export interface SayVars {
   rounds?: number
   /** A Klip shortcut, as macOS writes it. */
   shortcut?: string
+  /** Welcome back: the app that was in front; Doomscroll: the last work app. Cleaned by showName. */
+  app?: string
+  /** Welcome back: ", with an agent working", or "". */
+  working?: string
 }
 
 export function renderSay(text: string, vars: SayVars): string {
-  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
+  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut|app|working)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
 }
 
 export const AGENT_DISPLAY: Record<'claude' | 'codex' | 'helper', NonNullable<SayVars['agent']>> = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' }

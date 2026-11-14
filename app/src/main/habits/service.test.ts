@@ -56,10 +56,25 @@ describe('habit service: fake clock (spec section 7)', () => {
       const b = h.offerInGmail()
       expect(b?.key).toBe('habit-weekly-report')
       h.habits.shown(b!.key)
-      h.habits.answer(b!.key, w === 8 ? 'ignored' : 'later')
+      h.habits.answer(b!.key, 'later')
     }
     h.clock.now = mondayAt(9, 9, 10)
     expect(h.offerInGmail()).toBeNull()
+  })
+
+  it('offers that time out unseen back nothing off (D73)', () => {
+    const h = habitHarness()
+    turnOn(h)
+    h.sixWeeks()
+    for (const w of [6, 7, 8]) {
+      h.clock.now = mondayAt(w, 9, 10)
+      const b = h.offerInGmail()
+      expect(b?.key).toBe('habit-weekly-report')
+      h.habits.shown(b!.key)
+      h.habits.answer(b!.key, 'ignored')
+    }
+    h.clock.now = mondayAt(9, 9, 10)
+    expect(h.offerInGmail()?.key).toBe('habit-weekly-report')
   })
 
   it('Never here writes a Rules line, which blocks it; a quiet rule the user writes blocks it too', () => {

@@ -6,6 +6,9 @@ needed, verified on the demo Mac), how many times anything was copied (the paste
 change count, which needs no permission; the clipboard itself is never read), the lid state from the IO registry, whether any app
 is using the microphone or a camera (CoreAudio, CoreMediaIO; no permission, no audio or
 video read), and, only if the user turned it on and allowed it, calendar event times.
+Only when main turned them on: seconds since the last scroll (CGEventSource, like keys), and
+the address of a watched browser's front tab from AXDocument or the web area's AXURL, which
+the caller cuts to a bare domain at once. No page text, no AXSelectedText, no field values.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import struct
 import subprocess
 import threading
 import time
+from collections import deque
 from typing import Any
 
 import ApplicationServices as AX
@@ -24,9 +28,32 @@ from AppKit import NSPasteboard
 from ..core.clipboard import is_concealed
 from ..core.sensing import is_dialog, meeting_link
 from ..core.snapshot import AppInfo
-from .quartz import AX_TIMEOUT_S, QuartzDesktop, _ax_value
+from .quartz import AX_TIMEOUT_S, QuartzDesktop, _ax_value, _is_ax_error, _text, _url_text
 
 IOREG = "/usr/sbin/ioreg"
+# Finding a tab's web area walks a little of the window's AX tree. Energy (D72): walk only when
+# the window or its title changed (a new tab or page), at most this far, and reuse it between.
+AREA_NODES = 300
+AREA_DEPTH = 10
+AREA_BUDGET_S = 0.25
+AREA_TTL_S = 30.0
+
+
+def _shallow_web_area(window):
+    """The first AXWebArea under the window, breadth first, small and time-bounded."""
+    queue = deque([(window, 0)])
+    visited = 0
+    deadline = time.monotonic() + AREA_BUDGET_S
+    while queue and visited < AREA_NODES and time.monotonic() < deadline:
+        node, depth = queue.popleft()
+        visited += 1
+        if _text(_ax_value(node, "AXRole")) == "AXWebArea":
+            return node
+        if depth < AREA_DEPTH:
+            children = _ax_value(node, "AXChildren")
+            if children is not None and not _is_ax_error(children):
+                queue.extend((c, depth + 1) for c in children)
+    return None
 
 
 class QuartzSensors:
@@ -35,6 +62,9 @@ class QuartzSensors:
         # One sample asks for the focused window up to three times (title, full screen, dialog):
         # ask the app once per sample instead of waking it three times.
         self._focused: tuple[int, float, Any] | None = None
+        # The last title read per sample, and the web area found for it: (key, when, area or None).
+        self._title: tuple[int, str | None] = (0, None)
+        self._area: tuple[tuple[int, str | None], float, Any] | None = None
 
     def permissions(self) -> dict[str, bool]:
         return {"accessibility": bool(AX.AXIsProcessTrusted())}
@@ -55,7 +85,31 @@ class QuartzSensors:
     def window_title(self, app: AppInfo) -> str | None:
         window = self._focused_window(app)
         title = _ax_value(window, "AXTitle") if window is not None else None
-        return title if isinstance(title, str) else None
+        title = title if isinstance(title, str) else None
+        self._title = (app.pid, title)
+        return title
+
+    def page_url(self, app: AppInfo) -> str | None:
+        """Attributes only. It never wakes a Chromium app's AX tree (that costs the browser
+        energy all the time), so a browser that hasn't built one reports None."""
+        window = self._focused_window(app)
+        if window is None:
+            return None
+        doc = _url_text(_ax_value(window, "AXDocument"))
+        if doc.startswith(("http://", "https://")):
+            return doc
+        key = (app.pid, self._title[1] if self._title[0] == app.pid else None)
+        now = time.monotonic()
+        cached = self._area
+        if cached is not None and cached[0] == key and 0 <= now - cached[1] < AREA_TTL_S:
+            if cached[2] is None:
+                return None
+            url = _url_text(_ax_value(cached[2], "AXURL"))
+            if url:
+                return url
+        area = _shallow_web_area(window)
+        self._area = (key, now, area)
+        return (_url_text(_ax_value(area, "AXURL")) or None) if area is not None else None
 
     def is_full_screen(self, app: AppInfo) -> bool:
         window = self._focused_window(app)
@@ -88,6 +142,12 @@ class QuartzSensors:
 
     def seconds_since_key(self) -> float:
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventKeyDown))
+
+    def seconds_since_scroll(self) -> float | None:
+        try:
+            return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGEventScrollWheel))
+        except Exception:
+            return None
 
     def seconds_since_input(self) -> float:
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGAnyInputEventType))

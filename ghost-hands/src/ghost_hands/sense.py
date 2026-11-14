@@ -1,14 +1,17 @@
 """Proactive mode's sensor helper. Run as `python -m ghost_hands --sense`.
 
 Klip's main process drives it over stdio:
-  stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool, "clipboard": bool}
+  stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool, "clipboard": bool,
+                                      "scroll": bool, "domain": bool, "browsers": [bundle ids]}
                                      {"cmd": "stop"}   (closing stdin stops it too)
   stdout (one JSON object per line, at most 4 KB): {"type": "hello", "v": 1}, then a
          sample every 2 seconds (see core/sensing.py).
 
 Facts only: which app is in front, the front window title for watched apps, whether
 it's full screen, whether it is a dialog or sheet (structure only), seconds since the last key press, how many times anything was copied (a
-counter, not the clipboard), the lid state, whether the mic or a camera is in use, and (only if the user turned it on) calendar event times. The clipboard's text is read only if main turned clipboard nudges on, only right after a copy,
+counter, not the clipboard), the lid state, whether the mic or a camera is in use, and (only if the user turned it on) calendar event times.
+Only when main turned them on (the pact that names them): seconds since the last scroll, and the
+bare domain of the front tab of a watched browser (never its path, query or page text). The clipboard's text is read only if main turned clipboard nudges on, only right after a copy,
 never a concealed copy, and only a short match (tracking number, date, address, error line)
 leaves (core/clipboard.py). No keystroke
 values, page text or screenshots are read, and nothing is written to disk.
@@ -72,6 +75,10 @@ class SenseLoop:
         self._lid_at = float("-inf")
         self._media: tuple[bool | None, bool | None] = (None, None)
         self._media_at = float("-inf")
+        # Off until main turns them on (proactive pact v2). Nothing is asked while they are False.
+        self.scroll = False
+        self.domain = False
+        self.browsers: set[str] = set()
         self.stopped = threading.Event()
 
     def configure(self, msg: dict) -> None:
@@ -84,6 +91,13 @@ class SenseLoop:
         if isinstance(msg.get("clipboard"), bool):
             self.clipboard = msg["clipboard"]
             self._copies = None  # a copy made before it was turned on is never looked at
+        if isinstance(msg.get("scroll"), bool):
+            self.scroll = msg["scroll"]
+        if isinstance(msg.get("domain"), bool):
+            self.domain = msg["domain"]
+        browsers = msg.get("browsers")
+        if isinstance(browsers, list):
+            self.browsers = {b for b in browsers if isinstance(b, str) and 0 < len(b) <= 256}
         if isinstance(msg.get("battery"), bool):
             self.battery = msg["battery"]
         if isinstance(msg.get("calendar"), bool):
@@ -107,9 +121,13 @@ class SenseLoop:
         title = None
         full = False
         dialog = None
+        url = None
         if app is not None and ax:
             if app.bundle_id in self.watch:
                 title = self.sensors.window_title(app)
+                # The same watch list that allows the title, and only for a browser.
+                if self.domain and app.bundle_id in self.browsers:
+                    url = self.sensors.page_url(app)
             full = self.sensors.is_full_screen(app)
             dialog = self.sensors.dialog_open(app)
         now = self.clock()
@@ -133,7 +151,9 @@ class SenseLoop:
             self._media = (self.sensors.mic_in_use(), self.sensors.camera_in_use())
             self._media_at = now
         mic, camera = self._media
-        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self._lid, ax, mic, camera, events, copies, dialog, clip)
+        scroll = self.sensors.seconds_since_scroll() if self.scroll else None
+        # build_sample keeps only the host; the address itself goes no further than this line.
+        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self._lid, ax, mic, camera, events, copies, dialog, clip, scroll, url)
         self.emit(sample)
         return sample
 

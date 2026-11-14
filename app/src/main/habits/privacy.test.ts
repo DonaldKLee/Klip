@@ -214,8 +214,8 @@ describe('habit memory privacy sentinel (requirement 3.2, task 3.5)', () => {
     expect(n?.choices).toEqual(['Run now', 'Not now', 'Never here'])
     expect(a.habits.log.all().filter((r) => r.kind === 'offer_shown')).toHaveLength(1)
     expect(a.calls.model).toBe(0)
-    // The bubble times out: "ignored", a soft no in the log and in preference memory.
-    a.feed(30)
+    // The bubble times out: logged as "ignored", which is not a no (D73), so nothing backs off.
+    a.feed(60)
     expect(a.proactive.view().nudge).toBeNull()
     expect(a.habits.log.all().at(-1)).toMatchObject({ kind: 'offer_answer', answer: 'ignored' })
     expect((a.store.get('proactivePrefs', { routines: {} }) as { routines: Record<string, { ignored: number }> }).routines['habit-weekly-report']?.ignored).toBe(1)

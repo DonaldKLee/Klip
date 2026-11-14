@@ -28,7 +28,9 @@ export async function runCapture(c: Controller): Promise<void> {
     const habit = process.env.KIROGO_CAPTURE_HABIT
       ? { offerId: 'habit-weekly-report', kind: 'run' as const, routineId: 'weekly-report', signal: null, whyLine: 'You ran this 6 times in Gmail, usually on Monday mornings, last on Nov 9 (confidence 82%).', confidence: 0.82 }
       : undefined
-    if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!, habit), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
+    // KIROGO_CAPTURE_CHOICES="Done|In 10 min" gives the sample bubble those buttons.
+    const labels = process.env.KIROGO_CAPTURE_CHOICES?.split('|').filter(Boolean)
+    if (process.env.KIROGO_CAPTURE_NUDGE) setTimeout(() => c.proactive.previewNudge(process.env.KIROGO_CAPTURE_NUDGE!, habit, labels), Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000) - 1500)
     const at = process.env.KIROGO_CAPTURE_HOME?.split(',').map(Number)
     const first = c.snapshot().sessions[0]
     if (at?.length === 2 && first) c.dockGhosts(at[0], at[1])

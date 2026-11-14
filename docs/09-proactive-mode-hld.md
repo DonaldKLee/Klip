@@ -89,7 +89,7 @@ The [product tenets](02-high-level-design.md#3-tenets) still apply, in order. Th
 | PFR-7 | Recipes have a trigger, conditions, up to five steps and a cooldown. Each passes a schema before it is stored or run. |
 | PFR-8 | A helper can propose a recipe with the `propose_recipe` tool during a task the user started. Klip shows a recipe card in plain words. The card expires after 60 seconds and counts as declined. |
 | PFR-9 | A Routines screen lists recipes with on/off, "last fired", "why it fired", edit (a simple form) and delete. |
-| PFR-10 | A nudge shows as a bubble next to the proactive helper, with up to three choices and a dismiss button. It hides after 20 seconds if ignored. |
+| PFR-10 | A nudge shows as a bubble next to the proactive helper, with up to three choices and a dismiss button. It hides after 45 seconds if ignored, which is not counted as a no (D73). |
 | PFR-11 | Steps that only affect Klip (say, mood, timer) run on their own. Steps that affect anything else (open a link, file or app, run a Shortcut) run on a tap, unless the user ticked "Do this without asking" for that recipe. Steps that cost tokens (a helper task or Glance) run only on a tap, always. |
 | PFR-12 | Dismissing the same recipe twice within 7 days snoozes it for 7 days. The Routines screen says so. |
 | PFR-13 | Every nudge and every step is recorded in an in-memory ledger: when, which recipe, which trigger, outcome. No window titles or content. The ledger is wiped with the rest of the context (PFR-15). |

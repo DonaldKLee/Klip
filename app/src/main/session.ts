@@ -42,6 +42,8 @@ export interface Task {
   notesApproved?: boolean
   /** This task runs on a model on this Mac (D71): nothing in it leaves, so no image approval is needed. */
   local?: boolean
+  /** The local model the task runs on, so it can be taken out of memory when the task ends. */
+  localModel?: string
   /** The user agreed to an image of the screen for this task (they asked for a look, or approved the first one). */
   screenshotsOk?: boolean
   aborted: boolean

@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, app, desktopCapturer, globalShortcut, powerMonitor, safeStorage, shell, systemPreferences } from 'electron'
 import { execFile } from 'node:child_process'
@@ -401,7 +401,7 @@ export class Controller {
         available: (id) => {
           const agent = this.agentOfId(id)
           // An offer is not made when Local only is on for offers and nothing local can run it (D71).
-          return this.offRecord.available(agent) && resolveRoute('offers', this.localPrefs.routes, this.local, agent, localNeed('offers', true), this.localPrefs.model).where !== 'blocked'
+          return this.offRecord.available(agent) && resolveRoute('offers', this.localPrefs.routes, this.local, agent, localNeed('offers', true), this.localPrefs.model, totalmem()).where !== 'blocked'
         },
         start: (id, display, prompt, opts) => this.startProactiveTask(id, display, prompt, opts),
         all: () => this.offRecord.all(),
@@ -1262,7 +1262,7 @@ export class Controller {
     }
     // Which model this task runs on (D71): decided here, from how the task was started and what is installed.
     const privacy = kindOf({ glance: kind.glance, breakdown: kind.breakdown, tappedOffer: kind.tappedOffer })
-    const route = resolveRoute(privacy, routesFor(this.localPrefs.routes, local), this.local, agent, localNeed(privacy, true), this.localPrefs.model)
+    const route = resolveRoute(privacy, routesFor(this.localPrefs.routes, local), this.local, agent, localNeed(privacy, true), this.localPrefs.model, totalmem())
     if (route.where === 'blocked') {
       this.addMessage(s, 'system', local ? BLOCKED_WORDS[route.reason].replace('Local only is on', `${s.name} is set to Local`) : BLOCKED_WORDS[route.reason])
       return null
@@ -1303,7 +1303,10 @@ export class Controller {
       jobId: kind.jobId ?? null,
       offRecord: off !== null,
     }
-    if (route.where === 'local') task.local = true
+    if (route.where === 'local') {
+      task.local = true
+      task.localModel = route.model
+    }
     // Say where it runs, once, in one line: on this Mac, or why it did not.
     const say = route.where === 'local' ? `Running on ${route.model}, a model on this Mac. Nothing in this task leaves it.` : route.notice ? `${NOTICE_WORDS[route.notice]} Settings → Local models.` : null
     if (say) {
@@ -1373,6 +1376,9 @@ export class Controller {
 
   private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash' }): void {
     if (s.task !== task) return
+    // A local model holds several GB while loaded, and Ollama keeps it for five minutes: free it now,
+    // unless another task is still using the same model (D75).
+    if (task.localModel && ![...this.sessions.values()].some((o) => o !== s && o.task?.localModel === task.localModel)) void this.ollama.unload(task.localModel)
     const off = task.offRecord === true
     task.idle?.stop()
     this.recipeCards.cancelFor(s.id)

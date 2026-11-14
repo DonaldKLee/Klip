@@ -110,6 +110,8 @@ Phase D methods return `None` until their dependencies are approved and installe
 | `title` | Present only for watched apps, truncated to 256 characters, control characters stripped in Python and checked again in TS. Never logged and never stored. The helper keeps no history: each sample replaces the last |
 | `lidClosed` | Read every sample (2 s). A change to `true` makes main wipe at once (section 8.6), even when the Mac stays awake in closed-lid mode with an external display |
 | `keyIdleS` | Seconds, 0 to 86 400 |
+| `scrollIdleS` | Seconds since the last scroll-wheel or trackpad scroll (one CGEventSource call, like `keyIdleS`), 0 to 86 400, or null. Sent only when main's config has `scroll: true`, which it sets only once the user accepted pact 5 (D76). Never logged or stored |
+| `domain` | The bare lowercase host of a watched browser's front tab (from its accessibility URL; `core/sensing.clean_domain`), or null: no scheme, path, query, fragment, port or user info, and IP addresses, localhost and private names become null. Sent only with `domain: true` in the config (pact 5, D76) and for browsers only; TS refuses anything not already in that form (`normaliseHost`). Memory only, wiped like titles, never written to disk or the habit log |
 | `copies` | The pasteboard's change count (`NSPasteboard.changeCount`): how many times anything was copied, never what. No permission needed. A whole number, or null when unknown (an older helper sends none). Main uses it only to spot copy-and-switch loops (section 3.5) |
 | `events` | Phase D. Up to 5 events in the next 30 minutes: `{startAt, endAt, title (≤120), hasVideoLink, link}`. `link` is kept only if its scheme is https; otherwise null |
 
@@ -143,12 +145,16 @@ export interface Sample {
   camera: boolean | null
   eventNow: boolean | null      // a calendar event is in progress
   agentsWorking: number         // Klip helpers with a task + external agents in "working"
+  scrollIdleS: number | null    // D76: null without pact 5, or unknown
+  domain: string | null         // D76: bare host, browsers only; null without pact 5
 }
 
 export interface CategoryRule {
   bundleId: string
   /** Lowercase substring of the window title; only for watched apps. */
   titleContains?: string
+  /** D76: a bare host, matching it and its subdomains; browsers only. The user's own rules may use it too. */
+  domain?: string
   category: AppCategory
 }
 
@@ -178,7 +184,7 @@ export interface ClassifierState {
 | 3 | `meeting` | (`mic` or `camera`) and (`eventNow` or category is `meeting`); or `mic` and `camera` both true |
 | 4 | `distracted` | Category `distracting` in every sample of the last 3 minutes |
 | 5 | `waiting_on_agent` | `agentsWorking > 0` and `keyIdleS ≥ 30` |
-| 6 | `focused` | Category `work` or `agent` in ≥ 80% of the last 10 minutes, and `keyIdleS < 30` in ≥ 60% of them |
+| 6 | `focused` | Category `work` or `agent` in ≥ 70% of the last 10 minutes, and any input (`min(keyIdleS, idleS) < 60`) in ≥ 60% of them (D73) |
 | 7 | `idle` | `idleS ≥ 60` |
 | 8 | `winding_down` | `localMinutes` inside quiet hours |
 | 9 | `active` | Otherwise |
@@ -528,12 +534,12 @@ interface NudgeView {
   helperId: string
   text: string
   choices: string[]
-  expiresAt: number      // 20 s
+  expiresAt: number      // 45 s (D73)
   ran: string[]          // "Turned on Do Not Disturb"
 }
 ```
 
-The bubble is ignored after 20 s, and hidden at once if the state becomes `meeting`, the helper gets a task, or the user turns the feature off.
+The bubble is ignored after 45 s (not counted as a no, D73), and hidden at once if the state becomes `meeting`, the helper gets a task, or the user turns the feature off.
 
 **Taps.** `choose(nudgeId, i)` checks that the nudge is current and `i` is in range. It then calls `evaluateStep(choice.then, …, { tapped: true })` and runs the step if allowed. For `task` and `glance` it calls `deps.offRecord.start(helperId, …)` (section 8.7), which goes through `Controller.startTask` with `{ glance, offRecord: true }`. A Glance therefore sets `observeOnly` (D20), and both kinds use the normal lease, policy and approvals.
 
@@ -795,7 +801,8 @@ Agent finished, Copying by hand, Focus streak and Doomscroll ship on; the user t
 | Copying by hand | `copyLoop` (section 3.5) | | say "You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?", choices: "Do the rest" (`task`, a fixed prompt: work out what's being copied and where it goes from the screen, do the rest, ask before submitting, sending, saving or deleting), "Not now" (`mood` `cheer`) | 30 min |
 | Focus streak | `state` `focused` for 50 | | mood `glow`; say "50 minutes straight. Stretch?" | 60 min |
 | Stuck? | `state` `idle` for 3, `from` `focused` | | say "Stuck? Want a fresh pair of eyes?", choice "Look at my screen" (`glance` "What might I be stuck on? One or two suggestions.") | 60 min |
-| Doomscroll | `state` `distracted` for 25 | `agents` working false | say "That's 25 minutes. Even I'm bored." | 1 day |
+| Doomscroll | `feed` (D76: 5 minutes of steady scrolling on a feed, or 5 minutes `distracted`) | `agents` working false | say "Five minutes here. Want a 5-minute timer?", choices "5-min timer" (`timer` 5), "Back to {app}" (`open` the last work app) | 60 min |
+| TL;DR (D76) | `reading` (the same article-looking tab read for 2+ minutes; once per page) | | say "Long read? Want a 3-line TL;DR?", choice "TL;DR" (`task`: read the page with `read_page`, answer in 3 bullets) | 30 min |
 | Agent still going | `state` `distracted` for 5 | `agents` working true | say "Your agent's still working. Back in 5?" | 30 min |
 | ~~Inbox~~ | Removed. It guessed from a browser tab title. `builtin-inbox` is in `RETIRED_IDS`, so a stored copy is not loaded back. | | | |
 | Wind down | `state` `winding_down` for 30 | | mood `sleepy`; say "It's late. Save your work?" | 1 day |

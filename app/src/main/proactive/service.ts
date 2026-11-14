@@ -22,17 +22,17 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
+import { BROWSERS, DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, categorize, classify, localClock, type ActivityState, type CalendarEvent, type ClassifierState, type Sample, type SensorSample } from '@shared/activity'
 import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_IDS, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
 import type { ChatMessage, CueView, DetailsRequest, HabitAnswer, HabitOfferView, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
-import { PACT_VERSION, WAKE_GRACE_MS, allowNudge, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
 import { formatAccelerator } from '@shared/accelerator'
 import { EVENT_OF, NO_USE, recordUse, shouldTeach, type How, type ShortcutUse, type Teach } from '@shared/shortcut-tips'
 import { restartsAfter, type WipeReason } from '@shared/privacy'
-import { describeRecipe, describeStep, describeTrigger, matchRecipes, parseRecipe, renderSay, showsBubble, titleEdges, type ChoiceStep, type ProactiveMood, type Proposal, type Recipe, type Step, type TriggerEvent } from '@shared/recipes'
+import { PREVIOUS_APP, RECIPE_LIMITS, describeRecipe, describeStep, describeTrigger, matchRecipes, parseRecipe, renderSay, showsBubble, titleEdges, type ChoiceStep, type ProactiveMood, type Proposal, type Recipe, type Step, type TriggerEvent } from '@shared/recipes'
 import type { AgentSignal } from '@shared/signals'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import type { SignalSource } from './signals'
@@ -45,9 +45,15 @@ import { siteOf } from '../habits/sites'
 import { fillClip } from '@shared/clip'
 import { worthSaying, type HeldBack } from '@shared/assistant-status'
 import { EMPTY_DIALOG, EMPTY_FORM, stepDialog, stepForm, type DialogState, type FormState } from '@shared/offers'
+import { markTldr, pageKey, readingState, tldrPage } from '@shared/reading'
+import { EMPTY_WELLBEING, breakMinutes, markBreakOffered, returnShown, returnedNow, snoozeBreak, stepWellbeing, tookBreak, type WellbeingState } from '@shared/wellbeing'
 
-export const NUDGE_MS = 20_000
+/** How long a bubble stays up. Long enough to notice from across the screen (D73); then it goes to Lately. */
+export const NUDGE_MS = 45_000
 const BLOCKED: ReadonlySet<string> = new Set(DEFAULT_POLICY.blockedApps)
+const BROWSER_SET: ReadonlySet<string> = new Set(BROWSERS)
+/** A page still being read gets another try at its TL;DR this often (the bubble may have waited for a pause or a cooldown). */
+const TLDR_RETRY_MS = 60_000
 export const MOOD_MS = 10 * 60_000
 const MAX_RECENT = 20
 /** After a lid-close wipe the sensor is stopped; try again this often (it wipes again while the lid stays closed). */
@@ -166,6 +172,20 @@ export class ProactiveService {
   /** The last suggestion held back, and why, so Settings can say why Klip is quiet. Memory only. */
   private heldBack: HeldBack | null = null
   private form: FormState = EMPTY_FORM
+  /** Continuous use and the last app before an idle, for Break and Welcome back (shared/wellbeing.ts). Memory only. */
+  private wellbeing: WellbeingState = EMPTY_WELLBEING
+  /** The minute of continuous use a break event last went out for, so it goes out once a minute. */
+  private breakMin = -1
+  /** The last work or agent app in front, for Doomscroll's "Back to …". Memory only. */
+  private workApp: { bundleId: string; name: string } | null = null
+  /** When steady scrolling on a feed began, and the minute a feed event last went out for (D76). Memory only. */
+  private feedSince: number | null = null
+  private feedMin = -1
+  /** Pages already offered a TL;DR, and the last try (shared/reading.ts). Domain and title, memory only. */
+  private tldrOffered: string[] = []
+  private tldrTry: { page: string; at: number } | null = null
+  /** The page being read now, if any, so a TL;DR held for a pause still fits when it shows. */
+  private readingPage: string | null = null
   private titles = new Set<string>()
   private forMin = 0
   private minute = ''
@@ -211,7 +231,8 @@ export class ProactiveService {
     // A helper that was closed while Klip was not running can't be the proactive helper.
     if (this.settings.helperId && !deps.helpers().some((h) => h.id === this.settings.helperId)) this.save({ ...this.settings, on: false, helperId: null })
     // The pact now lists more than the user accepted: off until they read it and accept again.
-    if (this.settings.pactAcceptedAt !== null && this.settings.pactVersion < PACT_VERSION) this.save({ ...this.settings, on: false, pactAcceptedAt: null })
+    // A pact from PACT_KEEPS_FROM on keeps working on what it named; the newer facts wait for the new one (sensorConfig, D76).
+    if (this.settings.pactAcceptedAt !== null && this.settings.pactVersion < PACT_KEEPS_FROM) this.save({ ...this.settings, on: false, pactAcceptedAt: null })
   }
 
   /** Begin sensing if the user turned proactive mode on. Call once setup has found the desktop tools. */
@@ -227,8 +248,13 @@ export class ProactiveService {
 
   // ---- settings ------------------------------------------------------------------
 
+  /** The user accepted the pact as it reads now: first time, or after an update that added facts (then the sensor starts reading them). */
   acceptPact(): void {
-    if (this.settings.pactAcceptedAt === null) this.save({ ...this.settings, pactAcceptedAt: this.deps.now(), pactVersion: PACT_VERSION })
+    const s = this.settings
+    if (s.pactAcceptedAt !== null && s.pactVersion >= PACT_VERSION) return
+    this.save({ ...s, pactAcceptedAt: this.deps.now(), pactVersion: PACT_VERSION })
+    this.reconfigure()
+    this.deps.emit()
   }
 
   /** Validates in main. Turning off wipes synchronously, before this returns (PNFR-4). */
@@ -336,7 +362,9 @@ export class ProactiveService {
     // The pact names these: browsers, Mail and Calendar.
     // The clipboard is looked at only with its group on and a tip that uses it switched on (D58); the sensor checks again.
     const clipboard = this.settings.groups.clipboard && this.recipes.some((r) => r.enabled && r.when.on === 'clip')
-    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard, battery: this.onBattery }
+    // The site's name and scroll timing only once the pact that names them is accepted (D76).
+    const web = webFactsAllowed(this.settings)
+    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard, battery: this.onBattery, scroll: web, domain: web }
   }
 
   private onBattery = false
@@ -416,6 +444,8 @@ export class ProactiveService {
     const now = this.deps.now()
     const sys = this.deps.system()
     this.events = raw.events ?? []
+    // Checked again here: without the pact that names them, the site and scroll timing are dropped unread.
+    const web = webFactsAllowed(this.settings)
     const sample: Sample = {
       at: now,
       app: raw.app ? { bundleId: raw.app.bundleId, name: raw.app.name } : null,
@@ -428,17 +458,21 @@ export class ProactiveService {
       camera: raw.camera ?? null,
       eventNow: raw.events ? raw.events.some((e) => e.startAt <= now && now < e.endAt) : null,
       agentsWorking: this.agentsWorking(),
+      scrollIdleS: web ? (raw.scrollIdleS ?? null) : null,
+      domain: web && raw.app && BROWSER_SET.has(raw.app.bundleId) ? (raw.domain ?? null) : null,
     }
     const clock = localClock(now)
     const prev = this.classifier
     const prevApp = this.last?.app?.bundleId ?? null
-    this.classifier = classify(prev, sample, { rules: [...this.settings.rules, ...DEFAULT_RULES], quietHours: this.settings.quietHours }, clock.minutes)
+    const rules = [...this.settings.rules, ...DEFAULT_RULES]
+    this.classifier = classify(prev, sample, { rules, quietHours: this.settings.quietHours }, clock.minutes)
     this.last = sample
     const state = this.classifier.state
     // Habit memory gets the app and, for a browser, a watch-list label: never the title.
     this.deps.habits?.onSample(sample.app && !BLOCKED.has(sample.app.bundleId) ? { bundleId: sample.app.bundleId, name: sample.app.name, site: siteOf(sample.app.bundleId, sample.title) } : null, now)
 
     const events: TriggerEvent[] = []
+    let distracted5 = false
     if (state !== prev.state) {
       this.forMin = 0
       events.push({ type: 'state', state, prev: prev.state, forMin: 0 })
@@ -447,8 +481,36 @@ export class ProactiveService {
       if (minutes > this.forMin) {
         this.forMin = minutes
         events.push({ type: 'state', state, prev: prev.state, forMin: minutes })
+        distracted5 = state === 'distracted' && minutes === 5
       }
     }
+    // Continuous use and coming back (D74). Only the front app and idle time; a blocked app is never remembered.
+    const cat = categorize(sample, rules)
+    const wellApp = sample.app && !BLOCKED.has(sample.app.bundleId) ? sample.app : null
+    if (wellApp && (cat === 'work' || cat === 'agent')) this.workApp = wellApp
+    // Feeds and long reads (D76), from timing, the site's name and the title already here. No page text.
+    const feeds = this.settings.rules.flatMap((r) => (r.category === 'distracting' && r.domain ? [r.domain] : []))
+    const reading = readingState(this.classifier.history, { feeds, isDistracting: (x) => categorize(x, rules) === 'distracting' })
+    let feedMin: number | null = null
+    if (reading === 'feed') {
+      this.feedSince ??= now
+      feedMin = Math.floor((now - this.feedSince) / 60_000)
+    } else this.feedSince = null
+    // Five minutes on a distracting site, or each new minute of steady scrolling on a feed: the cooldown keeps it to one an hour.
+    if (distracted5 || (feedMin !== null && feedMin !== this.feedMin)) events.push({ type: 'feed', app: this.workApp ? showName(this.workApp.name) : null, bundleId: this.workApp?.bundleId ?? null })
+    this.feedMin = feedMin ?? -1
+    this.readingPage = reading === 'reading' && sample.domain !== null ? pageKey(sample.domain, sample.title) : null
+    const page = tldrPage({ state: reading, domain: sample.domain, title: sample.title, webFacts: web, feeds }, this.tldrOffered)
+    if (page && (this.tldrTry?.page !== page || now - this.tldrTry.at >= TLDR_RETRY_MS)) {
+      this.tldrTry = { page, at: now }
+      events.push({ type: 'reading', page })
+    }
+    this.wellbeing = stepWellbeing(this.wellbeing, { at: now, idleS: sample.idleS, locked: sample.locked, app: wellApp, work: cat === 'work' || cat === 'agent' || state === 'focused' })
+    const breakAt = breakMinutes(this.wellbeing, now)
+    if (breakAt !== null && breakAt >= 1 && breakAt !== this.breakMin) events.push({ type: 'break_due', minutes: breakAt, offered: this.wellbeing.offered })
+    this.breakMin = breakAt ?? -1
+    const back = returnedNow(this.wellbeing, now)
+    if (back) events.push({ type: 'returned', app: showName(back.name), bundleId: back.bundleId, awayMin: back.awayMin })
     if (sample.app && sample.app.bundleId !== prevApp) events.push({ type: 'app', bundleId: sample.app.bundleId })
     const edges = titleEdges(this.recipes, this.titles, sample.app, sample.title)
     this.titles = edges.now
@@ -647,6 +709,7 @@ export class ProactiveService {
       graceUntil: this.graceUntil,
       focusActive: this.focus !== null,
       studyTitle: studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, now, this.last?.title ?? null),
+      agentWaiting: this.waiting.size > 0,
     })
   }
 
@@ -674,7 +737,10 @@ export class ProactiveService {
     const decision = this.gate(h.at, h.recipe)
     if (decision === 'hold') return
     this.held = null
-    const standing = (h.event.type !== 'state' || h.event.state === this.currentState()) && this.matches([h.recipe], h.event).length > 0
+    const e = h.event
+    // Still on the same long read, still scrolling the feed: otherwise the moment has passed.
+    const still = e.type === 'state' ? e.state === this.currentState() : e.type === 'reading' ? this.readingPage === e.page : e.type === 'feed' ? this.feedSince !== null || this.currentState() === 'distracted' : true
+    const standing = still && this.matches([h.recipe], e).length > 0
     if (decision === 'show' && standing && this.allowed(h.recipe)) this.runRecipe(h.recipe, h.event)
   }
 
@@ -696,11 +762,14 @@ export class ProactiveService {
     const asks: Offer[] = []
     const now: Exclude<Step, { do: 'say' }>[] = []
     let blocked = false
-    for (const step of r.steps) {
-      if (step.do === 'say') {
-        say = { text: step.text, choices: (step.choices ?? []).filter((c) => this.offerable(c.then)) }
+    for (const raw of r.steps) {
+      if (raw.do === 'say') {
+        say = { text: raw.text, choices: (raw.choices ?? []).flatMap((c) => (c.then === null ? [c] : withPrevious(c.then, e).map((then) => ({ label: c.label, then })))).filter((c) => this.offerable(c.then)) }
         continue
       }
+      const filled = withPrevious(raw, e)[0]
+      if (!filled) continue
+      const step = filled as Exclude<Step, { do: 'say' }>
       const v = evaluateStep(step, DEFAULT_POLICY, this.stepContext(false, r))
       if (v.decision === 'deny') blocked = true
       else if (v.decision === 'ask') {
@@ -714,12 +783,19 @@ export class ProactiveService {
     if (blocked) this.outcome(r.id, 'blocked')
     const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
     const agentName = e.type === 'agent' ? (e.count !== undefined && e.count > 1 ? `${e.count} agents` : AGENT_NAMES[e.agent]) : undefined
-    const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, ...loop }
+    const working = this.agentsWorking()
+    const back = e.type === 'returned' ? { app: e.app, working: working > 0 ? `, with ${working === 1 ? 'an agent' : `${working} agents`} working` : '' } : e.type === 'feed' && e.app !== null ? { app: e.app } : {}
+    const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, minutes: e.type === 'break_due' ? e.minutes : undefined, ...loop, ...back }
     const text = say ? renderSay(say.text, vars) : r.name
     // {clip} in a prompt becomes what was copied, quoted as data; without a clip it is removed.
     const clip = e.type === 'clip' ? { kind: e.kind, text: e.text } : null
     const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: fillClip(o.then.prompt, clip) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: fillClip(o.then.question, clip) } } : o)
-    if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3).map(withClip))
+    // A label may name the app too ("Back to Code"); one that grows too long says "Go back".
+    const label = (o: Offer): Offer => {
+      const l = renderSay(o.label, vars)
+      return { ...o, label: l.length <= RECIPE_LIMITS.choiceLabel && !/\{\w+\}/.test(l) ? l : 'Go back' }
+    }
+    if (bubble) this.showNudge(r, text, [...asks, ...(say?.choices ?? [])].slice(0, 3).map(withClip).map(label), e)
     else if (!blocked) {
       if (say && attention === 'ambient') this.showCue(text)
       this.outcome(r.id, 'ran')
@@ -759,10 +835,14 @@ export class ProactiveService {
 
   // ---- the bubble ----------------------------------------------------------------
 
-  private showNudge(r: Recipe, text: string, choices: Offer[]): void {
+  private showNudge(r: Recipe, text: string, choices: Offer[], e?: TriggerEvent): void {
     const now = this.deps.now()
     this.heldBack = null
+    // Once per page, whatever the answer.
+    if (e?.type === 'reading') this.tldrOffered = markTldr(this.tldrOffered, e.page)
     if (r.when.on === 'form') this.form = { ...this.form, offered: true }
+    if (r.when.on === 'break_due') this.wellbeing = markBreakOffered(this.wellbeing, r.id)
+    if (r.when.on === 'returned') this.wellbeing = returnShown(this.wellbeing)
     this.nudge = { id: `${r.id}:${now}`, recipeId: r.id, helperId: this.settings.helperId!, text, choices: choices.map((c) => c.label), expiresAt: now + NUDGE_MS, why: describeTrigger(r.when) }
     this.nudgeChoices = choices
     this.addRecent(this.nudge.id, text)
@@ -788,12 +868,12 @@ export class ProactiveService {
   }
 
   /** Development aid only (KIROGO_CAPTURE_NUDGE): show a bubble as if a routine fired. Not counted. */
-  previewNudge(text: string, habit?: HabitOfferView): void {
+  previewNudge(text: string, habit?: HabitOfferView, labels?: readonly string[]): void {
     const helperId = this.settings.helperId ?? this.deps.helpers()[0]?.id ?? null
     if (!helperId) return
     const now = this.deps.now()
     // A habit bubble's look, for the dev capture: its buttons go nowhere (the offer isn't the current one).
-    const choices = habit ? ['Run now', 'Not now', 'Never here'] : ['Not now']
+    const choices = habit ? ['Run now', 'Not now', 'Never here'] : labels?.length ? labels.slice(0, 3) : ['Not now']
     this.nudge = { id: `preview:${now}`, recipeId: 'preview', helperId, text, choices, expiresAt: now + NUDGE_MS, why: habit?.whyLine ?? '', ...(habit ? { habit } : {}) }
     this.nudgeChoices = choices.map((label) => ({ label, then: null }))
     this.deps.emit()
@@ -813,9 +893,17 @@ export class ProactiveService {
       this.deps.emit()
       return
     }
-    // A choice that only closes the bubble (a stored "Not now") isn't a yes.
-    this.closeNudge(then && then.do !== 'mood' ? 'tapped' : 'later', index)
-    if (then) this.tapped(n.recipeId, n.helperId, then)
+    // A choice that only closes the bubble (a stored "Not now") isn't a yes. On a break, Done (a mood) is.
+    const isBreak = this.recipes.find((x) => x.id === n.recipeId)?.when.on === 'break_due'
+    this.closeNudge(then && (then.do !== 'mood' || isBreak) ? 'tapped' : 'later', index)
+    if (then && isBreak && then.do === 'timer') {
+      // "In 10 min": the same offer comes back, not a timer bubble.
+      this.wellbeing = snoozeBreak(this.wellbeing, n.recipeId, this.deps.now(), then.minutes)
+      this.outcome(n.recipeId, 'ran')
+    } else if (then) {
+      if (isBreak && then.do === 'mood') this.wellbeing = tookBreak(this.wellbeing, this.deps.now())
+      this.tapped(n.recipeId, n.helperId, then)
+    }
     this.deps.emit()
   }
 
@@ -1034,6 +1122,14 @@ export class ProactiveService {
       this.copyLoop = EMPTY_COPY_LOOP
       this.dialog = EMPTY_DIALOG
       this.form = EMPTY_FORM
+      this.wellbeing = EMPTY_WELLBEING
+      this.breakMin = -1
+      this.workApp = null
+      this.feedSince = null
+      this.feedMin = -1
+      this.tldrOffered = []
+      this.tldrTry = null
+      this.readingPage = null
       this.heldBack = null
       this.uses = NO_USE
       this.titles = new Set()
@@ -1139,6 +1235,16 @@ export class ProactiveService {
   }
 }
 
+/**
+ * A step with the "previous app" stand-in, filled from a welcome back or a feed's last work app.
+ * Anywhere else, or with no such app, the step is dropped. Other steps pass through.
+ */
+function withPrevious<S extends ChoiceStep>(s: S, e: TriggerEvent): S[] {
+  if (s.do !== 'open' || s.target.kind !== 'app' || s.target.bundleId !== PREVIOUS_APP) return [s]
+  const bundleId = e.type === 'returned' ? e.bundleId : e.type === 'feed' ? e.bundleId : null
+  return bundleId ? [{ ...s, target: { kind: 'app', bundleId } }] : []
+}
+
 /** The button for a step that needs a tap. */
 function choiceLabel(s: ChoiceStep): string {
   switch (s.do) {
@@ -1160,7 +1266,8 @@ function choiceLabel(s: ChoiceStep): string {
 /** A stored built-in keeps the user's switch, but not words that have since been rewritten. */
 function withCurrentWords(r: Recipe): Recipe {
   const fresh = BUILTIN_RECIPES.find((b) => b.id === r.id)
-  return fresh && r.origin === 'builtin' && r.steps.some((s) => s.do === 'say' && RETIRED_TEXT.has(s.text)) ? { ...r, steps: fresh.steps } : r
+  // The trigger and cooldown come too: Doomscroll moved from a state to the feed trigger (D76).
+  return fresh && r.origin === 'builtin' && r.steps.some((s) => s.do === 'say' && RETIRED_TEXT.has(s.text)) ? { ...r, when: fresh.when, conditions: fresh.conditions, steps: fresh.steps, cooldownMin: fresh.cooldownMin } : r
 }
 
 /** Built-in routines, with any the user stored replacing or adding to them. Bad rows are skipped. */

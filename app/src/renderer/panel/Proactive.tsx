@@ -11,7 +11,8 @@ import { assistantStatus } from '@shared/assistant-status'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf, type GroupId, type GroupSwitches } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
-import type { ProactiveSettings } from '@shared/nudge'
+import { HEALTH_PER_DAY, PACT_VERSION, WEB_FACTS, WEB_FACTS_KEPT, type ProactiveSettings } from '@shared/nudge'
+import { normaliseHost } from '@shared/domains'
 import { WIPE_WORDS } from '@shared/privacy'
 import { ChevronIcon, CircleCheckIcon, ClipboardIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
 import { UI_NAMES } from '@shared/ui-names'
@@ -32,7 +33,7 @@ const STATE_WORDS: Record<string, string> = {
   active: 'Active',
 }
 
-const DEFAULT_SITES = ['YouTube', 'Reddit', 'Instagram', 'TikTok', 'X']
+const DEFAULT_SITES = ['YouTube', 'Reddit', 'Instagram', 'TikTok', 'X', 'Facebook', 'Threads']
 
 const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, clipboard: ClipboardIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
 
@@ -47,6 +48,7 @@ export function Proactive({ snap, onOpenRoutines, onOpenLocal, onEditHabits }: {
   const p = snap.proactive
   const s = p.settings
   const [pact, setPact] = useState(false)
+  const [update, setUpdate] = useState(false)
   const [picks, setPicks] = useState<GroupSwitches>(s.groups)
   const [open, setOpen] = useState<GroupId | null>(null)
   const [advanced, setAdvanced] = useState(false)
@@ -107,6 +109,23 @@ export function Proactive({ snap, onOpenRoutines, onOpenLocal, onEditHabits }: {
             <input type="checkbox" role="switch" checked={s.on} onChange={(e) => toggle(e.target.checked)} />
           </label>
         </li>
+        {/* An accepted pact that predates the site's name and scroll timing keeps working without them (D76). */}
+        {s.on && s.pactAcceptedAt !== null && s.pactVersion < PACT_VERSION && update && (
+          <li>
+            <PactUpdate onCancel={() => setUpdate(false)} onAccept={() => void window.kirogo.acceptPact().then(() => setUpdate(false))} />
+          </li>
+        )}
+        {s.on && s.pactAcceptedAt !== null && s.pactVersion < PACT_VERSION && !update && (
+          <li className="irow">
+            <span className="irow__text">
+              <span className="irow__label">Sites and scrolling</span>
+              <span className="irow__help">New for Doomscroll and TL;DR. Off until you allow it.</span>
+            </span>
+            <button type="button" className="btn btn--secondary btn--small" onClick={() => setUpdate(true)}>
+              Review
+            </button>
+          </li>
+        )}
         <li>
           <label className="irow irow--switch">
             <span className="irow__text">
@@ -185,7 +204,9 @@ export function Proactive({ snap, onOpenRoutines, onOpenLocal, onEditHabits }: {
         </li>
       </ul>
 
-      <h3 className="ihead">What Klip helps with</h3>
+      <h3 className="ihead">
+        What Klip helps with<span className="ihead__aside">for all agents</span>
+      </h3>
       <ul className="ilist groups">
         {GROUPS.map((g) => {
           const tips = p.recipes.filter((r) => groupOf(r.recipe.id) === g.id)
@@ -395,13 +416,20 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
     )
   }
 
+  if (id === 'health') {
+    // Health tips have their own small daily limit (D74).
+    return <p className="irow__help">{s.perDay === 0 ? 'None while How often is set to none.' : `Up to ${HEALTH_PER_DAY} a day, apart from How often.`}</p>
+  }
+
   if (id === 'focus') {
-    const sites = [...new Set(s.rules.filter((r) => r.category === 'distracting' && r.titleContains).map((r) => r.titleContains!))]
+    // A word is matched in tab titles; a site's name (news.ycombinator.com) against the tab's site (D76).
+    const sites = [...new Set(s.rules.flatMap((r) => (r.category !== 'distracting' ? [] : r.domain ? [r.domain] : r.titleContains ? [r.titleContains] : [])))]
     const addSite = () => {
       const word = site.trim().toLowerCase()
       if (word.length < 2 || sites.includes(word)) return
       setSite('')
-      void set({ rules: [...s.rules, ...BROWSERS.map((bundleId) => ({ bundleId, titleContains: word, category: 'distracting' as const }))] })
+      const host = word.includes('.') && !word.includes(' ') ? normaliseHost(word) : null
+      void set({ rules: [...s.rules, ...BROWSERS.map((bundleId) => (host ? { bundleId, domain: host, category: 'distracting' as const } : { bundleId, titleContains: word, category: 'distracting' as const }))] })
     }
     const start = async (minutes: number) => {
       const r = await window.kirogo.startFocus(minutes)
@@ -431,12 +459,12 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
         </li>
         <li className="irow irow--stack">
           <span className="irow__label">Distracting sites</span>
-          <span className="irow__help">Matched against browser tab titles. Always included: {DEFAULT_SITES.join(', ')}.</span>
+          <span className="irow__help">A word in the tab’s title, or a site like news.ycombinator.com. Always included: {DEFAULT_SITES.join(', ')}.</span>
           <ul className="sites" aria-label="Your distracting sites">
             {sites.map((w) => (
               <li key={w} className="site">
                 {w}
-                <button type="button" className="site__remove" aria-label={`Remove ${w}`} onClick={() => void set({ rules: s.rules.filter((r) => r.titleContains !== w) })}>
+                <button type="button" className="site__remove" aria-label={`Remove ${w}`} onClick={() => void set({ rules: s.rules.filter((r) => r.titleContains !== w && r.domain !== w) })}>
                   ×
                 </button>
               </li>
@@ -449,7 +477,7 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
               addSite()
             }}
           >
-            <input value={site} maxLength={64} placeholder="Add a word, like “twitch”" aria-label="Add a distracting site" onChange={(e) => setSite(e.target.value)} />
+            <input value={site} maxLength={64} placeholder="Add a word or site, like “twitch”" aria-label="Add a distracting site" onChange={(e) => setSite(e.target.value)} />
             <button type="submit" className="btn btn--secondary btn--small" disabled={site.trim().length < 2}>
               Add
             </button>
@@ -485,7 +513,13 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
       <dl className="pact__list">
         <div>
           <dt>I never look at</dt>
-          <dd>What you type or copy, page content, your screen, your mic or camera audio and video, or passwords.</dd>
+          <dd>What you type or copy, page text, your screen, your mic or camera audio and video, or passwords.</dd>
+        </div>
+        <div>
+          <dt>Sites and scrolling</dt>
+          <dd>
+            {WEB_FACTS.join(' ')} {WEB_FACTS_KEPT}
+          </dd>
         </div>
         <div>
           <dt>I forget</dt>
@@ -497,7 +531,7 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
         </div>
         <div>
           <dt>Leaves your Mac</dt>
-          <dd>Nothing, unless you tap “Look” or “Take over”. Then that question, and for Look a screenshot, goes to your AI app and uses tokens.</dd>
+          <dd>Nothing, unless you tap an offer like “Look” or “TL;DR”. Then the question, with a screenshot or the page if it needs one, goes to the AI app set for offers.</dd>
         </div>
       </dl>
       <div className="pact__actions">
@@ -506,6 +540,41 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
         </button>
         <button type="button" className="btn btn--primary btn--small" onClick={onAccept}>
           Turn on
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** The pact grew (D76): the two new facts, asked once. Proactive mode keeps working without them until Allow. */
+function PactUpdate({ onCancel, onAccept }: { onCancel: () => void; onAccept: () => void }) {
+  return (
+    <div className="pact" role="group" aria-labelledby="pact-update-title">
+      <h3 id="pact-update-title" className="pact__title">
+        Let Klip notice two more things?
+      </h3>
+      <dl className="pact__list">
+        <div>
+          <dt>Now also</dt>
+          <dd>
+            {WEB_FACTS.map((f) => (
+              <span key={f} className="pact__fact">
+                {f}
+              </span>
+            ))}
+          </dd>
+        </div>
+        <div>
+          <dt>For</dt>
+          <dd>Doomscroll and TL;DR. {WEB_FACTS_KEPT}</dd>
+        </div>
+      </dl>
+      <div className="pact__actions">
+        <button type="button" className="btn btn--secondary btn--small" onClick={onCancel}>
+          Not now
+        </button>
+        <button type="button" className="btn btn--primary btn--small" onClick={onAccept}>
+          Allow
         </button>
       </div>
     </div>

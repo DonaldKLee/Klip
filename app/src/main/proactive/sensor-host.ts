@@ -7,7 +7,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
-import { parseSensorLine, type SensorSample } from '@shared/activity'
+import { BROWSERS, parseSensorLine, type SensorSample } from '@shared/activity'
 import { childEnv } from '../env'
 import { ghostHandsDir, pythonEnv } from '../ghost-hands'
 
@@ -20,6 +20,18 @@ export interface SensorConfig {
   clipboard: boolean
   /** On battery: sample less often while the user is idle (docs/23-energy.md). Optional so older fakes still fit. */
   battery?: boolean
+  /**
+   * Seconds since the last scroll, and the bare domain of a watched browser's front tab. Off
+   * (false) unless the user accepted the proactive pact version that names them; main turns
+   * them on. Optional so older fakes still fit.
+   */
+  scroll?: boolean
+  domain?: boolean
+}
+
+/** The helper's config line. Only watched browsers ever have their domain read. */
+export function configMessage(config: SensorConfig): object {
+  return { cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar, clipboard: config.clipboard, battery: config.battery === true, scroll: config.scroll === true, domain: config.domain === true, browsers: BROWSERS }
 }
 
 /** What the proactive service needs from a sensor: a fake replaces it in tests. */
@@ -65,7 +77,7 @@ export class SensorHost implements SensorSource {
 
   configure(config: SensorConfig): void {
     this.config = config
-    this.send({ cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar, clipboard: config.clipboard, battery: config.battery === true })
+    this.send(configMessage(config))
   }
 
   /** Synchronous: the helper is killed before this returns, so it holds no sample either. */
@@ -103,7 +115,7 @@ export class SensorHost implements SensorSource {
     const child = spawn(uv, ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--sense'], { env: childEnv(pythonEnv()), stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
     this.badLines = 0
-    this.send({ cmd: 'config', watch: this.config.watch, exclude_pids: this.config.excludePids, calendar: this.config.calendar, clipboard: this.config.clipboard, battery: this.config.battery === true })
+    this.send(configMessage(this.config))
     let buffer = ''
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => {

@@ -104,14 +104,19 @@ export function recordReaction(prefs: PrefsMemory, id: string, signal: SignalCla
       p = { ...p, week: { ...p.week, noes: p.week.noes + 1 } }
       missed = true
       break
-    case 'later':
-    case 'ignored': {
+    case 'later': {
       const next = { ...r, ignored: r.ignored + 1, softNos: r.softNos + 1, parts: counted(0, 1) }
       r = next.softNos >= SOFT_NOS ? stepDown(next, clock.date) : next
-      if (reaction === 'later') p = { ...p, week: { ...p.week, noes: p.week.noes + 1 } }
+      p = { ...p, week: { ...p.week, noes: p.week.noes + 1 } }
       missed = true
       break
     }
+    // A bubble that timed out was most likely never seen (it sits at the screen's edge while the
+    // user works). It is not a no: it backs nothing off and never counts toward a quiet day (D73).
+    // The daily limit still counts it, because it was shown.
+    case 'ignored':
+      r = { ...r, ignored: r.ignored + 1 }
+      break
     case 'never':
       r = { ...r, never: true, ladder: RETIRED, waitUntil: null }
       missed = true

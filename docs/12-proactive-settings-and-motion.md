@@ -41,9 +41,9 @@ Every built-in tip belongs to exactly one group. The group is fixed by Klip (lik
 | Group | One line | Tips inside (today) | Candidates later |
 |---|---|---|---|
 | **Helping hand** | Spots work you repeat and offers to take over. | Copying by hand, Stuck? (the Inbox tip was removed) | Same form filled again, same two files renamed again |
-| **Productivity** | Keeps your day moving. | Agent finished, Meeting soon | Start-of-day plan |
+| **Productivity** | Keeps your day moving. | Agent finished, Meeting soon, Welcome back (D74), TL;DR (D76) | Start-of-day plan |
 | **Focus** | Protects deep work. | Doomscroll, Agent still going, Meeting quiet | Focus session (section 3.4) |
-| **Health** | Looks after you. | Focus streak (reworded "Stretch break"), Wind down | Eye rest every 20 minutes |
+| **Health** | Looks after you. | Break (with eye rest folded in, D74), Focus streak, Wind down | none |
 | **Shortcut tips** | Teaches Klip's own keyboard shortcuts, only when you'd use one. | none yet | See section 3.5 |
 
 Your own routines (made in Routines, or proposed by an agent and approved) sit in a sixth row, **Your routines**, below the five. They have no group switch; each keeps its own.
@@ -308,3 +308,22 @@ Phases 1 to 6 are in. Where the build differs from the design above:
 - **Shortcut tips**: three, not four (panel, hide agents, stop). There is no quick bar tip because the quick bar has no click route. They are `wellbeing` signals with no action, off by default, and the counts are kept in memory only (wiped with everything else), so the pact did not change.
 - **Phase 7** (stop sensing signals no group needs) is not built.
 - Not verified by running the full app: the app was already running on this Mac, so the Electron capture harness couldn't start a second copy. The Tips page was rendered on its own in headless Chrome with the app's real CSS and a mock snapshot instead; the overlay stroll, the quick bar box and the perch have unit and property tests but have not been seen on screen.
+
+## 14. Breaks, welcome back and the health budget (D74)
+
+Built, not seen on screen. Pure logic in `shared/wellbeing.ts` (fast-check tests), trigger kinds in `shared/recipes.ts`, budget in `shared/nudge.ts`, wiring in `main/proactive/service.ts`.
+
+| Tip | Group | When | Bubble | Choices |
+|---|---|---|---|---|
+| **Break** (`builtin-break`) | Health | 50 minutes of continuous use: input with no gap of 5 minutes or more, and no lock or sleep. Once per stretch. | "50 minutes in. Stand up, look 20 feet away for 20 seconds?" | Done (starts the count again), In 10 min (the same offer 10 minutes later, not a timer bubble), × for Not now |
+| **Welcome back** (`builtin-welcome-back`) | Productivity | The first input after 5 to 30 minutes with none, when the 10 minutes before were mostly (60%) work or agent apps, or focused, and covered at least 5 of those minutes. The offer stays open 2 minutes, so a typing pause and the classifier leaving "away" don't lose it. | "Welcome back. You were in Code, with an agent working. Pick up where you left off?" (the agent part only when one is working) | Go back (brings that app to the front with the existing open-app step), × for Not now |
+
+- **Trigger kinds:** `{ on: 'break_due', afterMin: 20..180 }` and `{ on: 'returned' }`. Events: `{ type: 'break_due', minutes, offered }` once per new minute of use, and `{ type: 'returned', app, bundleId, awayMin }` on each sample while the offer is open. A routine of the user's own can use them, but never with a cooldown under the built-ins' (10 minutes for a break, 60 for welcome back), and a break routine still shows once per stretch. In a break routine a timer choice is a snooze; Settings says "Ask again in 10 minutes".
+- **The app:** Go back is `open` with `bundleId: 'previous'`, filled in by main from the event; anywhere else that choice is dropped. A blocked app is never remembered. The name in the bubble is cleaned by `showName` and never reaches an agent.
+- **Health budget:** health-group bubbles have their own limit, 4 a day (`HEALTH_PER_DAY`, `DurableCounters.health`), and don't count toward How often. How often at none still means none. Every other gate holds: a typing pause, meetings and calls, full screen, quiet hours (a break is a `wellbeing` signal), a focus session, study mode, Pause, and an agent waiting on the user (a break or welcome back gives way to it).
+- **Defaults:** `DEFAULT_GROUPS` has Health and Focus on. Break, Welcome back and Doomscroll ship on, beside Agent finished, Agent needs you and Stuck, which already did. Proactive mode itself stays off behind the pact.
+- **Migration:** saved settings keep their group switches (only a group missing from storage falls back to the default), so an existing user with Health off gets no break until they turn Health on (Break is already on inside it). A built-in the user never switched is not in the store, so it gets the new default; one they switched keeps its switch. Settings saved before groups existed get groups from their enabled tips, which now include Break and Doomscroll, so Health and Focus come on for them.
+- **Settings → Assistant:** the tips list themselves in their groups (name and one line). The heading says "for all agents"; Health adds "Up to 4 a day, apart from How often."
+- **Privacy and energy:** no new fact is read. Continuous use comes from the idle time and lock state already in each sample, and the look-back keeps only times, a work flag and the front app, in memory, wiped with everything else. No new timer: everything is computed when a sample arrives.
+- **Not verified:** not run in the app or seen on screen; the snooze, the 45-second bubble and Go back on a real Mac. The focus-streak tip (off by default) still exists and overlaps Break if a user turns both on.
+

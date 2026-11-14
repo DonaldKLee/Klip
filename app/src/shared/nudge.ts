@@ -5,7 +5,8 @@
  * preference memory (prefs-memory.ts).
  */
 
-import { hhmm, inQuietHours, type ActivityState, type CategoryRule, type QuietHours } from './activity'
+import { BROWSERS, hhmm, inQuietHours, type ActivityState, type CategoryRule, type QuietHours } from './activity'
+import { normaliseHost } from './domains'
 import { FOCUS_DRIFT_ID, attentionOf, signalOf } from './builtin-recipes'
 import { DEFAULT_GROUPS, groupAllows, groupOf, parseGroups, type GroupSwitches } from './groups'
 import { dailyCap, isQuietDay, isResting, isWrongTime, type PrefsMemory } from './prefs-memory'
@@ -63,8 +64,28 @@ export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null,
  * you copy. 3: how you react to nudges, kept past a lid close. 4: whether the window in front
  * is a dialog, and pausing in a form-like web page after typing,
  * and (only with the Clipboard group on) a copied tracking number, date, address or error line.
+ * 5 (D76): the site's name in a browser tab and how long since the last scroll (`WEB_FACTS`).
  */
-export const PACT_VERSION = 4
+export const PACT_VERSION = 5
+
+/**
+ * The oldest accepted pact that keeps proactive mode on after an update. An acceptance from 4 on
+ * keeps working on the facts it named, and the facts added since stay off until the user accepts
+ * the new pact; anything older turns proactive mode off until then.
+ */
+export const PACT_KEEPS_FROM = 4
+
+/** The pact version that names `WEB_FACTS`. The sensor reads them only once this one is accepted. */
+export const WEB_FACTS_VERSION = 5
+
+/** The two facts pact 5 adds, in the pact's own words. Memory only, wiped like titles. */
+export const WEB_FACTS: readonly string[] = ['The site’s name, like medium.com. Never the address or the page.', 'How long since you last scrolled.']
+export const WEB_FACTS_KEPT = 'Kept in memory only, and forgotten with the rest.'
+
+/** The accepted pact names the site's name and scroll timing. */
+export function webFactsAllowed(s: Pick<ProactiveSettings, 'pactAcceptedAt' | 'pactVersion'>): boolean {
+  return s.pactAcceptedAt !== null && s.pactVersion >= WEB_FACTS_VERSION
+}
 
 const CATEGORIES = ['work', 'comms', 'distracting', 'meeting', 'agent', 'other'] as const
 const BUNDLE_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/
@@ -104,6 +125,12 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
           if (t.length < 2 || t.length > 64) return []
           rule.titleContains = t
         }
+        // A site of the user's own, like news.ycombinator.com: a bare host only, for browsers only.
+        if (r.domain !== undefined) {
+          const d = normaliseHost(r.domain)
+          if (d === null || d !== String(r.domain).trim().toLowerCase().replace(/\.+$/, '') || !BROWSERS.includes(r.bundleId)) return []
+          rule.domain = d
+        }
         return [rule]
       })
   }
@@ -126,17 +153,41 @@ export interface LedgerEntry {
 export interface DurableCounters {
   date: string
   shown: number
+  /** Health tips shown today: their own budget, apart from `shown` (D74). Missing: none. */
+  health?: number
 }
 
-export const EMPTY_COUNTERS: DurableCounters = { date: '', shown: 0 }
+export const EMPTY_COUNTERS: DurableCounters = { date: '', shown: 0, health: 0 }
+
+/**
+ * Health tips (a break) have their own small daily limit, so looking after yourself doesn't use
+ * up the tips for your work. "How often" at 0 still means none at all.
+ */
+export const HEALTH_PER_DAY = 4
+
+export function healthCap(perDay: number): number {
+  return perDay <= 0 ? 0 : HEALTH_PER_DAY
+}
+
+/** Health tips shown today, if the counters belong to today. */
+export function healthToday(c: DurableCounters, localDate: string): number {
+  return c.date === localDate ? (c.health ?? 0) : 0
+}
+
+/** Whether a tip draws from the health budget instead of the user's own. */
+export function usesHealthBudget(recipeId: string): boolean {
+  return groupOf(recipeId) === 'health'
+}
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export function parseCounters(v: unknown): DurableCounters {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const count = (x: unknown) => (typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 1000 ? x : 0)
   return {
     date: typeof o.date === 'string' && DATE_RE.test(o.date) ? o.date : '',
-    shown: typeof o.shown === 'number' && Number.isInteger(o.shown) && o.shown >= 0 && o.shown <= 1000 ? o.shown : 0,
+    shown: count(o.shown),
+    health: count(o.health),
   }
 }
 
@@ -163,6 +214,8 @@ export interface NudgeContext {
   focusActive?: boolean
   /** The front window's title names a study term. */
   studyTitle?: boolean
+  /** An agent is waiting on the user: a break or a welcome back gives way to it. */
+  agentWaiting?: boolean
 }
 
 /** Shown today, if the counters belong to today. */
@@ -199,7 +252,10 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   if (isResting(prefs, r.id, ctx.localDate)) return { ok: false, why: 'snoozed' }
   if (ctx.state === 'meeting' || ctx.state === 'away') return { ok: false, why: ctx.state }
   if (ctx.state === 'unknown' && r.when.on !== 'time') return { ok: false, why: 'unknown' }
-  const aboutDistraction = ctx.state === 'distracted' && r.when.on === 'state' && r.when.state === 'distracted'
+  // A comment about the distraction itself may show over a full-screen feed or video: that is where it is (D76: the feed trigger too).
+  const aboutDistraction = (ctx.state === 'distracted' && r.when.on === 'state' && r.when.state === 'distracted') || r.when.on === 'feed'
+  // An agent that needs the user comes first: a break or a welcome back waits (D74).
+  if (bubble && ctx.agentWaiting && (usesHealthBudget(r.id) || r.when.on === 'break_due' || r.when.on === 'returned')) return { ok: false, why: 'busy' }
   if ((ctx.fullScreen && !aboutDistraction) || ctx.desktopHeld || ctx.helperBusy || (loud && ctx.inCall) || (bubble && ctx.bubbleShowing)) return { ok: false, why: 'busy' }
   if (loud && !mine && signalOf(r) !== 'fact') {
     if (inQuietHours(ctx.localMinutes, s.quietHours)) return { ok: false, why: 'quiet_hours' }
@@ -208,7 +264,7 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
     if (ledger.some((e) => (e.outcome === 'later' || e.outcome === 'dismissed') && ctx.now - e.at < DISMISS_GRACE_MS)) return { ok: false, why: 'grace' }
   }
   if (loud && !mine && isWrongTime(prefs, r.id, ctx.localMinutes)) return { ok: false, why: 'wrong_time' }
-  if (bubble && !mine && shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs)) return { ok: false, why: 'budget' }
+  if (bubble && !mine && (usesHealthBudget(r.id) ? healthToday(counters, ctx.localDate) >= healthCap(s.perDay) : shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs))) return { ok: false, why: 'budget' }
   const last = [...ledger].reverse().find((e) => e.recipeId === r.id && (e.outcome === 'shown' || e.outcome === 'ran'))
   if (last && ctx.now - last.at < r.cooldownMin * 60_000) return { ok: false, why: 'cooldown' }
   return { ok: true }
@@ -240,7 +296,8 @@ export function pauseGate(heldAt: number, signal: SignalClass, s: { keyIdleS: nu
 export function recordOutcome(ledger: readonly LedgerEntry[], counters: DurableCounters, entry: LedgerEntry, localDate: string): { ledger: LedgerEntry[]; counters: DurableCounters } {
   const nextLedger = [...ledger, entry].slice(-500)
   if (entry.outcome !== 'shown') return { ledger: nextLedger, counters }
-  return { ledger: nextLedger, counters: counters.date === localDate ? { ...counters, shown: counters.shown + 1 } : { date: localDate, shown: 1 } }
+  const today = counters.date === localDate ? { date: localDate, shown: counters.shown, health: counters.health ?? 0 } : { date: localDate, shown: 0, health: 0 }
+  return { ledger: nextLedger, counters: usesHealthBudget(entry.recipeId) ? { ...today, health: today.health + 1 } : { ...today, shown: today.shown + 1 } }
 }
 
 /**
