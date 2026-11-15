@@ -27,6 +27,7 @@ import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
 import { RecipeCard } from './RecipeCard'
 import { SetupSteps } from './SetupSteps'
+import { PlanCard } from './PlanCard'
 import { RemoteToggle, missingPermissions, remoteAndContinue, remoteOn } from '../shared/RemoteToggle'
 import { helperWho } from '../shared/agent'
 import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
@@ -355,6 +356,7 @@ function ChatReady({ snap, session }: { snap: AppSnapshot; session: SessionView 
             <span>{session.ghost.message}</span>
           </div>
         )}
+        {showWorking && session.plan && <PlanCard plan={session.plan} />}
         {showWorking && session.steps.length > 0 && (
           <ol className="steplist" aria-label="What this agent has done">
             {session.stepsMore && <li className="steplist__more" aria-hidden="true">…</li>}

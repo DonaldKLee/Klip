@@ -294,6 +294,12 @@ export class Controller {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
       onProgress: (sid, msg) => this.onProgress(sid, msg),
       onResult: (sid, msg) => this.onResult(sid, msg),
+      onPlan: (sid, plan) => {
+        const t = this.sessions.get(sid)?.task
+        if (!t) return
+        t.plan = plan
+        this.emit()
+      },
       onAbort: (sid, reason) => this.abort(sid, reason),
       onCrew: (sid, msg) => this.onCrew(sid, msg),
       onRecipe: (sid, msg) => this.onRecipe(sid, msg),
@@ -779,7 +785,7 @@ export class Controller {
       const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.peekSpot(this.peek, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
       if (!s.task) return view
       const live = liveSteps(this.activity.filter((a) => a.taskId === s.task!.id))
-      return { ...view, steps: live.steps, stepsMore: live.more }
+      return { ...view, steps: live.steps, stepsMore: live.more, plan: s.task.plan ?? null }
     })
     // Whoever is on the desktop lines up along the edge, so nobody sits on anybody. A hidden
     // helper out only for a nudge pops out of the same edge.

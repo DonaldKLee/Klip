@@ -26,6 +26,7 @@ from .core.keys import has_line_break, parse_combo
 from .core.document import build_document, check_path, file_path_from_url
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
+from .core import plan as planning
 from .core.progress import ACTING_KINDS, Progress
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
 from .macos.interface import Desktop
@@ -114,6 +115,8 @@ class Actuator:
         self._work_app: AppInfo | None = None
         # Whether the last steps changed the screen, and what has been tried (core/progress.py).
         self.progress = Progress()
+        # The agent's own plan, shown to the user as a checklist (core/plan.py). Display only.
+        self.plan: planning.Plan | None = None
         self._pending_kind: object = None
 
     # ---- shared steps -----------------------------------------------------------
@@ -287,7 +290,7 @@ class Actuator:
             "more": "Only what is visible is listed. A ScrollArea shows how far along it is and which ways it can still move: scroll it by passing its element_id. To READ a long page or file, do not scroll: use read_page with all_text=true (web pages) or read_document (PDF, Word, text files in the front window). The instructions list more ways.",
             "elements": [e.to_model() for e in elements],
             # Did the last step work, and what next? Escalating advice when nothing has changed (core/progress.py).
-            "progress": self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None),
+            "progress": {**self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None), **self._plan_note()},
         }
         if not include_screenshot and len(elements) < THIN_TREE:
             # Text only is the default, so nothing is sent that the task does not need. Say how to get more when the tree is thin.
@@ -621,6 +624,41 @@ class Actuator:
         # Helpers may have used the desktop while we waited.
         self.snapshots.invalidate()
         return json.dumps(data, ensure_ascii=False)
+
+    def _plan_note(self) -> dict[str, Any]:
+        """The plan for a look's progress section. A finished plan is reported once, then dropped, so it can't leak into the next task."""
+        if self.plan is None:
+            return {}
+        note = {"plan": planning.summary(self.plan)}
+        if planning.finished(self.plan):
+            self.plan = None
+        return note
+
+    def set_plan(self, goal: Any, steps: Any, done_when: Any) -> str:
+        """Write the plan (or replace it). Klip shows it as a checklist; nothing here asks for approval."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        try:
+            plan = planning.make_plan(goal, steps, done_when, (self.plan.revision + 1) if self.plan else 1)
+        except planning.PlanError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        self.plan = plan
+        self.bridge.plan(planning.wire(plan))
+        return f"Plan saved. Step 1 of {len(plan.steps)}: {plan.steps[0].text}. Done when: {plan.done_when}"
+
+    def update_plan(self, step: Any, status: Any, note: Any = "") -> str:
+        """Mark one step. Returns where you are, and what to do if the plan is finished or blocked."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        if self.plan is None:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "There is no plan yet: call set_plan first")
+        try:
+            plan = planning.update_plan(self.plan, step, status, note)
+        except planning.PlanError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        self.plan = plan
+        self.bridge.plan(planning.wire(plan))
+        return json.dumps(planning.summary(plan), ensure_ascii=False, separators=(",", ":"))
 
     def propose_recipe(self, recipe: Any) -> str:
         """Propose a routine. Klip checks it, shows the user a card, and saves it only if

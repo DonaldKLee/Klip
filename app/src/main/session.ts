@@ -1,6 +1,7 @@
 /** One ghost: its identity, its agent CLI conversation, and the task it is running. */
 
 import type { CostumeId, HairId } from '@shared/achievements'
+import type { PlanView } from '@shared/plan'
 import { INITIAL_GHOST, reduceGhost, type GhostEvent, type GhostState } from '@shared/ghost-state'
 import type { LookId } from '@shared/ghosts'
 import type { ActivityItem, BackendId, ChatMessage, Point, SessionView } from '@shared/ipc'
@@ -68,6 +69,8 @@ export interface Task {
   offRecord?: boolean
   /** Notices a CLI that has gone quiet (it never ends the turn). */
   idle?: IdleWatch
+  /** The agent's own plan for this task, shown as a checklist. Display only. */
+  plan?: PlanView | null
 }
 
 /** What is persisted about a ghost between launches. */
@@ -198,6 +201,7 @@ export class Session {
       queued: this.queued.map((q) => q.text),
       steps: [],
       stepsMore: false,
+      plan: null,
       home,
       hidden: this.record.hidden === true,
       crewRole,

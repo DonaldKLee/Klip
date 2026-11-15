@@ -2,6 +2,7 @@
 
 import type { Progress } from './achievements'
 import type { CostumeId, HairId, ItemId } from './achievements'
+import type { PlanView } from './plan'
 import type { GhostState } from './ghost-state'
 import type { LookId, PeekEdge } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
@@ -198,6 +199,8 @@ export interface SessionView {
   steps: Array<{ id: string; text: string; state: 'done' | 'doing' | 'waiting' | 'failed' }>
   /** Earlier steps of that task were left out of `steps`. */
   stepsMore: boolean
+  /** The agent's plan for the running task, as a checklist; null when it has none. */
+  plan: PlanView | null
   /** Where the ghost rests, in overlay coordinates: its spot in the docked corner. */
   home: Point
   /** Not on the desktop: every helper but the first starts this way. It still shows while using the mouse or asking. */

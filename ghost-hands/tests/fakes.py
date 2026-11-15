@@ -186,6 +186,7 @@ class FakeBridge:
         self.previews: list[str | None] = []
         self.results: list[tuple] = []
         self.progress_events: list[tuple] = []
+        self.plans: list[dict] = []
         self._abort = threading.Event()
 
     def ensure_connected(self):
@@ -200,6 +201,10 @@ class FakeBridge:
         rid = f"r{len(self.requests)}"
         detail = "Saved.md" if action.get("kind") == "save" else ""
         return rid, Decision(self.decision == "allow", self.reason, detail)
+
+    def plan(self, plan):
+        self.ensure_connected()
+        self.plans.append(plan)
 
     def progress(self, request_id, phase, data=None):
         self.progress_events.append((request_id, phase, data))
