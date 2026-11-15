@@ -57,6 +57,14 @@ class RawElement:
 
 
 @dataclass(frozen=True)
+class TextHit:
+    """Where some words are on screen. `exact` is False when macOS gave only the whole element, not the words."""
+
+    rect: Rect
+    exact: bool
+
+
+@dataclass(frozen=True)
 class Element:
     id: str
     role: str

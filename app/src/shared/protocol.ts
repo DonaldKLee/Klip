@@ -1,3 +1,5 @@
+import { parsePlan, type PlanView } from './plan'
+import { parseDoodle, type DoodleMessage } from './doodle'
 import { MAX_NOTE_BYTES, MAX_NOTE_TITLE_CHARS, noteBytes } from './notes'
 import { parseScan, type ScanState } from './scan'
 
@@ -92,6 +94,10 @@ export type InboundMessage =
   | { type: 'crew.request'; id: string; request: CrewRequest }
   /** A routine the agent proposes with propose_recipe. Checked field by field by parseProposal. */
   | { type: 'recipe.propose'; id: string; recipe: Record<string, unknown> }
+  /** The agent's plan (set_plan, update_plan): display only, a checklist in the chat. Checked whole by parsePlan. */
+  | { type: 'plan.update'; plan: PlanView }
+  /** Marks to draw on the screen (doodle mode), or null to clear them. Display only. Checked whole by parseDoodle. */
+  | { type: 'doodle.update'; doodle: DoodleMessage | null }
   /**
    * Claude Code's permission prompt (D65): ghost-hands' permission tool asks whether the agent may
    * call `tool` (a `mcp__klip-…` name) with `input`. `input` is the JSON text, cut to MAX_MCP_INPUT_CHARS;
@@ -299,7 +305,7 @@ function parsePreview(o: Obj, action: Action): string | null {
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
-    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'mcp.permission'] as const)
+    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'plan.update', 'doodle.update', 'mcp.permission'] as const)
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
@@ -333,6 +339,17 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
         const recipe = obj(o.recipe, 'recipe')
         if (JSON.stringify(recipe).length > MAX_RECIPE_BYTES) throw new Invalid('recipe is too big')
         return { ok: true, value: { type, id: id(o), recipe } }
+      }
+      case 'plan.update': {
+        const plan = parsePlan(o.plan)
+        if (plan === null) throw new Invalid('plan is not valid')
+        return { ok: true, value: { type, plan } }
+      }
+      case 'doodle.update': {
+        if (o.doodle === null) return { ok: true, value: { type, doodle: null } }
+        const doodle = parseDoodle(o.doodle)
+        if (doodle === null) throw new Invalid('doodle is not valid')
+        return { ok: true, value: { type, doodle } }
       }
       case 'mcp.permission': {
         const toolUseId = o.toolUseId === undefined || o.toolUseId === null ? null : str(o, 'toolUseId', 128)

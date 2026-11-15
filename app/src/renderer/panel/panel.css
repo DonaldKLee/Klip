@@ -4400,6 +4400,66 @@
   color: var(--danger-text);
 }
 
+/* The agent's plan: a checklist with what "done" means. Display only. */
+.plan {
+  margin: var(--space-2) 0 var(--space-2) 28px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+.plan__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  color: var(--text-1);
+  font-weight: 600;
+}
+.plan__count {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.plan__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan__step {
+  display: flex;
+  gap: var(--space-2);
+  padding: 1px 0;
+}
+.plan__mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  color: var(--text-3);
+}
+.plan__step[data-status='doing'] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.plan__step[data-status='doing'] .plan__mark {
+  color: var(--accent-text, var(--text-1));
+}
+.plan__step[data-status='done'] .plan__mark {
+  color: var(--success-text, var(--text-2));
+}
+.plan__step[data-status='skipped'] {
+  text-decoration: line-through;
+}
+.plan__step[data-status='blocked'] {
+  color: var(--danger-text);
+}
+.plan__done {
+  margin: var(--space-1) 0 0;
+  color: var(--text-3);
+}
+
 /* The composer's "+" menu: Remote control and Team up. */
 .composer__more {
   position: relative;

@@ -5,8 +5,10 @@
  * items, and more progress never takes one away. Items unlocked or bought under older
  * rules stay unlocked.
  */
-export type CostumeId = 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
-export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves'
+export type CostumeId =
+  | 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
+  | 'baseball-cap' | 'laptop' | 'lab-coat' | 'suit' | 'mustache' | 'santa-hat' | 'antlers' | 'xmas-lights' | 'candy-cane'
+export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves' | 'middle-perm' | 'afro' | 'sprout'
 export type ItemId = CostumeId | HairId
 
 /** What counts toward milestones. Only counts; never task content. */
@@ -24,9 +26,17 @@ export interface Progress {
   declined: number
   /** Most helpers you've had at once. */
   helpers: number
+  /** Routines you have saved (the most at one time). */
+  routinesMade: number
+  /** Routine and Scheduled runs that finished. */
+  routineRuns: number
+  /** Times you turned a Scheduled routine on. */
+  scheduledOn: number
+  /** Habit offers you said yes to. */
+  habitsAccepted: number
 }
 
-export const NO_PROGRESS: Progress = { tasks: 0, desktopTasks: 0, screenQuestions: 0, mostApps: 0, approved: 0, declined: 0, helpers: 0 }
+export const NO_PROGRESS: Progress = { tasks: 0, desktopTasks: 0, screenQuestions: 0, mostApps: 0, approved: 0, declined: 0, helpers: 0, routinesMade: 0, routineRuns: 0, scheduledOn: 0, habitsAccepted: 0 }
 
 type Counter = keyof Progress
 
@@ -56,6 +66,15 @@ export const COSTUMES: readonly Item<CostumeId>[] = [
   { id: 'horns', kind: 'costume', name: 'Little horns', blurb: 'Mostly harmless.', count: 'tasks', need: 25, hint: 'Finish 25 tasks' },
   { id: 'halo', kind: 'costume', name: 'Halo', blurb: 'Never once skipped an approval.', count: 'tasks', need: 50, hint: 'Finish 50 tasks' },
   { id: 'crown', kind: 'costume', name: 'Crown', blurb: 'Ruler of the desktop.', count: 'helpers', need: 5, hint: 'Have 5 agents' },
+  { id: 'baseball-cap', kind: 'costume', name: 'Baseball cap', blurb: 'Brim forward, ready to work.', count: 'desktopTasks', need: 3, hint: 'Let agents use your Mac 3 times' },
+  { id: 'mustache', kind: 'costume', name: 'Mustache', blurb: 'Distinguished. Mostly.', count: 'approved', need: 5, hint: 'Approve 5 important steps' },
+  { id: 'laptop', kind: 'costume', name: 'Laptop', blurb: 'Brought its own work.', count: 'routineRuns', need: 1, hint: 'Run a Routine' },
+  { id: 'santa-hat', kind: 'costume', name: 'Santa hat', blurb: 'Making a list of tasks.', count: 'tasks', need: 6, hint: 'Finish 6 tasks' },
+  { id: 'antlers', kind: 'costume', name: 'Reindeer antlers', blurb: 'Pulls the whole inbox.', count: 'tasks', need: 15, hint: 'Finish 15 tasks' },
+  { id: 'candy-cane', kind: 'costume', name: 'Candy cane', blurb: 'Sweet, striped, slightly sticky.', count: 'approved', need: 25, hint: 'Approve 25 important steps' },
+  { id: 'xmas-lights', kind: 'costume', name: 'Christmas lights', blurb: 'Blinks when it has an idea.', count: 'routinesMade', need: 2, hint: 'Save 2 Routines' },
+  { id: 'lab-coat', kind: 'costume', name: 'Lab coat', blurb: 'For serious screen science.', count: 'screenQuestions', need: 15, hint: 'Ask about your screen 15 times' },
+  { id: 'suit', kind: 'costume', name: 'Suit', blurb: 'Business casual, mostly business.', count: 'scheduledOn', need: 1, hint: 'Turn on a Scheduled routine' },
 ]
 
 export const HAIRSTYLES: readonly Item<HairId>[] = [
@@ -65,6 +84,9 @@ export const HAIRSTYLES: readonly Item<HairId>[] = [
   { id: 'space-buns', kind: 'hair', name: 'Space buns', blurb: 'Two buns, zero gravity.', count: 'screenQuestions', need: 5, hint: 'Ask about your screen 5 times' },
   { id: 'mohawk', kind: 'hair', name: 'Mohawk', blurb: 'Punk spirit.', count: 'desktopTasks', need: 10, hint: 'Let agents use your Mac 10 times' },
   { id: 'long-waves', kind: 'hair', name: 'Long waves', blurb: 'Floats on its own breeze.', count: 'tasks', need: 20, hint: 'Finish 20 tasks' },
+  { id: 'middle-perm', kind: 'hair', name: 'Middle-part perm', blurb: 'Curtains, with curl.', count: 'routinesMade', need: 1, hint: 'Save your first Routine' },
+  { id: 'afro', kind: 'hair', name: 'Afro', blurb: 'Big, round and proud.', count: 'routineRuns', need: 5, hint: 'Run Routines 5 times' },
+  { id: 'sprout', kind: 'hair', name: 'Sprout', blurb: 'Grows when you build a habit.', count: 'habitsAccepted', need: 1, hint: 'Say yes to a habit offer' },
 ]
 
 export const ITEMS: readonly Item[] = [...COSTUMES, ...HAIRSTYLES]
@@ -107,7 +129,7 @@ export function parseProgress(v: unknown): Progress {
 }
 
 /** Progress after a finished task. Each count only ever grows. */
-export function afterTask(p: Progress, t: { outcome: 'ok' | 'error' | 'cancelled'; desktop: boolean; screenQuestion: boolean; apps: number; approved: number; declined: number }): Progress {
+export function afterTask(p: Progress, t: { outcome: 'ok' | 'error' | 'cancelled'; desktop: boolean; screenQuestion: boolean; apps: number; approved: number; declined: number; routine?: boolean }): Progress {
   const ok = t.outcome === 'ok'
   return {
     ...p,
@@ -117,5 +139,6 @@ export function afterTask(p: Progress, t: { outcome: 'ok' | 'error' | 'cancelled
     mostApps: ok ? Math.max(p.mostApps, t.apps) : p.mostApps,
     approved: p.approved + Math.max(0, t.approved),
     declined: p.declined + Math.max(0, t.declined),
+    routineRuns: p.routineRuns + (ok && t.routine === true ? 1 : 0),
   }
 }

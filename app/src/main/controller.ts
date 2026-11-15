@@ -19,7 +19,7 @@ import { ambientAllowed } from '@shared/ambient'
 import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { anyScanning } from '@shared/scan'
-import { MAX_GHOSTS, withoutGuide, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
+import { KLIP_NAME, MAX_GHOSTS, withPrimary, withoutGuide, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
 import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
 import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
@@ -50,6 +50,8 @@ import { CH } from './channels'
 import { DictationHost } from './dictation'
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
+import { showPrompt, NEXT_STEP_TEXT } from '@shared/show'
+import { alive, describeHeldNotes, forCall, describeMarks, POINTER_TTL_MS, withoutDismissed, type Dismissed, type DoodleMessage } from '@shared/doodle'
 import { OWN_ESCAPE_INFLIGHT_MS, OWN_ESCAPE_MS, isOwnEscape, pressesEscape } from './lease'
 import { SaySpeaker, listVoices } from './speak'
 import { locateUv, probe, serverSpec } from './ghost-hands'
@@ -269,6 +271,7 @@ export class Controller {
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
     this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
+    this.doodleCalls = this.store.get<unknown>('doodleCalls', false) === true
     this.localPrefs = parseLocalPrefs(this.store.get<unknown>('localModels', null))
     this.localDefault = this.store.get<unknown>('localDefault', false) === true
     // Ask once at start-up, without waiting: a task that starts before the answer simply uses the AI app.
@@ -294,6 +297,13 @@ export class Controller {
       onRequest: (sid, msg) => this.onRequest(sid, msg),
       onProgress: (sid, msg) => this.onProgress(sid, msg),
       onResult: (sid, msg) => this.onResult(sid, msg),
+      onPlan: (sid, plan) => {
+        const t = this.sessions.get(sid)?.task
+        if (!t) return
+        t.plan = plan
+        this.emit()
+      },
+      onDoodle: (sid, doodle) => this.showDoodle(sid, doodle),
       onAbort: (sid, reason) => this.abort(sid, reason),
       onCrew: (sid, msg) => this.onCrew(sid, msg),
       onRecipe: (sid, msg) => this.onRecipe(sid, msg),
@@ -341,7 +351,7 @@ export class Controller {
       { listen: (options) => void this.dictation.start(options, 'wake'), cancel: () => this.dictation.cancel('wake') },
       {
         target: () => {
-          const s = this.selected()
+          const s = this.main() // "Hey Klip" always goes to Klip, whichever agent is open
           return s ? { id: s.id, remoteOn: s.record.lookOnly !== true } : null
         },
         send: (id, text, options) => this.sendPrompt(id, text, options),
@@ -394,6 +404,7 @@ export class Controller {
     this.proactive = new ProactiveService({
       store: this.store,
       habits: this.habits,
+      onHabitAccepted: () => this.bump((p) => ({ ...p, habitsAccepted: p.habitsAccepted + 1 })),
       routineFiles: this.routineFiles,
       signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
       steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
@@ -455,7 +466,8 @@ export class Controller {
     const dock = this.store.get<unknown>('dock', null)
     // Before ghosts docked, each wandered from its own spot. Once: only the first stays out,
     // in the corner it was nearest.
-    const records = isDock(dock) ? saved : saved.map((r, i) => ({ ...r, hidden: i > 0 }))
+    // Klip, the primary agent, is always first (D78); an older install's first agent becomes it.
+    const records = withPrimary(isDock(dock) ? saved : saved.map((r, i) => ({ ...r, hidden: i > 0 })))
     if (isDock(dock)) this.dock = dock
     else {
       const was = saved[0]?.home
@@ -464,7 +476,7 @@ export class Controller {
     }
     for (const r of records) this.addSession(r)
     this.looks = rememberLooks(this.looks, records)
-    if (records.length && !isDock(dock)) this.saveSessions()
+    if (records.length && (!isDock(dock) || records.some((r, i) => r !== saved[i]))) this.saveSessions()
     if (this.sessions.size === 0) {
       const first = this.createGhost(false)
       // Messages from before multiple ghosts existed belong to the first ghost.
@@ -575,6 +587,116 @@ export class Controller {
     this.store.set('looks', this.looks)
   }
 
+  // ---- doodle mode (display only) --------------------------------------------
+
+  private doodle: { msg: DoodleMessage; at: number } | null = null
+  private doodleTimer: ReturnType<typeof setTimeout> | null = null
+
+  private dismissed: Dismissed | null = null
+  /** The agent that drew the current marks, for the Next button. */
+  private doodleBy: string | null = null
+  private doodleCalls = false
+
+  /**
+   * Marks from the agent, already checked whole. A new set (new window id) is announced in the chat and
+   * starts its 30-second timer. The same set sent again (re-placed after a scroll) keeps its timer, and
+   * never brings back what the user removed. Pointer marks fade after POINTER_TTL_MS; notes stay until closed.
+   */
+  private showDoodle(sessionId: string, incoming: DoodleMessage | null): void {
+    const known = incoming !== null && (this.doodle?.msg.windowId === incoming.windowId || this.dismissed?.windowId === incoming.windowId)
+    const sameSet = known && this.doodle !== null
+    if (incoming && !known) this.dismissed = null
+    const whole = withoutDismissed(incoming, this.dismissed)
+    if (incoming && !known) this.doodleBy = sessionId
+    // During a call the notes' words go to the chat, not the screen, unless the user allowed them.
+    const { shown, held } = whole ? forCall(whole, this.doodleCalls) : { shown: null, held: [] }
+    if (!known && this.doodleTimer) {
+      clearTimeout(this.doodleTimer)
+      this.doodleTimer = null
+    }
+    if (whole && !known) {
+      const s = this.sessions.get(sessionId)
+      if (s) {
+        this.addMessage(s, 'system', describeMarks(whole))
+        if (held.length > 0) this.addMessage(s, 'system', describeHeldNotes(held))
+      }
+    }
+    if (!shown) {
+      if (!incoming) this.dismissed = null
+      if (this.doodleTimer) clearTimeout(this.doodleTimer)
+      this.doodleTimer = null
+      this.doodle = null
+      this.syncDoodleEscape()
+      this.emit()
+      return
+    }
+    this.doodle = { msg: shown, at: sameSet ? this.doodle!.at : Date.now() }
+    if (!sameSet && shown.marks.some((m) => m.kind !== 'note')) {
+      this.doodleTimer = setTimeout(() => {
+        if (!this.doodle) return
+        const marks = alive(this.doodle.msg.marks, POINTER_TTL_MS)
+        this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
+        this.doodleTimer = null
+        this.syncDoodleEscape()
+        this.emit()
+      }, POINTER_TTL_MS)
+    }
+    this.syncDoodleEscape()
+    this.emit()
+  }
+
+  setDoodleCalls(on: unknown): void {
+    if (typeof on !== 'boolean') return
+    this.doodleCalls = on
+    this.store.set('doodleCalls', on)
+    this.emit()
+  }
+
+  /** Whether marks that fade are on screen: the only time Esc clears them. */
+  private hasPointerMarks(): boolean {
+    return this.doodle !== null && this.doodle.msg.marks.some((m) => m.kind !== 'note')
+  }
+
+  /**
+   * Esc clears fading marks, but only while they are on screen (at most 30 seconds): holding Esc longer would
+   * take the key from every other app. The doodle bar says so. A running task keeps Esc for itself (stop).
+   */
+  private syncDoodleEscape(): void {
+    const wanted = this.hasPointerMarks() || this.desktopHolderId !== null || this.paused !== null
+    if (wanted && !this.escapeRegistered) this.registerEscape()
+    else if (!wanted && this.escapeRegistered) {
+      globalShortcut.unregister('Escape')
+      this.escapeRegistered = false
+    }
+  }
+
+  /** The Next button: ask the agent that drew the route to mark the next step. Same door as typing. */
+  markNext(): void {
+    const id = this.doodleBy && this.sessions.has(this.doodleBy) ? this.doodleBy : this.main()?.id
+    if (id) this.sendPrompt(id, NEXT_STEP_TEXT, { show: true })
+  }
+
+  clearDoodles(): void {
+    if (!this.doodle) return
+    this.dismissed = { windowId: this.doodle.msg.windowId, ids: [], all: true }
+    this.doodle = null
+    if (this.doodleTimer) clearTimeout(this.doodleTimer)
+    this.doodleTimer = null
+    this.syncDoodleEscape()
+    this.emit()
+  }
+
+  removeMark(markId: unknown): void {
+    if (typeof markId !== 'string' || !this.doodle) return
+    const windowId = this.doodle.msg.windowId
+    const ids = [...(this.dismissed?.windowId === windowId ? this.dismissed.ids : []), markId]
+    this.dismissed = { windowId, ids, all: false }
+    const marks = this.doodle.msg.marks.filter((m) => m.id !== markId)
+    this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
+    this.syncDoodleEscape()
+    this.emit()
+  }
+
   private selected(): Session | null {
     return this.selectedId ? (this.sessions.get(this.selectedId) ?? null) : null
   }
@@ -593,7 +715,8 @@ export class Controller {
       ? { ...remembered, template: t.id, role: t.role, personality: { pace: t.pace, traits: [...t.traits] }, ask: t.ask, lookOnly: t.lookOnly || isNew, model: null }
       : { ...remembered, lookOnly: remembered.lookOnly || isNew }
     // Only the first helper floats on the desktop until the user shows another.
-    const s = this.addSession({ id: randomUUID(), ...identity, hidden: this.sessions.size > 0, createdAt: Date.now() })
+    const first = this.sessions.size === 0
+    const s = this.addSession({ id: randomUUID(), ...identity, ...(first ? { name: KLIP_NAME, primary: true } : {}), hidden: this.sessions.size > 0, createdAt: Date.now() })
     if (this.isReady()) s.reduce({ type: 'backend.ready' })
     else s.reduce({ type: 'backend.offline', message: SETUP_MESSAGE })
     this.saveSessions()
@@ -609,7 +732,7 @@ export class Controller {
   closeGhost(id: unknown): void {
     if (typeof id !== 'string') return
     const s = this.sessions.get(id)
-    if (!s || this.sessions.size <= 1) return
+    if (!s || this.sessions.size <= 1 || s.record.primary) return
     if (s.task) this.abort(id, 'stop_button')
     this.releaseDesktop(id)
     s.dispose()
@@ -643,6 +766,7 @@ export class Controller {
   reorderGhosts(raw: unknown): void {
     if (!Array.isArray(raw) || raw.length !== this.sessions.size || new Set(raw).size !== raw.length) return
     if (!raw.every((id) => typeof id === 'string' && this.sessions.has(id))) return
+    if (this.sessions.get(raw[0] as string)?.record.primary !== true) return // Klip stays first
     const before = this.main()
     const ordered = (raw as string[]).map((id) => this.sessions.get(id)!)
     this.sessions = new Map(ordered.map((s) => [s.id, s]))
@@ -701,6 +825,7 @@ export class Controller {
         if (!r.ok) this.windows.showPanel(true, 'settings')
       },
       wipeProactive: () => this.proactive.wipe('user'),
+      clearDoodles: () => this.clearDoodles(),
       quit: () => app.quit(),
     })
     this.menuBar.create()
@@ -778,7 +903,7 @@ export class Controller {
       const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.peekSpot(this.peek, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
       if (!s.task) return view
       const live = liveSteps(this.activity.filter((a) => a.taskId === s.task!.id))
-      return { ...view, steps: live.steps, stepsMore: live.more }
+      return { ...view, steps: live.steps, stepsMore: live.more, plan: s.task.plan ?? null }
     })
     // Whoever is on the desktop lines up along the edge, so nobody sits on anybody. A hidden
     // helper out only for a nudge pops out of the same edge.
@@ -803,6 +928,8 @@ export class Controller {
       remoteNoticeSeen: this.remoteNoticeSeen,
       local: this.localView(),
       allHidden: this.allHidden,
+      doodle: this.doodle?.msg ?? null,
+      doodleCalls: this.doodleCalls,
       labs: this.labs,
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
@@ -1242,6 +1369,10 @@ export class Controller {
       this.startTask(s, text, leadPrompt(text, free), { crew: true, attachments })
       return
     }
+    if (o.show === true) {
+      this.startTask(s, text, showPrompt(text), { attachments })
+      return
+    }
     this.startTask(s, text, text, { attachments, skills: true })
   }
 
@@ -1418,7 +1549,7 @@ export class Controller {
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
     // The task used some of the limit: check again in a minute.
     if (s.backendId) this.usage.afterTask(s.backendId)
-    this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined }))
+    this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined, routine: this.routineTasks.delete(task.id) }))
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
     this.emit(true)
@@ -1471,7 +1602,10 @@ export class Controller {
     const started = task !== null
     if (!started) this.chatAfterLook.delete(s.id)
     // A Routine or Scheduled run, for habit memory: when, why and where, never what it says.
-    else if (opts.run) this.habits.startRun(task.id, opts.run.routine, opts.run.why)
+    else if (opts.run) {
+      this.habits.startRun(task.id, opts.run.routine, opts.run.why)
+      this.routineTasks.add(task.id)
+    }
     return started
   }
 
@@ -1616,7 +1750,7 @@ export class Controller {
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || typeof raw !== 'string') return { ok: false, error: 'That agent is gone.' }
-    const result = validateName(raw, s.record.look, this.looks)
+    const result = validateName(raw, s.record.look, this.looks, s.record.primary === true)
     if (!result.ok) return result
     if (result.name !== s.record.name) {
       s.renamedFrom = s.renamedFrom ?? s.record.name
@@ -1726,7 +1860,7 @@ export class Controller {
     this.pauseTimer = null
     for (const s of this.sessions.values()) if (s.task) s.task.startedAt += away
     for (const release of [...this.pauseWaiters]) release()
-    if (!this.desktopHolderId && this.escapeRegistered) {
+    if (!this.desktopHolderId && this.escapeRegistered && !this.hasPointerMarks()) {
       globalShortcut.unregister('Escape')
       this.escapeRegistered = false
     }
@@ -1989,7 +2123,11 @@ export class Controller {
         const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
         // The agent's own Esc press is not the user's.
         if (holder?.task && isOwnEscape(Date.now(), holder.task.ownEscapeUntil)) return
-        if (!holder?.task && !this.paused) return
+        if (!holder?.task && !this.paused) {
+          // Nothing is running: Esc only clears the marks Klip drew.
+          if (this.hasPointerMarks()) this.clearDoodles()
+          return
+        }
         this.proactive.onKlipUse('stop', 'short')
         this.stopAll('user_key')
       })
@@ -2003,7 +2141,7 @@ export class Controller {
   private releaseDesktop(sessionId: string): void {
     if (this.desktopHolderId !== sessionId) return
     this.desktopHolderId = null
-    if (this.escapeRegistered && !this.paused) {
+    if (this.escapeRegistered && !this.paused && !this.hasPointerMarks()) {
       globalShortcut.unregister('Escape')
       this.escapeRegistered = false
     }
@@ -2017,6 +2155,14 @@ export class Controller {
   }
 
   /** Save new progress, unlock what it earned, and tell the helper's chat once. */
+  /** Tasks started as a Routine or Scheduled run, for the Style unlocks. */
+  private routineTasks = new Set<string>()
+
+  /** One of the Style counters went up (a Routine saved, a Scheduled routine turned on, a habit accepted). */
+  private bump(change: (p: Progress) => Progress): void {
+    this.advance(null, change(this.progress))
+  }
+
   private advance(s: Session | null, next: Progress): void {
     this.progress = next
     this.store.set('progress', next)
@@ -2294,12 +2440,16 @@ export class Controller {
   /** Approve the text the user is looking at; refused if the file on disk is different. `enable` null keeps it on or off as it was. */
   approveRoutineFile(id: unknown, seen: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
     if (typeof id !== 'string' || typeof seen !== 'string' || (enable !== null && typeof enable !== 'boolean')) return { ok: false, error: 'Unknown scheduled routine.' }
-    return this.routineFiles.approve(id, seen, enable)
+    const r = this.routineFiles.approve(id, seen, enable)
+    if (r.ok && enable === true) this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
+    return r
   }
 
   setRoutineFileEnabled(id: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
     if (typeof id !== 'string' || typeof on !== 'boolean') return { ok: false, error: 'Unknown scheduled routine.' }
-    return this.routineFiles.setEnabled(id, on)
+    const r = this.routineFiles.setEnabled(id, on)
+    if (r.ok && on === true) this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
+    return r
   }
 
   /** Delete a routine file: to the Trash, with its approval forgotten. Only the user's click gets here. */
@@ -2347,6 +2497,7 @@ export class Controller {
   saveRoutineFile(id: unknown, text: unknown, then: unknown): { ok: true; id: string } | { ok: false; error: string } {
     if ((id !== null && typeof id !== 'string') || typeof text !== 'string' || (then !== 'save' && then !== 'turn_on' && then !== 'test')) return { ok: false, error: 'Unknown scheduled routine.' }
     const done = this.routineFiles.apply(id, text, then)
+    if (done.ok && then === 'turn_on') this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
     if (!done.ok || then !== 'test') return done
     const run = this.runRoutineFile(done.id, '')
     return run.ok ? done : run
@@ -2368,7 +2519,9 @@ export class Controller {
   /** Save from Klip's editor. The saved text is approved: the user wrote or read it there. */
   saveActionFile(id: unknown, text: unknown): { ok: true; id: string } | { ok: false; error: string } {
     if ((id !== null && typeof id !== 'string') || typeof text !== 'string') return { ok: false, error: 'Unknown routine.' }
-    return this.actionFiles.save(id, text)
+    const r = this.actionFiles.save(id, text)
+    if (r.ok) this.bump((p) => ({ ...p, routinesMade: Math.max(p.routinesMade, this.actionFiles.views().filter((v) => v.status !== 'invalid').length) }))
+    return r
   }
 
   /** Approve the text the user is looking at; refused if the file on disk is different. */

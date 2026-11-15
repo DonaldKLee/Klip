@@ -99,15 +99,39 @@ export function changeLook(remembered: RememberedLooks, from: LookId, to: LookId
 
 export const MAX_NAME_LENGTH = 24
 
+/** The first agent is always called this. It can't be renamed or closed, and "Hey Klip" goes to it (D78). */
+export const KLIP_NAME = 'Klip'
+
+/**
+ * The saved records with exactly one primary agent (Klip), and it first. Nothing marked: the first
+ * record becomes Klip (an older install's oldest agent). Several marked: the first of them keeps it.
+ * Other agents named Klip get a free Halloween name, so the name stays Klip's alone.
+ */
+export function withPrimary<T extends { name: string; look: LookId; primary?: boolean }>(records: readonly T[]): T[] {
+  if (records.length === 0) return []
+  const at = Math.max(0, records.findIndex((r) => r.primary === true))
+  const taken = new Set(records.map((r) => r.name.toLocaleLowerCase()))
+  const free = HALLOWEEN_NAMES.filter((n) => !taken.has(n.toLocaleLowerCase()))
+  const out = records.map((r, i) => {
+    if (i === at) return { ...r, name: KLIP_NAME, primary: true }
+    const { primary: _drop, ...rest } = r
+    return (rest.name.toLocaleLowerCase() === KLIP_NAME.toLocaleLowerCase() ? { ...rest, name: free.shift() ?? `Ghost ${i + 1}` } : rest) as T
+  })
+  const [first] = out.splice(at, 1)
+  return [first!, ...out]
+}
+
 /**
  * Check a name the user typed. Trims and collapses spaces; rejects empty, too long,
  * control characters, and any name another color already has (case-insensitive).
  */
-export function validateName(raw: string, look: LookId, remembered: RememberedLooks): { ok: true; name: string } | { ok: false; error: string } {
+export function validateName(raw: string, look: LookId, remembered: RememberedLooks, primary = false): { ok: true; name: string } | { ok: false; error: string } {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(raw)) return { ok: false, error: 'Names can’t contain line breaks or control characters.' }
   const name = raw.trim().replace(/\s+/g, ' ')
   if (!name) return { ok: false, error: 'Give your agent a name.' }
+  if (primary) return { ok: false, error: `${KLIP_NAME} keeps its name.` }
+  if (name.toLocaleLowerCase() === KLIP_NAME.toLocaleLowerCase()) return { ok: false, error: `${KLIP_NAME} is the first agent’s name.` }
   if ([...name].length > MAX_NAME_LENGTH) return { ok: false, error: `Keep it to ${MAX_NAME_LENGTH} characters or fewer.` }
   const clash = (Object.entries(remembered) as [LookId, Identity][]).find(([l, id]) => l !== look && id.name.toLocaleLowerCase() === name.toLocaleLowerCase())
   if (clash) return { ok: false, error: `${clash[1].name} is already another agent’s name.` }

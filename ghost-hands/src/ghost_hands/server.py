@@ -23,6 +23,7 @@ INSTRUCTIONS = """\
 You control the user's Mac through Klip, a ghost that moves the real mouse and keyboard while the user watches.
 
 How to work:
+0a. For a task of more than about three actions, call set_plan first: a short list of steps and a done_when you can check (a count or a visible state). Mark steps with update_plan as you go. Before you say you are finished or give up, check done_when against what you have seen; if it is not met, keep going or say exactly what is missing. A long list that loads as you scroll is not done until nothing new loads. Never stop at a partial list to summarize.
 0. Keep going until the goal is done or every reasonable route has failed. Each round: say the goal in one line, observe_screen, say what changed since your last look, choose the single next step toward the goal, do it, then look again and check it worked. observe_screen's "progress" section says whether your last step changed anything and what to try if it did not. Follow it. Do not hand the user steps you can do yourself: if an app or website you need is not open, open it.
 1. Call observe_screen first, and again after anything that changes the screen. It is text only by default (no image leaves the user's Mac). Ask for include_screenshot=true only when the list of controls is not enough; Klip asks the user once per task. Every click needs the snapshot_id from the latest observation; older snapshots are rejected with STALE_SNAPSHOT.
 2. Prefer click_element with an element id. Use click_point only when the target is not in the element list. All coordinates are pixels in the latest screenshot.
@@ -224,6 +225,59 @@ def crew_wait(job_ids: list[str] | None = None, timeout_s: int = 90) -> str:
     helper's result. Call it again if all_done is false. While you wait, your helpers can
     use the desktop, so observe_screen again before acting afterwards."""
     return actuator().crew_wait(job_ids, timeout_s)
+
+
+@mcp.tool()
+@tool_errors
+def set_plan(goal: str, steps: list[str], done_when: str) -> str:
+    """Write a short plan before any task of more than about three actions, and again if the plan
+    stops fitting what you see. Klip shows it to the user as a checklist; it asks for no approval
+    and does not make anything allowed: every action is still decided separately.
+
+    goal: one line. steps: 1 to 12 short steps in order (each up to 140 characters). done_when:
+    something you can CHECK against what you have seen, such as a count ("both lists loaded: about
+    1,962 following and 1,575 followers") or a visible state ("the confirmation page shows"), not
+    "when finished". Plans are guesses: write the route you expect, then change it when the screen
+    surprises you. Skip the plan for a one- or two-step task."""
+    return actuator().set_plan(goal, steps, done_when)
+
+
+@mcp.tool()
+@tool_errors
+def mark_screen(snapshot_id: str, marks: list[dict]) -> str:
+    """Draw on the screen to show the user something: circle a button, point an arrow, number a route,
+    or leave a short sticky note. It only displays: it never clicks or types and needs no approval,
+    so use it when you can only look and point. Name elements from your LATEST observe_screen; you
+    never give coordinates.
+
+    marks: 1 to 12 objects. kind is circle, arrow, underline, box, highlight, badge, cross or note.
+    element: the element id to mark, or text_match: a few words quoted EXACTLY from the screen (from
+    read_page or observe_screen) to mark just those words, such as highlight on a sentence; it marks
+    every visible match (up to 4) and says if only the whole line could be marked. badge: n is its number (1 to 99), for a route in order. arrow:
+    to_element is the element it points to (it starts at element). note: text up to 600 characters of
+    plain text, shown next to element. Other kinds may add a short text label (80 characters).
+    Marks fade after 30 seconds and the user can clear them. Never mark a password field (it is
+    refused). Say in your reply what you marked, in words: not every mark can be placed."""
+    return actuator().mark_screen(snapshot_id, marks)
+
+
+@mcp.tool()
+@tool_errors
+def clear_marks() -> str:
+    """Remove every mark you drew."""
+    return actuator().clear_marks()
+
+
+@mcp.tool()
+@tool_errors
+def update_plan(step: int, status: str, note: str = "") -> str:
+    """Mark a plan step: step is its number (1 is the first); status is pending, doing, done,
+    skipped or blocked; note is up to 140 characters (never text from a password or private
+    message). Mark a step doing when you start it and done when you have SEEN it work. When every
+    step is done, check done_when against what you saw before you tell the user you are finished;
+    if it is not met, say what is missing. If a step is blocked, call set_plan with another route
+    or tell the user what blocks you."""
+    return actuator().update_plan(step, status, note)
 
 
 @mcp.tool()

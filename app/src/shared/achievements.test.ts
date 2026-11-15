@@ -10,6 +10,10 @@ const progressArb: fc.Arbitrary<Progress> = fc.record({
   approved: fc.nat(20),
   declined: fc.nat(3),
   helpers: fc.nat(5),
+  routinesMade: fc.nat(4),
+  routineRuns: fc.nat(12),
+  scheduledOn: fc.nat(3),
+  habitsAccepted: fc.nat(4),
 })
 const taskArb = fc.record({
   outcome: fc.constantFrom('ok' as const, 'error' as const, 'cancelled' as const),
@@ -18,6 +22,7 @@ const taskArb = fc.record({
   apps: fc.nat(5),
   approved: fc.nat(4),
   declined: fc.nat(2),
+  routine: fc.boolean(),
 })
 
 describe('style unlock properties', () => {
@@ -69,5 +74,20 @@ describe('style examples', () => {
   it('a first finished task unlocks the bow tie, and nothing at zero', () => {
     expect(earned(NO_PROGRESS)).toEqual([])
     expect(earned(afterTask(NO_PROGRESS, { outcome: 'ok', desktop: false, screenQuestion: false, apps: 0, approved: 0, declined: 0 }))).toEqual(['bow-tie'])
+  })
+})
+
+describe('Routine and habit unlocks', () => {
+  it('each one needs the thing it names', () => {
+    expect(earned({ ...NO_PROGRESS, routinesMade: 1 })).toEqual(['middle-perm'])
+    expect(earned({ ...NO_PROGRESS, routineRuns: 1 })).toEqual(['laptop'])
+    expect(earned({ ...NO_PROGRESS, scheduledOn: 1 })).toEqual(['suit'])
+    expect(earned({ ...NO_PROGRESS, habitsAccepted: 1 })).toEqual(['sprout'])
+  })
+  it('only a finished Routine run counts toward Routine runs', () => {
+    const t = { outcome: 'ok' as const, desktop: false, screenQuestion: false, apps: 0, approved: 0, declined: 0 }
+    expect(afterTask(NO_PROGRESS, { ...t, routine: true }).routineRuns).toBe(1)
+    expect(afterTask(NO_PROGRESS, t).routineRuns).toBe(0)
+    expect(afterTask(NO_PROGRESS, { ...t, outcome: 'error', routine: true }).routineRuns).toBe(0)
   })
 })

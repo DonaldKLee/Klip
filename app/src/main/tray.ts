@@ -19,6 +19,7 @@ export interface TrayActions {
   /** Turning proactive mode off wipes what it noticed; turning it on needs the pact, so it opens Settings. */
   setProactive: (on: boolean) => void
   wipeProactive: () => void
+  clearDoodles: () => void
   quit: () => void
 }
 
@@ -50,7 +51,7 @@ export class MenuBar {
     const asking = snap.sessions.some((s) => s.approval)
     const p = snap.proactive.settings
     const quiet = p.on && p.pausedUntil !== null && p.pausedUntil > Date.now()
-    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, anyWorking, snap.shortcuts.stopAll, snap.paused, snap.shortcuts.pauseAgents, p.on, quiet])
+    const key = JSON.stringify([snap.sessions.map((s) => [s.id, s.name, status(s)]), snap.allHidden, snap.doodle !== null, anyWorking, snap.shortcuts.stopAll, snap.paused, snap.shortcuts.pauseAgents, p.on, quiet])
     if (key === this.last) return
     this.last = key
     this.tray.setTitle(asking ? ' !' : quiet ? ' zz' : '')
@@ -61,6 +62,7 @@ export class MenuBar {
       { label: 'Open Klip', accelerator: snap.shortcuts.panel ?? undefined, click: () => this.actions.open() },
       { label: snap.paused ? 'Resume every agent' : 'Pause every agent', enabled: anyWorking, accelerator: snap.shortcuts.pauseAgents ?? undefined, click: () => this.actions.setPaused(!snap.paused) },
       { label: 'Stop every agent', enabled: anyWorking, accelerator: snap.shortcuts.stopAll ?? undefined, click: () => this.actions.stopAll() },
+      ...(snap.doodle ? [{ label: 'Clear doodles', click: () => this.actions.clearDoodles() }] : []),
       { label: snap.allHidden ? 'Show agents' : 'Hide agents', click: () => this.actions.setAllHidden(!snap.allHidden) },
       { type: 'separator' },
       { label: 'Proactive nudges', type: 'checkbox', checked: p.on, click: () => this.actions.setProactive(!p.on) },

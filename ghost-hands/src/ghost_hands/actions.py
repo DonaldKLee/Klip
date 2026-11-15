@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +27,8 @@ from .core.keys import has_line_break, parse_combo
 from .core.document import build_document, check_path, file_path_from_url
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
+from .core import marks as marking
+from .core import plan as planning
 from .core.progress import ACTING_KINDS, Progress
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
 from .macos.interface import Desktop
@@ -114,6 +117,12 @@ class Actuator:
         self._work_app: AppInfo | None = None
         # Whether the last steps changed the screen, and what has been tried (core/progress.py).
         self.progress = Progress()
+        # The agent's own plan, shown to the user as a checklist (core/plan.py). Display only.
+        self.plan: planning.Plan | None = None
+        # Doodle marks (core/marks.py): a counter so each set has its own id, and the watcher that keeps them in place.
+        self._mark_revision = 0
+        self._marks_stop: threading.Event | None = None
+        self.mark_watch = True
         self._pending_kind: object = None
 
     # ---- shared steps -----------------------------------------------------------
@@ -287,7 +296,7 @@ class Actuator:
             "more": "Only what is visible is listed. A ScrollArea shows how far along it is and which ways it can still move: scroll it by passing its element_id. To READ a long page or file, do not scroll: use read_page with all_text=true (web pages) or read_document (PDF, Word, text files in the front window). The instructions list more ways.",
             "elements": [e.to_model() for e in elements],
             # Did the last step work, and what next? Escalating advice when nothing has changed (core/progress.py).
-            "progress": self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None),
+            "progress": {**self.progress.looked(view_fingerprint(raw, display), app.bundle_id if app else None), **self._plan_note()},
         }
         if not include_screenshot and len(elements) < THIN_TREE:
             # Text only is the default, so nothing is sent that the task does not need. Say how to get more when the tree is thin.
@@ -621,6 +630,107 @@ class Actuator:
         # Helpers may have used the desktop while we waited.
         self.snapshots.invalidate()
         return json.dumps(data, ensure_ascii=False)
+
+    def _plan_note(self) -> dict[str, Any]:
+        """The plan for a look's progress section. A finished plan is reported once, then dropped, so it can't leak into the next task."""
+        if self.plan is None:
+            return {}
+        note = {"plan": planning.summary(self.plan)}
+        if planning.finished(self.plan):
+            self.plan = None
+        return note
+
+    def set_plan(self, goal: Any, steps: Any, done_when: Any) -> str:
+        """Write the plan (or replace it). Klip shows it as a checklist; nothing here asks for approval."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        try:
+            plan = planning.make_plan(goal, steps, done_when, (self.plan.revision + 1) if self.plan else 1)
+        except planning.PlanError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        self.plan = plan
+        self.bridge.plan(planning.wire(plan))
+        return f"Plan saved. Step 1 of {len(plan.steps)}: {plan.steps[0].text}. Done when: {plan.done_when}"
+
+    def mark_screen(self, snapshot_id: str, marks: Any) -> str:
+        """Draw marks on the screen over elements of the latest snapshot. Display only: no input, no approval."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        snap = self.snapshots.require(snapshot_id, self.desktop.display())
+        self._stop_marks()
+        self._mark_revision += 1
+        try:
+            app = snap.app
+            find = (lambda needle, limit: self.desktop.text_ranges(app, needle, limit)) if app is not None else None
+            built = marking.build(snap, marks, self._mark_revision, find, self._in_call())
+        except ValueError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        if isinstance(built, tuple):
+            message, unplaced = None, built[1]
+        else:
+            message, unplaced = built.message, built.unplaced
+            self.bridge.doodle(message)
+            self._tend_marks(built, snap)
+        shown = len(message["marks"]) if message else 0
+        note = f" Not placed: {'; '.join(unplaced)}." if unplaced else ""
+        return f"Marked {shown} item{'s' if shown != 1 else ''}. They fade after 30 seconds, or the user can clear them.{note}"
+
+    def clear_marks(self) -> str:
+        self.bridge.ensure_connected()
+        self._stop_marks()
+        self.bridge.doodle(None)
+        return "Cleared."
+
+    def _stop_marks(self) -> None:
+        stop = self._marks_stop
+        self._marks_stop = None
+        if stop is not None:
+            stop.set()
+
+    def _tend_marks(self, placed: marking.Placed, snap: Any) -> None:
+        """For a minute, move the marks with their elements when the view scrolls or changes, and drop
+        them when another app comes to the front. Off in tests unless `mark_watch` is on."""
+        app = snap.app
+        if app is None or not self.mark_watch:
+            return
+        stop = threading.Event()
+        self._marks_stop = stop
+        watcher = marking.MarkWatcher(
+            placed,
+            snap.display,
+            read=lambda: self._read_elements(app),
+            front_ok=lambda: (front := self.desktop.frontmost_app(self._exclude)) is not None and front.pid == app.pid,
+            send=self.bridge.doodle,
+            clock=time.monotonic,
+            text_find=lambda needle, limit: self.desktop.text_ranges(app, needle, limit),
+        )
+        threading.Thread(target=watcher.run, args=(stop,), daemon=True, name="mark-watcher").start()
+
+    def _in_call(self) -> bool:
+        try:
+            return bool(self.desktop.in_call())
+        except Exception:
+            return False
+
+    def _read_elements(self, app: AppInfo):
+        try:
+            return self.desktop.elements(app, limit=MAX_ELEMENTS * 4)
+        except Exception:
+            return None
+
+    def update_plan(self, step: Any, status: Any, note: Any = "") -> str:
+        """Mark one step. Returns where you are, and what to do if the plan is finished or blocked."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        if self.plan is None:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "There is no plan yet: call set_plan first")
+        try:
+            plan = planning.update_plan(self.plan, step, status, note)
+        except planning.PlanError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        self.plan = plan
+        self.bridge.plan(planning.wire(plan))
+        return json.dumps(planning.summary(plan), ensure_ascii=False, separators=(",", ":"))
 
     def propose_recipe(self, recipe: Any) -> str:
         """Propose a routine. Klip checks it, shows the user a card, and saves it only if

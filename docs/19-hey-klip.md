@@ -15,7 +15,7 @@ Klip hears the phrase, takes the rest as your request, and chooses how to answer
 | "how do I solve this?", "what is this error?", "explain this" | **About my screen** (one look, then an answer) | Never clicks or types, even with Remote control on. |
 | "watch my screen for a minute" | **Study this** (15, 30 or 60 s) | Look only. |
 | "break this down", "how is this built?" | **Break this down** | Writes a specs doc into the chat. |
-| "open my email and reply to Sam", "solve this for me" | A normal message to the selected helper | Acts only if that helper's **Remote control** is already on. Off: Klip says so, answers look-only, and shows the usual **Turn on Remote control and do it** button (D61). |
+| "open my email and reply to Sam", "solve this for me" | A normal message to Klip | Acts only if that helper's **Remote control** is already on. Off: Klip says so, answers look-only, and shows the usual **Turn on Remote control and do it** button (D61). |
 | "what's the capital of France" | A normal message | |
 | "never mind" | Nothing | Stops Klip talking. |
 
@@ -30,7 +30,7 @@ Only the one speech helper from the voice feature (faster-whisper `base.en` on t
 1. The helper waits for speech, stops at a pause, and transcribes that one utterance (up to 10 s).
 2. Klip checks whether the text **starts with** a greeting and the name ("hey", "hi", "hello", "okay" + "Klip" or "Clip", which is how the model often spells it). Anywhere else in a sentence does not count, and a greeting is required, so "clip the video" does not wake it.
 3. No match: the text is dropped at once. It is not stored, logged or sent.
-4. Match: the rest is routed (section 1) and sent to the **selected** helper as the user's own message.
+4. Match: the rest is routed (section 1) and sent to **Klip** as the user's own message.
 
 Cost: the speech helper stays loaded while this is on (about 300 MB) and transcribes every utterance it hears. Off by default for that reason. A wake word engine would be lighter, but no open-source one knows the word "Klip" without training a model; this is the version with no new parts.
 
@@ -63,7 +63,7 @@ Cost: the speech helper stays loaded while this is on (about 300 MB) and transcr
 - Two-step latency: finish speaking, about 1 s to transcribe, then the request goes. A bare "Hey Klip" adds a "Yes?".
 - The first words after a request may be missed while the helper restarts (about 0.3 s).
 - English only (`base.en`).
-- The target is the selected helper. Naming one ("Hey Klip, ask Pumpkin …") is not built.
+- The target is always Klip, the first agent (D78), not the selected one. Naming another ("Hey Klip, ask Pumpkin …") is not built; the other agents are side characters.
 - Routing is word rules, not a model, to spend no tokens and add no latency. An odd phrasing falls back to a normal message, which is safe. A model-based router, if added, must only return one of the same modes.
 - The `routeRequest` rules are English.
 

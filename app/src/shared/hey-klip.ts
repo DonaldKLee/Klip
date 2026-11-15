@@ -54,6 +54,8 @@ export type HeyMode =
   | { kind: 'study'; seconds: 15 | 30 | 60 }
   /** Break this down: a specs doc of what is on screen. */
   | { kind: 'breakdown' }
+  /** Show me: answer by drawing on the screen (circles, arrows, numbered steps). Needs no Remote control. */
+  | { kind: 'show' }
   /** The user changed their mind. */
   | { kind: 'cancel' }
   /** Nothing usable was said. */
@@ -62,6 +64,8 @@ export type HeyMode =
 const CANCEL = /^(?:never ?mind|forget it|cancel(?: that)?|stop(?: listening| talking)?|be quiet|hush|nothing|no thanks?)\W*$/i
 const BREAKDOWN = /\b(?:break (?:this|that|it) down|specs? (?:doc|for)|spec this|how (?:is|was|are) (?:this|that|it) (?:built|made|put together))\b/i
 const STUDY = /\b(?:watch|study|observe|keep an eye on|follow)\b[^.?!]{0,40}\b(?:screen|this|what i|me|my)\b/i
+/** "Where do I click", "circle the button", "how do I get to Settings": the answer is a drawing. */
+const SHOW = /\b(?:where (?:do|should|can|would) i (?:click|tap|press|go|find|start|look)|show me (?:where|how|the way)|point (?:to|at|out)|circle|highlight|mark (?:this|that|it) up|mark up|draw (?:an? )?(?:arrow|circle|box)|how (?:do|can|should) i (?:get to|navigate|find|go to|use)|walk me through|which (?:button|link|menu|tab|icon)(?: do i| should i)?)\b/i
 /** Verbs that mean "do it for me", not "tell me about it". */
 const ACT = /\b(?:open|launch|click|press|type|enter|fill(?: in| out)?|send|email|message|reply|post|book|buy|order|download|upload|save|move|rename|delete|remove|install|log ?in|sign ?in|submit|schedule|add|create|go to|navigate|scroll|find me|do (?:this|that|it)|for me|take care of|handle (?:this|that|it))\b/i
 /** Words that point at what is on the screen. */
@@ -83,6 +87,7 @@ export function routeRequest(request: string, remoteOn: boolean): HeyMode {
   if (CANCEL.test(t)) return { kind: 'cancel' }
   if (BREAKDOWN.test(t)) return { kind: 'breakdown' }
   if (STUDY.test(t) && !ACT.test(t.replace(STUDY, ''))) return { kind: 'study', seconds: studySeconds(t) }
+  if (SHOW.test(t) && !/\b(?:for me|and (?:click|open|send|type)|then (?:click|open|send|type))\b/i.test(t)) return { kind: 'show' }
   // "Open my email and reply" is a job. "How do I solve this?" is a question about the screen.
   if (ACT.test(t) && !/^(?:how|what|why|where|which|who|when|can you tell|could you tell|explain|is|are|does|do i)\b/i.test(t)) return { kind: 'chat', needsRemote: !remoteOn }
   if (DEICTIC.test(t)) return { kind: 'glance' }
@@ -99,6 +104,8 @@ export function acknowledgement(mode: HeyMode): string | null {
       return `Watching for ${mode.seconds} seconds.`
     case 'breakdown':
       return 'Looking at it.'
+    case 'show':
+      return 'Let me show you.'
     case 'chat':
       return mode.needsRemote ? 'Remote control is off, so I can only look and show you. Tap the button to let me act.' : null
     default:

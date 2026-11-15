@@ -25,7 +25,7 @@ from ..core.coords import DisplayGeometry, ImageGeometry, Rect
 from ..core.keys import KeyCombo
 from ..core.page import RawNode, RawPage
 from ..core.placement import Placement, WindowFact, placement
-from ..core.snapshot import ACTIONABLE_ROLES, AppInfo, RawElement
+from ..core.snapshot import ACTIONABLE_ROLES, AppInfo, RawElement, TextHit
 
 AX_TIMEOUT_S = 1.0
 # Switching desktops (Spaces) animates for up to about a second; wait for it to finish
@@ -160,6 +160,30 @@ def _url_text(value) -> str:
         return str(value.absoluteString())
     except Exception:
         return _text(value)
+
+
+TEXT_ROLES = frozenset({"AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXLink", "AXButton", "AXCell", "AXRow", "AXMenuItem", "AXRadioButton", "AXCheckBox", "AXTab"})
+TEXT_FIND_S = 2.0
+
+
+def _range_hit(node, start: int, length: int, screen: DisplayGeometry) -> TextHit | None:
+    """The words' own rectangle when macOS gives it, else the element's, and None when it is off screen."""
+    exact = True
+    rect: Rect | None = None
+    try:
+        span = AX.AXValueCreate(AX.kAXValueCFRangeType, (start, length))
+        err, bounds = AX.AXUIElementCopyParameterizedAttributeValue(node, "AXBoundsForRange", span, None)
+        if err == AX.kAXErrorSuccess and bounds is not None:
+            ok, box = AX.AXValueGetValue(bounds, AX.kAXValueCGRectType, None)
+            if ok and box.size.width > 1 and box.size.height > 1:
+                rect = Rect(float(box.origin.x), float(box.origin.y), float(box.size.width), float(box.size.height))
+    except Exception:
+        rect = None
+    if rect is None:
+        rect, exact = _frame_of(node), False
+    if rect is None or rect.width < 2 or rect.height < 2 or not screen.contains(*rect.center):
+        return None
+    return TextHit(rect, exact)
 
 
 def _frame_of(element) -> Rect | None:
@@ -474,6 +498,56 @@ class QuartzDesktop:
         from .documents import extract
 
         return extract(path, progress)
+
+    def text_ranges(self, app: AppInfo, needle: str, limit: int) -> list[TextHit]:
+        """Where `needle` is in the app's front window. macOS gives the bounds of just those words
+        (AXBoundsForRange) for most text; where it does not, the whole element is returned, marked inexact.
+        Secure fields are never read. Only what is visible on this display is returned."""
+        want = needle.strip().lower()
+        if not want or limit < 1:
+            return []
+        root = AX.AXUIElementCreateApplication(app.pid)
+        AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+        for flag in CHROMIUM_FLAGS:
+            AX.AXUIElementSetAttributeValue(root, flag, True)
+        window = _ax_value(root, "AXFocusedWindow") or _ax_value(root, "AXMainWindow")
+        if window is None:
+            return []
+        screen = self.display()
+        hits: list[TextHit] = []
+        queue = deque([window])
+        visited = 0
+        deadline = time.monotonic() + TEXT_FIND_S
+        while queue and visited < MAX_AX_NODES and len(hits) < limit and time.monotonic() < deadline:
+            node = queue.popleft()
+            visited += 1
+            if _text(_ax_value(node, "AXSubrole")) == "AXSecureTextField":
+                continue
+            role = _text(_ax_value(node, "AXRole"))
+            if role in TEXT_ROLES:
+                for attr in ("AXValue", "AXTitle", "AXDescription"):
+                    text = _text(_ax_value(node, attr))
+                    at = text.lower().find(want) if text else -1
+                    if at < 0:
+                        continue
+                    hit = _range_hit(node, at, len(want), screen)
+                    if hit is not None:
+                        hits.append(hit)
+                    break
+            kids = _ax_value(node, "AXChildren")
+            if kids is not None and not _is_ax_error(kids):
+                queue.extend(list(kids))
+        return hits
+
+    def in_call(self) -> bool:
+        """A microphone or camera is in use: probably a call, maybe a screen share. Unknown counts as no."""
+        from .sensors import QuartzSensors
+
+        try:
+            sensors = QuartzSensors()
+            return bool(sensors.mic_in_use() or sensors.camera_in_use())
+        except Exception:
+            return False
 
     def window_frame(self, app: AppInfo) -> Rect | None:
         root = AX.AXUIElementCreateApplication(app.pid)

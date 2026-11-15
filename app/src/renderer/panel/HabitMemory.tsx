@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { parseHabits, type NoticedLine } from '@shared/habits-file'
 import { forgottenLine, habitsStatusLine, withoutNoticed } from '@shared/habits-view'
 import type { AppSnapshot, HabitsPactView, HabitsState } from '@shared/ipc'
+import { summarizeLearned } from '@shared/learned-summary'
 import { UI_NAMES } from '@shared/ui-names'
 
 /** How long to wait after a snapshot before asking main again: snapshots come in bursts while an agent works. */
@@ -116,6 +117,7 @@ export function WhatKlipKnows({ snap, onEditHabits }: { snap: AppSnapshot; onEdi
   }
 
   const p = snap.proactive
+  const summary = summarizeLearned(p.learned)
   const on = state?.on ?? false
   return (
     <>
@@ -259,6 +261,25 @@ export function WhatKlipKnows({ snap, onEditHabits }: { snap: AppSnapshot; onEdi
 
       {p.learned.length > 0 && (
         <>
+          {summary.length > 0 && (
+            <>
+              <h3 className="ihead">What Klip learned</h3>
+              <ul className="ilist">
+                {summary.map((l) => (
+                  <li key={l.id || 'general'} className="irow">
+                    <span className="irow__text">
+                      <span className="irow__help">{l.text}</span>
+                    </span>
+                    {l.id !== '' && (
+                      <button type="button" className="btn btn--secondary btn--small" onClick={() => void window.kirogo.forgetReactions(l.id)}>
+                        Forget
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <h3 className="ihead">How you answer tips</h3>
           <ul className="ilist">
             {p.learned.map((l) => (
