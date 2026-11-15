@@ -37,6 +37,7 @@ import { narration, readingMs } from './narration'
 import { makeTween, nextLean, sample, travelMs, type Pos, type Tween } from './motion'
 import { scanPosition, type ScanState } from '@shared/scan'
 import { BLINK_MS, blinkGap, calmIn } from '@shared/calm'
+import { DoodleBar, Doodles, useDoodleHidden } from './Doodles'
 
 const SIZE = DESKTOP_GHOST_SIZE
 /** Where a working ghost hovers relative to its target: up and to the right, clear of the cursor. */
@@ -238,6 +239,7 @@ function useEffects(ghost: GhostState) {
 
 export function Overlay() {
   const snap = useSnapshot()
+  const [doodleHidden, toggleDoodles] = useDoodleHidden(snap?.doodle ?? null)
   const interactive = useRef(false)
   const dragging = useRef(false)
   const now = useNow()
@@ -298,6 +300,12 @@ export function Overlay() {
           <ScanFrame key={s.id} scan={s.ghost.scan!} look={s.look} />
         ))}
       </div>
+      {snap.doodle && <DoodleBar doodle={snap.doodle} hidden={doodleHidden} onToggle={toggleDoodles} />}
+      {snap.doodle && !doodleHidden && (
+        <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>
+          <Doodles doodle={snap.doodle} />
+        </div>
+      )}
       {snap.voice?.hey.on && snap.voice.state === 'idle' && <HeyBadge phase={snap.voice.hey.phase} />}
       {snap.voice && snap.voice.state !== 'idle' && <VoicePill voice={snap.voice} session={snap.sessions.find((s) => s.id === snap.voice.sessionId) ?? snap.sessions[0] ?? null} />}
       <div className="overlay" style={{ transform: `translate(${-window.screenX}px, ${-window.screenY}px)` }}>

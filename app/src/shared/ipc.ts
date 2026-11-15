@@ -3,6 +3,7 @@
 import type { Progress } from './achievements'
 import type { CostumeId, HairId, ItemId } from './achievements'
 import type { PlanView } from './plan'
+import type { DoodleMessage } from './doodle'
 import type { GhostState } from './ghost-state'
 import type { LookId, PeekEdge } from './ghosts'
 import type { ModelCatalog, ModelChoice } from './models'
@@ -178,6 +179,8 @@ export interface SessionView {
   mode: ApprovalMode
   /** Only looks at the screen; the policy engine denies every input action. */
   lookOnly: boolean
+  /** Klip, the first agent: it can't be renamed or closed. */
+  primary: boolean
   /** Set to Local: every task runs on a model on this Mac, or doesn't run. */
   local: boolean
   /** When it last became idle (ms), for bored and sleeping moods; null while not idle. */
@@ -238,6 +241,8 @@ export interface PromptOptions {
   study?: number
   /** Break this down: look at what is on screen and write a specs doc into the chat. */
   breakdown?: boolean
+  /** Show me: answer by drawing on the screen (doodle mode). Look-only; needs no Remote control. */
+  show?: boolean
   /** Files and images the user attached; saved into the task folder for the agent to read. */
   attachments?: Attachment[]
 }
@@ -268,6 +273,10 @@ export interface WardrobeState {
 }
 
 export interface AppSnapshot {
+  /** Marks Klip is drawing on the screen (doodle mode); null when there are none. Display only. */
+  doodle: DoodleMessage | null
+  /** Show sticky notes on screen even while a microphone or camera is on (maybe a screen share). Off by default. */
+  doodleCalls: boolean
   sessions: SessionView[]
   /** The ghost the panel is showing. */
   selectedId: string | null
@@ -639,6 +648,12 @@ export interface KiroGoApi {
   /** Moves a helper to another color, keeping its name and outfit. Resolves with an error if another helper has that color. */
   setGhostLook(sessionId: string, look: LookId): Promise<{ ok: true } | { ok: false; error: string }>
   setGhostHidden(sessionId: string, hidden: boolean): Promise<void>
+  /** Remove every mark Klip drew, or just one. */
+  clearDoodles(): Promise<void>
+  removeMark(markId: string): Promise<void>
+  /** Ask Klip for the next step of the route it marked. */
+  markNext(): Promise<void>
+  setDoodleCalls(on: boolean): Promise<void>
   setAllHidden(hidden: boolean): Promise<void>
   /** The screen edge resting agents tuck into. */
   setPeekEdge(edge: PeekEdge): Promise<void>

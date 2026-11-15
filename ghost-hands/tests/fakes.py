@@ -31,6 +31,9 @@ class FakeDesktop:
     activations: list[int] = field(default_factory=list)
     # Simulates Klip's panel holding system focus (after the user clicked Approve).
     focused_app: AppInfo | None = None
+    # needle -> hits, for text marks; and whether a call is on.
+    texts: dict = field(default_factory=dict)
+    call: bool = False
     kirogo_focus: RawElement | None = None
     # Where each app's windows are; apps not listed have a window here.
     placements: dict[int, Placement] = field(default_factory=dict)
@@ -168,6 +171,12 @@ class FakeDesktop:
     def window_placement(self, pid):
         return self.placements.get(pid, Placement.HERE)
 
+    def text_ranges(self, app, needle, limit):
+        return list(self.texts.get(needle.strip().lower(), []))[:limit]
+
+    def in_call(self):
+        return self.call
+
     def frontmost_app(self, exclude_pids):
         return self.active_app or BROWSER
 
@@ -187,6 +196,7 @@ class FakeBridge:
         self.results: list[tuple] = []
         self.progress_events: list[tuple] = []
         self.plans: list[dict] = []
+        self.doodles: list[dict | None] = []
         self._abort = threading.Event()
 
     def ensure_connected(self):
@@ -205,6 +215,10 @@ class FakeBridge:
     def plan(self, plan):
         self.ensure_connected()
         self.plans.append(plan)
+
+    def doodle(self, doodle):
+        self.ensure_connected()
+        self.doodles.append(doodle)
 
     def progress(self, request_id, phase, data=None):
         self.progress_events.append((request_id, phase, data))

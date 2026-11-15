@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -26,6 +27,7 @@ from .core.keys import has_line_break, parse_combo
 from .core.document import build_document, check_path, file_path_from_url
 from .core.page import RawPage, build_page, is_browser
 from .core.placement import note as placement_note
+from .core import marks as marking
 from .core import plan as planning
 from .core.progress import ACTING_KINDS, Progress
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
@@ -117,6 +119,10 @@ class Actuator:
         self.progress = Progress()
         # The agent's own plan, shown to the user as a checklist (core/plan.py). Display only.
         self.plan: planning.Plan | None = None
+        # Doodle marks (core/marks.py): a counter so each set has its own id, and the watcher that keeps them in place.
+        self._mark_revision = 0
+        self._marks_stop: threading.Event | None = None
+        self.mark_watch = True
         self._pending_kind: object = None
 
     # ---- shared steps -----------------------------------------------------------
@@ -645,6 +651,72 @@ class Actuator:
         self.plan = plan
         self.bridge.plan(planning.wire(plan))
         return f"Plan saved. Step 1 of {len(plan.steps)}: {plan.steps[0].text}. Done when: {plan.done_when}"
+
+    def mark_screen(self, snapshot_id: str, marks: Any) -> str:
+        """Draw marks on the screen over elements of the latest snapshot. Display only: no input, no approval."""
+        self.bridge.ensure_connected()
+        self.bridge.check_abort()
+        snap = self.snapshots.require(snapshot_id, self.desktop.display())
+        self._stop_marks()
+        self._mark_revision += 1
+        try:
+            app = snap.app
+            find = (lambda needle, limit: self.desktop.text_ranges(app, needle, limit)) if app is not None else None
+            built = marking.build(snap, marks, self._mark_revision, find, self._in_call())
+        except ValueError as exc:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
+        if isinstance(built, tuple):
+            message, unplaced = None, built[1]
+        else:
+            message, unplaced = built.message, built.unplaced
+            self.bridge.doodle(message)
+            self._tend_marks(built, snap)
+        shown = len(message["marks"]) if message else 0
+        note = f" Not placed: {'; '.join(unplaced)}." if unplaced else ""
+        return f"Marked {shown} item{'s' if shown != 1 else ''}. They fade after 30 seconds, or the user can clear them.{note}"
+
+    def clear_marks(self) -> str:
+        self.bridge.ensure_connected()
+        self._stop_marks()
+        self.bridge.doodle(None)
+        return "Cleared."
+
+    def _stop_marks(self) -> None:
+        stop = self._marks_stop
+        self._marks_stop = None
+        if stop is not None:
+            stop.set()
+
+    def _tend_marks(self, placed: marking.Placed, snap: Any) -> None:
+        """For a minute, move the marks with their elements when the view scrolls or changes, and drop
+        them when another app comes to the front. Off in tests unless `mark_watch` is on."""
+        app = snap.app
+        if app is None or not self.mark_watch:
+            return
+        stop = threading.Event()
+        self._marks_stop = stop
+        watcher = marking.MarkWatcher(
+            placed,
+            snap.display,
+            read=lambda: self._read_elements(app),
+            front_ok=lambda: (front := self.desktop.frontmost_app(self._exclude)) is not None and front.pid == app.pid,
+            send=self.bridge.doodle,
+            clock=time.monotonic,
+            text_find=lambda needle, limit: self.desktop.text_ranges(app, needle, limit),
+        )
+        threading.Thread(target=watcher.run, args=(stop,), daemon=True, name="mark-watcher").start()
+
+    def _in_call(self) -> bool:
+        try:
+            return bool(self.desktop.in_call())
+        except Exception:
+            return False
+
+    def _read_elements(self, app: AppInfo):
+        try:
+            return self.desktop.elements(app, limit=MAX_ELEMENTS * 4)
+        except Exception:
+            return None
 
     def update_plan(self, step: Any, status: Any, note: Any = "") -> str:
         """Mark one step. Returns where you are, and what to do if the plan is finished or blocked."""

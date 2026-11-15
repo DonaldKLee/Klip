@@ -90,6 +90,8 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
           <input
             value={name}
             maxLength={MAX_NAME_LENGTH + 8}
+            readOnly={session.primary}
+            title={session.primary ? 'Klip keeps its name' : undefined}
             spellCheck={false}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'name-error' : undefined}
@@ -97,7 +99,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
             onBlur={() => void commitName()}
             onKeyDown={onNameKey}
           />
-          <PencilIcon />
+          {!session.primary && <PencilIcon />}
         </label>
         {tpl && tpl.id !== 'blank' && <span className="profile__template">{tpl.name}</span>}
         {error && (

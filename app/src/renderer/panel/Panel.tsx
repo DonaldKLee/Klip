@@ -476,7 +476,7 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
             onDragEnd={endDrag}
             mood={moodOf(snap, s, now)}
             onPick={onPick}
-            closable={snap.sessions.length > 1}
+            closable={snap.sessions.length > 1 && !s.primary}
             confirming={confirmClose === s.id}
             refCb={(el) => {
               refs.current[s.id] = el

@@ -9,7 +9,7 @@ from ..core.keys import KeyCombo
 from ..core.document import DocText
 from ..core.page import RawPage
 from ..core.placement import Placement
-from ..core.snapshot import AppInfo, RawElement
+from ..core.snapshot import AppInfo, RawElement, TextHit
 
 
 class Desktop(Protocol):
@@ -91,6 +91,12 @@ class Desktop(Protocol):
 
     def frontmost_app(self, exclude_pids: set[int]) -> AppInfo | None:
         """The active app (even with no window on this desktop), skipping Klip's own."""
+
+    def text_ranges(self, app: AppInfo, needle: str, limit: int) -> list[TextHit]:
+        """Where `needle` is on screen in the app's front window (case-insensitive), at most `limit` places. Never in a secure field."""
+
+    def in_call(self) -> bool:
+        """Whether a microphone or camera is in use (a call, probably). False when unknown. Never reads audio or video."""
 
 
 class Sensors(Protocol):

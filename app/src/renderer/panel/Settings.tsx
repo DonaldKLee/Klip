@@ -605,7 +605,7 @@ function ApprovalsPage({ snap }: { snap: AppSnapshot }) {
       <p className="pagefoot__note">Blocked apps, terminals, password fields and task limits stay on. Esc or Stop always stops an agent.</p>
       <details className="rules">
         <summary>Rules that always apply</summary>
-        <SafetyPage abortMs={snap.abortMs ?? []} />
+        <SafetyPage abortMs={snap.abortMs ?? []} doodleCalls={snap.doodleCalls} />
       </details>
     </>
   )
@@ -688,7 +688,7 @@ function UsagePage({ snap }: { snap: AppSnapshot }) {
   )
 }
 
-function SafetyPage({ abortMs }: { abortMs: number[] }) {
+function SafetyPage({ abortMs, doodleCalls }: { abortMs: number[]; doodleCalls: boolean }) {
   const [timing, setTiming] = useState(false)
   const sorted = [...abortMs].sort((a, b) => a - b)
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)]! : null
@@ -708,6 +708,15 @@ function SafetyPage({ abortMs }: { abortMs: number[] }) {
           <span className="irow__help">{v}</span>
         </li>
       ))}
+      <li>
+        <label className="irow irow--switch">
+          <span className="irow__text">
+            <span className="irow__label">Sticky notes during calls</span>
+            <span className="irow__help">When a microphone or camera is on, Klip keeps notes off your screen and writes them in the chat, in case you are sharing it.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={doodleCalls} onChange={(e) => void window.kirogo.setDoodleCalls(e.target.checked)} />
+        </label>
+      </li>
       <li className="irow irow--stack">
         <label className="irow__check">
           <input type="checkbox" checked={timing} onChange={(e) => setTiming(e.target.checked)} />

@@ -244,6 +244,32 @@ def set_plan(goal: str, steps: list[str], done_when: str) -> str:
 
 @mcp.tool()
 @tool_errors
+def mark_screen(snapshot_id: str, marks: list[dict]) -> str:
+    """Draw on the screen to show the user something: circle a button, point an arrow, number a route,
+    or leave a short sticky note. It only displays: it never clicks or types and needs no approval,
+    so use it when you can only look and point. Name elements from your LATEST observe_screen; you
+    never give coordinates.
+
+    marks: 1 to 12 objects. kind is circle, arrow, underline, box, highlight, badge, cross or note.
+    element: the element id to mark, or text_match: a few words quoted EXACTLY from the screen (from
+    read_page or observe_screen) to mark just those words, such as highlight on a sentence; it marks
+    every visible match (up to 4) and says if only the whole line could be marked. badge: n is its number (1 to 99), for a route in order. arrow:
+    to_element is the element it points to (it starts at element). note: text up to 600 characters of
+    plain text, shown next to element. Other kinds may add a short text label (80 characters).
+    Marks fade after 30 seconds and the user can clear them. Never mark a password field (it is
+    refused). Say in your reply what you marked, in words: not every mark can be placed."""
+    return actuator().mark_screen(snapshot_id, marks)
+
+
+@mcp.tool()
+@tool_errors
+def clear_marks() -> str:
+    """Remove every mark you drew."""
+    return actuator().clear_marks()
+
+
+@mcp.tool()
+@tool_errors
 def update_plan(step: int, status: str, note: str = "") -> str:
     """Mark a plan step: step is its number (1 is the first); status is pending, doing, done,
     skipped or blocked; note is up to 140 characters (never text from a password or private

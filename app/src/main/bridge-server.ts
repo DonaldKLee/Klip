@@ -25,6 +25,8 @@ export interface BridgeHandlers {
   onRecipe(sessionId: string, msg: Extract<InboundMessage, { type: 'recipe.propose' }>): Promise<{ status: RecipeStatus; error: string | null }>
   /** The agent's plan, to show as a checklist. Display only. */
   onPlan?(sessionId: string, plan: Extract<InboundMessage, { type: 'plan.update' }>['plan']): void
+  /** Marks to draw on the screen, or null to clear. Display only. */
+  onDoodle?(sessionId: string, doodle: Extract<InboundMessage, { type: 'doodle.update' }>['doodle']): void
   /** Claude Code's permission prompt for one of the user's MCP servers (D65). Absent: always denied. */
   onMcpPermission?(sessionId: string, msg: Extract<InboundMessage, { type: 'mcp.permission' }>): Promise<{ allow: boolean; reason: string }>
   onInvalid(error: string): void
@@ -204,6 +206,9 @@ export class BridgeServer {
         return
       case 'plan.update':
         this.handlers.onPlan?.(sessionId, msg.plan)
+        return
+      case 'doodle.update':
+        this.handlers.onDoodle?.(sessionId, msg.doodle)
         return
       case 'mcp.permission':
         ;(this.handlers.onMcpPermission?.(sessionId, msg) ?? Promise.resolve({ allow: false, reason: 'Klip has no MCP connections set up.' }))

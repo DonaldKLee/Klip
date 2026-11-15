@@ -99,6 +99,8 @@ export interface SessionRecord {
   ask?: HelperAsk | null
   /** Only looks at the screen (enforced by the policy engine). */
   lookOnly?: boolean
+  /** Klip, the first agent: can't be renamed or closed, and "Hey Klip" goes to it. */
+  primary?: boolean
   /** Runs every task on a model on this Mac (Ollama), through a CLI that can point at one. */
   local?: boolean
 }
@@ -188,6 +190,7 @@ export class Session {
       ask: isHelperAsk(this.record.ask) ? this.record.ask : null,
       mode: this.mode(global),
       lookOnly: this.record.lookOnly === true,
+      primary: this.record.primary === true,
       local: this.record.local === true,
       idleSince: this.ghost.status === 'idle' ? this.idleSince : null,
       ghost: this.ghost,

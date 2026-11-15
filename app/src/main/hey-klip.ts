@@ -57,6 +57,8 @@ export function promptOptionsFor(mode: HeyMode): PromptOptions {
       return { study: mode.seconds }
     case 'breakdown':
       return { breakdown: true }
+    case 'show':
+      return { show: true }
     default:
       return {}
   }
