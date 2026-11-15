@@ -394,6 +394,7 @@ export class Controller {
     this.proactive = new ProactiveService({
       store: this.store,
       habits: this.habits,
+      onHabitAccepted: () => this.bump((p) => ({ ...p, habitsAccepted: p.habitsAccepted + 1 })),
       routineFiles: this.routineFiles,
       signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
       steps: { run: (step, link) => steps.run(step, link), knownShortcuts: () => steps.knownShortcuts(), homeDir: homedir() },
@@ -1418,7 +1419,7 @@ export class Controller {
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
     // The task used some of the limit: check again in a minute.
     if (s.backendId) this.usage.afterTask(s.backendId)
-    this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined }))
+    this.advance(s, afterTask(this.progress, { outcome, desktop: task.clicks > 0 || task.typed, screenQuestion: task.glance, apps: task.apps.size, approved: task.approved, declined: task.declined, routine: this.routineTasks.delete(task.id) }))
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
     this.emit(true)
@@ -1471,7 +1472,10 @@ export class Controller {
     const started = task !== null
     if (!started) this.chatAfterLook.delete(s.id)
     // A Routine or Scheduled run, for habit memory: when, why and where, never what it says.
-    else if (opts.run) this.habits.startRun(task.id, opts.run.routine, opts.run.why)
+    else if (opts.run) {
+      this.habits.startRun(task.id, opts.run.routine, opts.run.why)
+      this.routineTasks.add(task.id)
+    }
     return started
   }
 
@@ -2017,6 +2021,14 @@ export class Controller {
   }
 
   /** Save new progress, unlock what it earned, and tell the helper's chat once. */
+  /** Tasks started as a Routine or Scheduled run, for the Style unlocks. */
+  private routineTasks = new Set<string>()
+
+  /** One of the Style counters went up (a Routine saved, a Scheduled routine turned on, a habit accepted). */
+  private bump(change: (p: Progress) => Progress): void {
+    this.advance(null, change(this.progress))
+  }
+
   private advance(s: Session | null, next: Progress): void {
     this.progress = next
     this.store.set('progress', next)
@@ -2294,12 +2306,16 @@ export class Controller {
   /** Approve the text the user is looking at; refused if the file on disk is different. `enable` null keeps it on or off as it was. */
   approveRoutineFile(id: unknown, seen: unknown, enable: unknown): { ok: true } | { ok: false; error: string } {
     if (typeof id !== 'string' || typeof seen !== 'string' || (enable !== null && typeof enable !== 'boolean')) return { ok: false, error: 'Unknown scheduled routine.' }
-    return this.routineFiles.approve(id, seen, enable)
+    const r = this.routineFiles.approve(id, seen, enable)
+    if (r.ok && enable === true) this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
+    return r
   }
 
   setRoutineFileEnabled(id: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
     if (typeof id !== 'string' || typeof on !== 'boolean') return { ok: false, error: 'Unknown scheduled routine.' }
-    return this.routineFiles.setEnabled(id, on)
+    const r = this.routineFiles.setEnabled(id, on)
+    if (r.ok && on === true) this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
+    return r
   }
 
   /** Delete a routine file: to the Trash, with its approval forgotten. Only the user's click gets here. */
@@ -2347,6 +2363,7 @@ export class Controller {
   saveRoutineFile(id: unknown, text: unknown, then: unknown): { ok: true; id: string } | { ok: false; error: string } {
     if ((id !== null && typeof id !== 'string') || typeof text !== 'string' || (then !== 'save' && then !== 'turn_on' && then !== 'test')) return { ok: false, error: 'Unknown scheduled routine.' }
     const done = this.routineFiles.apply(id, text, then)
+    if (done.ok && then === 'turn_on') this.bump((p) => ({ ...p, scheduledOn: p.scheduledOn + 1 }))
     if (!done.ok || then !== 'test') return done
     const run = this.runRoutineFile(done.id, '')
     return run.ok ? done : run
@@ -2368,7 +2385,9 @@ export class Controller {
   /** Save from Klip's editor. The saved text is approved: the user wrote or read it there. */
   saveActionFile(id: unknown, text: unknown): { ok: true; id: string } | { ok: false; error: string } {
     if ((id !== null && typeof id !== 'string') || typeof text !== 'string') return { ok: false, error: 'Unknown routine.' }
-    return this.actionFiles.save(id, text)
+    const r = this.actionFiles.save(id, text)
+    if (r.ok) this.bump((p) => ({ ...p, routinesMade: Math.max(p.routinesMade, this.actionFiles.views().filter((v) => v.status !== 'invalid').length) }))
+    return r
   }
 
   /** Approve the text the user is looking at; refused if the file on disk is different. */

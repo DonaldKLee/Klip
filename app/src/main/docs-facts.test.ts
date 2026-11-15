@@ -12,7 +12,8 @@ const root = join(__dirname, '../../..')
 const read = (p: string) => readFileSync(join(root, p), 'utf8')
 const must = (file: string, text: string, phrase: string) => expect(text.includes(phrase), `${file} should contain: ${phrase}`).toBe(true)
 
-const readme = read('README.md')
+// The long feature text moved to docs/features.md; the facts may live in either.
+const readme = read('README.md') + '\n' + read('docs/features.md')
 const hasSite = existsSync(join(root, 'site/app/page.tsx'))
 const site = hasSite ? read('site/app/page.tsx') : ''
 const l = FACTS.limits

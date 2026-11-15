@@ -63,6 +63,12 @@ const TUNE: Partial<Record<CostumeId | HairId, Tune>> = {
   scarf: { dx: -28, k: 0.76 },
   cape: { dx: -28 },
   'witch-hat': { dy: -22, k: 1.05 },
+  'baseball-cap': { dy: 6, dx: -8 },
+  mustache: { dy: 24, k: 0.75 },
+  'santa-hat': { dy: -8, dx: -4 },
+  antlers: { dy: 14, k: 1.05 },
+  'xmas-lights': { dx: -28, k: 0.76 },
+  laptop: { k: 1.1, dx: -4 },
   shades: { k: 1.2 },
   'middle-part': { dy: -24, k: 0.92 },
   quiff: { dy: -16 },
@@ -85,6 +91,15 @@ const COSTUME_ANCHOR: Record<CostumeId, Anchor> = {
   cape: 'neck',
   bolts: 'neck',
   pumpkin: 'hand',
+  'baseball-cap': 'head',
+  mustache: 'face',
+  laptop: 'hand',
+  'santa-hat': 'head',
+  antlers: 'head',
+  'candy-cane': 'hand',
+  'xmas-lights': 'neck',
+  'lab-coat': 'neck',
+  suit: 'neck',
 }
 
 function WitchHat({ t }: { t: string }) {
@@ -293,6 +308,164 @@ function Crown({ t }: { t: string }) {
   )
 }
 
+
+function BaseballCap({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(5 152 20)">
+        {/* Brim, pointing the way Klip faces */}
+        <path d="M184 30 C 220 24, 258 30, 270 46 C 244 52, 208 50, 182 46 Z" fill="#2c4f9e" />
+        <path d="M190 34 C 218 30, 248 34, 262 42" fill="none" stroke="#5b86d6" strokeWidth="3" strokeLinecap="round" />
+        {/* Crown */}
+        <path d="M98 44 C 94 -4, 130 -24, 158 -22 C 196 -20, 218 12, 214 46 C 180 54, 130 54, 98 44 Z" fill="#4a7bd8" />
+        <path d="M158 -22 C 150 4, 150 30, 156 50 M 158 -22 C 176 2, 184 28, 182 50" fill="none" stroke="#3a64b4" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="158" cy="-22" r="6" fill="#2c4f9e" />
+        {/* Patch on the front */}
+        <circle cx="196" cy="22" r="10" fill="#f7f5ee" />
+        <path d="M191 22 L 195 26 L 202 17" fill="none" stroke="#e2475f" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Mustache({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(-9 176 130)">
+        <path d="M176 120 C 164 106, 138 108, 124 124 C 120 130, 126 136, 134 132 C 146 126, 156 130, 166 140 C 172 136, 180 136, 186 140 C 196 130, 206 126, 218 132 C 226 136, 232 130, 228 124 C 214 108, 188 106, 176 120 Z" fill="#2a2236" />
+        <path d="M140 118 C 152 114, 164 116, 172 122 M 184 122 C 192 116, 204 114, 214 118" fill="none" stroke="#5a4c70" strokeWidth="3" strokeLinecap="round" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Laptop({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(-6 206 200)">
+        {/* Screen */}
+        <rect x="168" y="156" width="78" height="52" rx="7" fill="#c9c6d8" />
+        <rect x="174" y="162" width="66" height="40" rx="4" fill="#2b2740" />
+        <path d="M180 172 h 26 M 180 180 h 40 M 180 188 h 18 M 204 188 h 24" stroke="#8fd8ff" strokeWidth="3.5" strokeLinecap="round" />
+        <path d="M184 196 h 14" stroke="#fdc36d" strokeWidth="3.5" strokeLinecap="round" />
+        {/* Base */}
+        <path d="M158 208 L 256 208 L 250 220 C 248 223, 246 224, 243 224 L 171 224 C 168 224, 166 223, 164 220 Z" fill="#aaa6c0" />
+        <rect x="196" y="208" width="22" height="4" rx="2" fill="#8a86a2" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function SantaHat({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(6 152 30)">
+        <path d="M98 46 C 102 6, 128 -26, 168 -34 C 192 -38, 220 -26, 234 -2 C 214 -14, 196 -8, 192 8 C 196 24, 208 36, 210 48 Z" fill="#d8394f" />
+        <path d="M120 -6 C 134 -18, 150 -26, 168 -28" fill="none" stroke="#f0677b" strokeWidth="4" strokeLinecap="round" />
+        <circle cx="236" cy="2" r="15" fill="#f7f5ee" />
+        <circle cx="231" cy="-3" r="5" fill="#ffffff" />
+        <path d="M92 40 C 130 54, 182 56, 218 42 C 224 50, 224 60, 216 64 C 182 74, 130 72, 94 58 C 86 54, 86 44, 92 40 Z" fill="#f7f5ee" />
+        <path d="M108 58 C 140 66, 180 66, 208 58" fill="none" stroke="#e1def0" strokeWidth="3" strokeLinecap="round" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function Antlers({ t }: { t: string }) {
+  const antler = (flip: boolean) => (
+    <g transform={flip ? 'translate(304 0) scale(-1 1)' : undefined} fill="none" stroke="#8a5a3a" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M116 26 C 106 6, 100 -14, 106 -38" strokeWidth="8" />
+      <path d="M104 -10 C 92 -14, 84 -24, 82 -34" strokeWidth="6" />
+      <path d="M106 -30 C 118 -34, 124 -44, 124 -54" strokeWidth="6" />
+      <path d="M108 -26 C 100 -40, 94 -50, 94 -60" strokeWidth="6" />
+      <path d="M116 26 C 106 6, 100 -14, 106 -38" stroke="#b07a52" strokeWidth="2.5" />
+    </g>
+  )
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+        {antler(false)}
+        {antler(true)}
+      </g>
+    </svg>
+  )
+}
+
+function CandyCane({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <g transform="rotate(8 206 200)">
+        <path d="M206 244 L 206 178 C 206 152, 244 152, 244 180" fill="none" stroke="#f7f5ee" strokeWidth="14" strokeLinecap="round" />
+        <path d="M206 244 L 206 178 C 206 152, 244 152, 244 180" fill="none" stroke="#e2475f" strokeWidth="14" strokeDasharray="7 9" />
+        <path d="M200 240 L 200 180 C 200 158, 214 152, 224 152" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.7" />
+      </g>
+      </g>
+    </svg>
+  )
+}
+
+function XmasLights({ t }: { t: string }) {
+  const colors = ['#e2475f', '#fdc36d', '#5db8f0', '#4fc27a']
+  const bulbs: [number, number][] = [[44, 150], [78, 160], [112, 166], [146, 169], [180, 168], [214, 162], [244, 150]]
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M22 140 C 80 160, 180 164, 254 140" fill="none" stroke="#2f6b46" strokeWidth="4" strokeLinecap="round" />
+      {bulbs.map(([x, y], i) => (
+        <g key={i}>
+          <rect x={x - 3} y={y - 12} width="6" height="8" rx="2" fill="#2f6b46" />
+          <circle cx={x} cy={y + 2} r="13" fill={colors[i % 4]} opacity="0.25" />
+          <ellipse cx={x} cy={y + 3} rx="7" ry="9" fill={colors[i % 4]} />
+          <ellipse cx={x - 2} cy={y} rx="2" ry="3" fill="#ffffff" opacity="0.75" />
+        </g>
+      ))}
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * A coat over Klip's body: lab coat (white) or suit (navy, shirt and tie). Klip is drawn in
+ * these same 256 units (KlipArt.tsx), so the coat is drawn straight on its body, not moved
+ * by an anchor: body x 14 to 184, chest at y 150, feet from y 170 down.
+ */
+function Coat({ suit }: { suit: boolean }) {
+  const cloth = suit ? '#2f3552' : '#f4f3fa'
+  const edge = suit ? '#1d2138' : '#cdc9e2'
+  const lapel = suit ? '#3d4568' : '#ffffff'
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <path d="M18 152 C 64 164, 136 164, 182 150 L 184 212 C 146 224, 58 224, 16 212 Z" fill={cloth} stroke={edge} strokeWidth="3" strokeLinejoin="round" />
+      {suit && <path d="M86 156 L 100 210 L 114 156 C 106 164, 94 164, 84 158 Z" fill="#f7f5ee" />}
+      {suit && <path d="M94 160 L 106 160 L 109 172 L 100 212 L 91 172 Z" fill="#e2475f" />}
+      <path d="M82 156 L 98 212 L 84 216 L 58 160 Z" fill={lapel} stroke={edge} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M118 156 L 102 212 L 116 216 L 142 158 Z" fill={lapel} stroke={edge} strokeWidth="3" strokeLinejoin="round" />
+      {suit ? (
+        <>
+          <path d="M34 190 L 56 188" stroke="#f7f5ee" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="100" cy="214" r="3" fill="#fdc36d" />
+        </>
+      ) : (
+        <>
+          <rect x="26" y="184" width="28" height="26" rx="5" fill="#ffffff" stroke={edge} strokeWidth="3" />
+          <rect x="42" y="172" width="5" height="18" rx="2.5" fill="#5db8f0" />
+          <rect x="33" y="175" width="5" height="15" rx="2.5" fill="#e2475f" />
+          <circle cx="100" cy="186" r="3" fill={edge} />
+        </>
+      )}
+    </svg>
+  )
+}
+
 export function CostumeLayer({ id, layer, g }: { id: CostumeId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
   if (!id) return null
   const t = anchorTransform(COSTUME_ANCHOR[id], g, TUNE[id])
@@ -322,6 +495,24 @@ export function CostumeLayer({ id, layer, g }: { id: CostumeId | null; layer: 'b
       return <Halo t={t} />
     case 'crown':
       return <Crown t={t} />
+    case 'baseball-cap':
+      return <BaseballCap t={t} />
+    case 'mustache':
+      return <Mustache t={t} />
+    case 'laptop':
+      return <Laptop t={t} />
+    case 'santa-hat':
+      return <SantaHat t={t} />
+    case 'antlers':
+      return <Antlers t={t} />
+    case 'candy-cane':
+      return <CandyCane t={t} />
+    case 'xmas-lights':
+      return <XmasLights t={t} />
+    case 'lab-coat':
+      return <Coat suit={false} />
+    case 'suit':
+      return <Coat suit />
   }
 }
 
@@ -418,10 +609,80 @@ function LongWavesFront({ t }: { t: string }) {
   )
 }
 
+
+function MiddlePerm({ t }: { t: string }) {
+  // Curtains parted in the middle, in tight curls that spring out at the sides.
+  const curls: [number, number, number, boolean][] = [
+    [150, 4, 20, false], [124, 8, 22, true], [176, 8, 22, true], [98, 20, 23, false], [202, 20, 23, false], [74, 40, 22, true], [226, 40, 22, true],
+    [56, 62, 21, false], [244, 62, 21, false], [46, 86, 18, true], [252, 84, 17, true], [48, 108, 14, false], [248, 104, 13, false],
+    [128, 30, 18, false], [172, 30, 18, false], [102, 44, 17, true], [198, 44, 17, true], [80, 64, 15, false], [222, 62, 15, false],
+  ]
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {curls.map(([cx, cy, r, light], i) => (
+        <circle key={i} cx={cx} cy={cy} r={r} fill={light ? HAIR_LIGHT : HAIR} />
+      ))}
+      {/* The part */}
+      <path d="M150 -10 C 148 6, 150 20, 154 34" fill="none" stroke="#2c1d16" strokeWidth="4" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
+const AFRO_CLOUD: [number, number, number][] = [
+  [150, -10, 52], [96, 0, 46], [204, 0, 46], [60, 30, 42], [240, 30, 42], [42, 72, 34], [258, 72, 34], [118, -26, 38], [182, -26, 38], [150, 20, 56],
+]
+
+function AfroBack({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {AFRO_CLOUD.map(([cx, cy, r], i) => (
+        <circle key={i} cx={cx} cy={cy} r={r} fill={HAIR} />
+      ))}
+      <path d="M96 -40 C 120 -58, 160 -60, 196 -44 M 40 20 C 30 40, 30 60, 38 82" fill="none" stroke={HAIR_LIGHT} strokeWidth="5" strokeLinecap="round" opacity="0.8" />
+      </g>
+    </svg>
+  )
+}
+
+function AfroFront({ t }: { t: string }) {
+  // The hairline over the forehead: scalloped, so it reads as curls and not as a cap.
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      <path d="M44 74 C 40 24, 90 -6, 150 -6 C 210 -6, 260 24, 254 74 C 248 56, 238 50, 228 54 C 222 46, 210 46, 204 54 C 196 44, 182 44, 176 54 C 168 44, 152 44, 148 54 C 140 44, 124 44, 118 54 C 110 44, 96 46, 90 54 C 80 48, 68 52, 60 62 C 54 60, 48 64, 44 74 Z" fill={HAIR} />
+      <circle cx="86" cy="14" r="9" fill={HAIR_LIGHT} />
+      <circle cx="132" cy="2" r="9" fill={HAIR_LIGHT} />
+      <circle cx="184" cy="6" r="9" fill={HAIR_LIGHT} />
+      <circle cx="226" cy="26" r="8" fill={HAIR_LIGHT} />
+      </g>
+    </svg>
+  )
+}
+
+function Sprout({ t }: { t: string }) {
+  return (
+    <svg viewBox={VIEW} aria-hidden="true">
+      <g transform={t}>
+      {/* Stem and two leaves */}
+      <path d="M150 8 C 148 -8, 152 -22, 150 -36" fill="none" stroke="#3f9a52" strokeWidth="7" strokeLinecap="round" />
+      <path d="M150 -30 C 130 -58, 92 -56, 80 -40 C 96 -22, 132 -18, 150 -30 Z" fill="#58c26a" />
+      <path d="M150 -30 C 168 -66, 206 -70, 224 -54 C 212 -32, 176 -22, 150 -30 Z" fill="#4fb860" />
+      <path d="M144 -32 C 128 -40, 108 -42, 92 -42 M 156 -34 C 174 -48, 194 -56, 212 -56" fill="none" stroke="#2f7d43" strokeWidth="3" strokeLinecap="round" />
+      {/* A mound of soil on the head */}
+      <path d="M104 24 C 112 2, 130 -2, 150 -2 C 172 -2, 190 4, 198 24 C 170 30, 130 30, 104 24 Z" fill="#6b4a36" />
+      <path d="M126 12 h 6 M 160 8 h 8 M 144 20 h 5" stroke="#4a3328" strokeWidth="3" strokeLinecap="round" />
+      </g>
+    </svg>
+  )
+}
+
 export function HairLayer({ id, layer, g }: { id: HairId | null; layer: 'back' | 'front'; g: MascotGeometry }) {
   if (!id) return null
   const t = anchorTransform('head', g, TUNE[id])
-  if (layer === 'back') return id === 'long-waves' ? <LongWavesBack t={t} /> : null
+  if (layer === 'back') return id === 'long-waves' ? <LongWavesBack t={t} /> : id === 'afro' ? <AfroBack t={t} /> : null
   switch (id) {
     case 'middle-part':
       return <MiddlePart t={t} />
@@ -435,5 +696,11 @@ export function HairLayer({ id, layer, g }: { id: HairId | null; layer: 'back' |
       return <Mohawk t={t} />
     case 'long-waves':
       return <LongWavesFront t={t} />
+    case 'middle-perm':
+      return <MiddlePerm t={t} />
+    case 'afro':
+      return <AfroFront t={t} />
+    case 'sprout':
+      return <Sprout t={t} />
   }
 }

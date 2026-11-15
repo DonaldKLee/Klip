@@ -113,6 +113,8 @@ export interface HabitsPort {
 export interface ProactiveDeps {
   store: ProactiveStore
   habits?: HabitsPort | null
+  /** The user said yes to a habit offer (for Style unlocks). */
+  onHabitAccepted?: () => void
   sensors: SensorSource
   signals?: SignalSource | null
   steps?: StepPort | null
@@ -605,6 +607,7 @@ export class ProactiveService {
     this.outcome(n.recipeId, answer === 'accept' ? 'tapped' : answer === 'later' ? 'later' : 'dismissed')
     this.habitReact(n.recipeId, answer === 'accept' ? 'tapped' : answer === 'later' ? 'later' : 'dismissed')
     const r = this.deps.habits?.answer(n.recipeId, answer) ?? { ok: false as const, error: 'Habit memory is off.' }
+    if (answer === 'accept' && r.ok) this.deps.onHabitAccepted?.()
     this.deps.emit()
     return r
   }
