@@ -15,6 +15,10 @@ describe('narration', () => {
   it('turns Markdown into plain words', () => {
     expect(plainText('I’ll **open** [Mail](https://x.test) and check `Inbox`.')).toBe('I’ll open Mail and check Inbox.')
     expect(plainText('## Plan\n- Open Safari\n- Fill the form')).toBe('Plan Open Safari Fill the form')
+    // Money keeps its dollar signs; math loses its marks.
+    expect(plainText('The subtotal is $171.40, tax is $12.80 and the total is $184.20.')).toBe('The subtotal is $171.40, tax is $12.80 and the total is $184.20.')
+    expect(plainText('It costs $5 or $6.')).toBe('It costs $5 or $6.')
+    expect(plainText('Area is $\\pi r^2$, or $$x^2 + y^2$$.')).toBe('Area is \\pi r^2, or x^2 + y^2.')
   })
 
   it('never gets longer than the limit, and marks a cut', () => {

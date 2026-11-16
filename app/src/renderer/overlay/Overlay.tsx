@@ -651,7 +651,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
         {/* What the agent is saying while it works: the "why" behind the caption's "what". */}
         {say && !approval && !nudge && (
           <p className="say" data-below={dest.to.y - area.y < 200 || undefined} aria-live="polite">
-            {say}
+            <span className="say__text">{say}</span>
           </p>
         )}
         {approval && <ApprovalBubble who={session.name} approval={approval} side={bubbleOnLeft ? 'left' : 'right'} />}
