@@ -36,6 +36,7 @@ import { announcement } from '@shared/announce'
 import { loadDraft, saveDraft } from '../shared/useDraft'
 import { helperWho, isOut } from '../shared/agent'
 import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
+import { ActionRunForm, needsRunBox } from '../shared/ActionRunForm'
 
 /** Examples for a helper without a template (or a Blank one). */
 const EXAMPLES = template('errands')!.starters
@@ -233,7 +234,20 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
 
   // "/" first lists the agent's skills (D39). Only a plain message calls one: the other modes don't use skills.
   const skillList = skillsFor(snap, session)
-  const skillMenu = useSkillMenu({ id: 'chat-skills', text: shown, setText: setDraft, inputRef, skills: skillList.skills, on: skillList.on, enabled: mode === null && !dictation.listening })
+  // "/" lists this agent's skills, then your approved routines, as in the quick bar. A routine that
+  // asks nothing and can't send runs at once; the rest open their run box above the message box.
+  const [runBox, setRunBox] = useState<string | null>(null)
+  const slashRoutines = snap.actions.files.filter((f) => f.status === 'ready').map((f) => ({ id: f.id, name: f.name, line: f.line }))
+  const runRoutine = async (id: string) => {
+    const f = snap.actions.files.find((x) => x.id === id && x.status === 'ready')
+    if (!f) return
+    setSendError(null)
+    if (needsRunBox(f)) return setRunBox(f.id)
+    const r = await window.kirogo.runActionFile(f.id, {})
+    if (!r.ok) setSendError(r.error)
+  }
+  const boxRoutine = runBox ? snap.actions.files.find((f) => f.id === runBox && f.status === 'ready') ?? null : null
+  const skillMenu = useSkillMenu({ id: 'chat-skills', text: shown, setText: setDraft, inputRef, skills: skillList.skills, on: skillList.on, enabled: mode === null && !dictation.listening, actions: slashRoutines, onAction: (id) => void runRoutine(id) })
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (skillMenu.onKeyDown(e)) return
@@ -420,6 +434,11 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
       )}
       {busyDesktop && !running && <p className="chat__note">{busyDesktop.name} is using your Mac. {session.name} can still chat, and takes a turn once {busyDesktop.name} is done.</p>}
 
+      {boxRoutine && (
+        <div className="chat__runbox" aria-label={`Run ${boxRoutine.name}`} role="group">
+          <ActionRunForm snap={snap} action={boxRoutine} onCancel={() => setRunBox(null)} onStarted={() => setRunBox(null)} />
+        </div>
+      )}
       <form
         className="composer"
         data-mode={session.mode}
