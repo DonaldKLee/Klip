@@ -104,6 +104,11 @@ export type InboundMessage =
    * `inputChars` is its full length. Only the length is ever logged.
    */
   | { type: 'mcp.permission'; id: string; tool: string; toolUseId: string | null; input: string; inputChars: number }
+  /**
+   * A follow-up question (ask_user, D82): the agent asks the user to pick one of up to three answers,
+   * or to write their own. Display only: it never touches the desktop. The text is the agent's, shown as plain text.
+   */
+  | { type: 'question.ask'; id: string; question: string; options: string[] }
 
 export const MAX_RECIPE_BYTES = 8 * 1024
 export const WATCH_PARSE_MAX_FRAMES = 120
@@ -112,6 +117,20 @@ export const WATCH_PARSE_MAX_SECONDS = 600
 export const MAX_PREVIEW_CHARS = 2000
 
 export type RecipeStatus = 'saved' | 'declined' | 'expired' | 'refused' | 'invalid'
+
+/** The longest follow-up question, and the longest option on it. */
+export const MAX_QUESTION_CHARS = 300
+export const MAX_OPTION_CHARS = 80
+export const MIN_OPTIONS = 2
+export const MAX_OPTIONS = 3
+/** The longest answer sent back to the agent: the same limit as a chat message. */
+export const MAX_ANSWER_CHARS = 4000
+/**
+ * How a question ended, for the agent. `answered` carries the user's words; `waiting` means no answer
+ * before the tool had to return (the question stays up, and a later answer arrives as the next message);
+ * `stopped` means the task ended.
+ */
+export type QuestionStatus = 'answered' | 'waiting' | 'stopped'
 
 export type OutboundMessage =
   | { type: 'hello.ack'; version: number }
@@ -122,6 +141,7 @@ export type OutboundMessage =
   | { type: 'crew.response'; id: string; ok: boolean; data: unknown; error: string | null }
   | { type: 'recipe.response'; id: string; ok: boolean; status: RecipeStatus; error: string | null }
   | { type: 'mcp.permission.decision'; id: string; allow: boolean; reason: string }
+  | { type: 'question.answer'; id: string; status: QuestionStatus; answer: string | null; choice: number | null }
 
 /** The most of a permission request's arguments the bridge carries, for the approval card. */
 export const MAX_MCP_INPUT_CHARS = 16_000
@@ -305,7 +325,7 @@ function parsePreview(o: Obj, action: Action): string | null {
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
-    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'plan.update', 'doodle.update', 'mcp.permission'] as const)
+    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'plan.update', 'doodle.update', 'mcp.permission', 'question.ask'] as const)
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
@@ -350,6 +370,17 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
         const doodle = parseDoodle(o.doodle)
         if (doodle === null) throw new Invalid('doodle is not valid')
         return { ok: true, value: { type, doodle } }
+      }
+      case 'question.ask': {
+        const question = str(o, 'question', MAX_QUESTION_CHARS, false).trim()
+        if (!question) throw new Invalid('question must not be empty')
+        if (!Array.isArray(o.options) || o.options.length < MIN_OPTIONS || o.options.length > MAX_OPTIONS) throw new Invalid(`options must be ${MIN_OPTIONS} to ${MAX_OPTIONS} strings`)
+        const options = o.options.map((v, i) => {
+          if (typeof v !== 'string' || !v.trim() || v.length > MAX_OPTION_CHARS) throw new Invalid(`option ${i + 1} must be 1 to ${MAX_OPTION_CHARS} characters`)
+          return v.trim()
+        })
+        if (new Set(options.map((x) => x.toLowerCase())).size !== options.length) throw new Invalid('options must differ')
+        return { ok: true, value: { type, id: id(o), question, options } }
       }
       case 'mcp.permission': {
         const toolUseId = o.toolUseId === undefined || o.toolUseId === null ? null : str(o, 'toolUseId', 128)

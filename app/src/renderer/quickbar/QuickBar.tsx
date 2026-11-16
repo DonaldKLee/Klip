@@ -36,6 +36,7 @@ import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
 import { WaitingBanner } from '../shared/WaitingBanner'
+import { QuestionCard, answerPlaceholder } from '../shared/QuestionCard'
 import { waitingElsewhere } from '@shared/waiting'
 import { moodOf, moodText } from '../shared/useMood'
 import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
@@ -78,7 +79,7 @@ export function QuickBar() {
 
   const sessions = snap?.sessions ?? []
   const target = sessions.find((s) => s.id === snap?.selectedId) ?? sessions[0] ?? null
-  const watched = target && (sent?.id === target.id || target.taskRunning || target.approval) ? target : null
+  const watched = target && (sent?.id === target.id || target.taskRunning || target.approval || target.question) ? target : null
   const ready = snap ? isReady(snap) : false
 
   const att = useAttachments()
@@ -291,7 +292,9 @@ export function QuickBar() {
     ? 'Finish setup in the Klip panel first'
     : dictation.listening
       ? 'Listening…'
-      : busy
+      : target?.question
+        ? answerPlaceholder(name)
+        : busy
         ? `${name} is working. Add a next step`
         : mode === 'glance'
           ? `Ask ${name} about your screen`
@@ -618,6 +621,7 @@ function Feed({ session: s, since }: { session: SessionView; since: number | nul
         )}
       </div>
       {s.approval && <QuickApproval approval={s.approval} />}
+      {s.question && !s.approval && <QuestionCard sessionId={s.id} question={s.question} name={s.name} compact />}
       <div className="qb__status">
         {working ? (
           <>

@@ -46,6 +46,8 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setRecipeEnabled: [id, bool],
   deleteRecipe: [id],
   resolveRecipeCard: [id, bool, bool],
+  // A follow-up question (D82): the agent, the question, an option's index or null, and the user's own words.
+  answerQuestion: [id, id, orNull(num), orNull(text)],
   installAgentHooks: [id],
   confirmAgentHooks: [id],
   removeAgentHooks: [id],

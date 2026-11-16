@@ -37,6 +37,17 @@ function scene(name: string): AppSnapshot {
       return snapshot({ sessions: [klip], ...usage(94) })
     case 'approval':
       return snapshot({ sessions: [session({ ...klip, taskRunning: true, approval: { id: 'a1', action: { kind: 'click', app: { bundleId: 'y', name: 'Safari' }, target: { label: 'Submit' } } as never, reason: '“Submit” sounds like it could submit something.', expiresAt: NOW + 42_000 } })] })
+    case 'question':
+      return snapshot({
+        sessions: [
+          session({
+            ...klip,
+            taskRunning: true,
+            messages: [message('user', 'File the receipt from my Downloads'), message('ghost', 'There are two receipts from this week. Which one should I file?')],
+            question: { id: 'q1', question: 'There are two receipts from this week. Which one should I file?', options: ['Receipt-1042.pdf (Nov 12, $184.20)', 'Receipt-1043.pdf (Nov 14, $36.00)', 'Both of them'], late: false },
+          }),
+        ],
+      })
     case 'waiting':
       return snapshot({ sessions: [klip, session({ id: 'g2', name: 'Wisp', look: 'frost', primary: false, taskRunning: true, approval: { id: 'a2', action: { kind: 'click', app: { bundleId: 'm', name: 'Mail' }, target: { label: 'Send' } } as never, reason: 'Sends need your OK.', expiresAt: NOW + 38_000 } })] })
     case 'setup-ai':

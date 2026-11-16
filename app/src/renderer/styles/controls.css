@@ -783,3 +783,80 @@ time,
     transition: none;
   }
 }
+
+/* ---- A follow-up question (D82): the agent's answers as buttons, above the message box ---- */
+
+.question {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.question[data-compact] {
+  margin: var(--space-2) 0 0;
+}
+
+.question__options {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.question__option:hover:not(:disabled) {
+  border-color: var(--accent-text);
+  background: var(--surface-2);
+}
+
+.question__option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.question__option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question__key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-s);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.question__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question__other {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}

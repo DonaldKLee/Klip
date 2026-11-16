@@ -34,7 +34,8 @@ import { notePath } from './notes'
 import { playChime, showBanner } from './notify'
 import { DEFAULT_NOTIFY, needsYouBanner, needsYouPlan, parseNotifyPrefs, type NotifyPrefs } from '@shared/notify'
 import { rolePrompt, template } from '@shared/templates'
-import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
+import { MAX_ANSWER_CHARS, type Action, type InboundMessage, type RecipeStatus } from '@shared/protocol'
+import type { QuestionAnswer } from './questions'
 import { errorOf, parseProposal } from '@shared/recipes'
 import { MAX_ATTACHMENT_BYTES, attachmentPrompt, isImageName, parseAttachments, safeFileName, type Attachment, type SavedAttachment } from '@shared/attachments'
 import { parsePersonality, personalityPrompt } from '@shared/traits'
@@ -380,6 +381,7 @@ export class Controller {
       onCrew: (sid, msg) => this.crew.handle(sid, msg),
       onRecipe: (sid, msg) => this.onRecipe(sid, msg),
       onMcpPermission: (sid, msg) => this.onMcpPermission(sid, msg),
+      onQuestion: (sid, msg) => this.onQuestion(sid, msg),
       onInvalid: () => {},
     })
     this.dictation = new DictationHost(
@@ -589,6 +591,8 @@ export class Controller {
   }
 
   private showChat(s: Session, chatId: string): void {
+    // A question belongs to the chat it was asked in.
+    if (chatId !== s.chatId) s.questions.cancel(true)
     s.chatId = chatId
     s.messages = this.store.messages(chatId)
     s.record = { ...s.record, chatId }
@@ -1271,6 +1275,11 @@ export class Controller {
     // Files on their own are a message too: the agent is asked to look at them.
     const text = raw.trim().slice(0, MAX_PROMPT_CHARS) || (attachments.length ? (attachments.length === 1 ? 'Take a look at this file.' : 'Take a look at these files.') : '')
     if (!text) return
+    // A question waiting on the user (D82): what they type is their own answer to it.
+    const q = s.questions.current
+    if (q && !q.late && s.task && attachments.length === 0) return void this.answerQuestion(s.id, q.id, null, text)
+    // A question the agent stopped waiting for: a new message takes its place.
+    if (q?.late) s.questions.cancel(true)
     // Sent while it works: a next step, started when this task ends.
     if (s.task) {
       if (s.queued.length < MAX_QUEUED) s.queued.push({ text, options: rawOptions })
@@ -1465,6 +1474,8 @@ export class Controller {
     const off = task.offRecord === true
     task.idle?.stop()
     this.recipeCards.cancelFor(s.id)
+    // A question the agent is still waiting on ends with the task; one it stopped waiting for stays.
+    s.questions.cancel()
     if (off) for (const m of this.offRecord.messages(s.id)) if (m.streaming) this.offRecord.put(s.id, { ...m, streaming: false })
     s.task = null
     this.releaseDesktop(s.id)
@@ -1612,6 +1623,43 @@ export class Controller {
 
   // ---- proactive routines and agent hooks (IPC) -----------------------------------
 
+  /**
+   * ask_user (D82): show the agent's question in its chat, with its options, and wait for the user.
+   * Display only: it touches nothing on the desktop, so no policy decision is involved. The question
+   * and options are the agent's words and are shown as plain text.
+   */
+  private async onQuestion(sessionId: string, msg: Extract<InboundMessage, { type: 'question.ask' }>): Promise<QuestionAnswer> {
+    const s = this.sessions.get(sessionId)
+    const task = s?.task
+    if (!s || !task || task.aborted) return { status: 'stopped', answer: null, choice: null }
+    this.addMessage(s, 'ghost', msg.question)
+    this.dispatch(s, { type: 'question.asked' })
+    this.emit(true)
+    task.idle?.pause()
+    const a = await s.questions.ask(msg.id, msg.question, msg.options)
+    task.idle?.resume()
+    if (s.task === task && !task.aborted) this.dispatch(s, { type: 'question.closed', answered: a.status === 'answered' })
+    // The answer shows in the chat as the user's reply.
+    if (a.status === 'answered' && a.answer) this.addMessage(s, 'user', a.answer)
+    return a
+  }
+
+  /**
+   * The user answered a follow-up question: an option by its index, or their own words. While the agent
+   * still waits, the answer goes back into its turn; after that, it starts the next turn as a message.
+   */
+  answerQuestion(sessionId: unknown, id: unknown, choice: unknown, raw: unknown): void {
+    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
+    const q = s?.questions.current
+    if (!s || !q || q.id !== id) return
+    const picked = typeof choice === 'number' && Number.isInteger(choice) ? q.options[choice] : undefined
+    const own = choice === null && typeof raw === 'string' ? raw.trim().slice(0, MAX_ANSWER_CHARS) : ''
+    const text = picked ?? own
+    if (!text) return
+    const where = s.questions.answer(q.id, text, picked !== undefined ? (choice as number) : null)
+    if (where === 'late') this.sendPrompt(s.id, text)
+  }
+
   resolveRecipeCard(id: unknown, approved: unknown, auto: unknown): void {
     this.recipeCards.resolve(id, approved, auto)
   }
@@ -1690,6 +1738,7 @@ export class Controller {
     this.abortedAt.set(s.id, performance.now())
     this.bridge.send(s.id, { type: 'abort', reason })
     s.approvals.cancelAll()
+    s.questions.cancel(true)
     s.backend?.cancel()
     this.releaseDesktop(s.id)
     this.crew.notify()
@@ -1918,6 +1967,7 @@ export class Controller {
   clearHistory(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || s.task) return
+    s.questions.cancel(true)
     this.store.clearMessages(s.chatId)
     s.messages = []
     s.backend?.reset()

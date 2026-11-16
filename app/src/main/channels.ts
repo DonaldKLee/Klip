@@ -15,6 +15,7 @@ export const CH = {
   setRecipeEnabled: 'kirogo:set-recipe-enabled',
   deleteRecipe: 'kirogo:delete-recipe',
   resolveRecipeCard: 'kirogo:resolve-recipe-card',
+  answerQuestion: 'kirogo:answer-question',
   installAgentHooks: 'kirogo:install-agent-hooks',
   confirmAgentHooks: 'kirogo:confirm-agent-hooks',
   removeAgentHooks: 'kirogo:remove-agent-hooks',

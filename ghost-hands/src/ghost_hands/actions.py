@@ -72,6 +72,12 @@ MIN_DRAG_STEPS, MAX_DRAG_STEPS = 2, 300
 # Crew mode (docs/04-crew-voice-glance.md). Limits match app/src/shared/protocol.ts.
 MAX_CREW_TASK_CHARS = 2000
 MAX_RECIPE_BYTES = 8 * 1024
+# A follow-up question (ask_user, D82). The same limits Klip checks on its side.
+MAX_QUESTION_CHARS = 300
+MAX_OPTION_CHARS = 80
+MIN_OPTIONS, MAX_OPTIONS = 2, 3
+# Klip stops waiting after 110 s; wait a little longer so its answer decides, and stay under the CLIs' 150 s tool limit.
+QUESTION_WAIT_S = 125
 MAX_CREW_WAIT_S = 120
 CREW_JOB_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -752,6 +758,29 @@ class Actuator:
         if status == "refused":
             raise ToolError(ErrorCode.RECIPE_REFUSED, error or "Klip refused this routine")
         return json.dumps({"status": status})
+
+    def ask_user(self, question: Any, options: Any) -> str:
+        """Ask the user a follow-up question with options to pick from (they can also write their
+        own answer). Shown in Klip's chat; touches nothing on the desktop."""
+        self.bridge.ensure_connected()
+        if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION_CHARS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"question must be 1 to {MAX_QUESTION_CHARS} characters")
+        if not isinstance(options, list) or not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, f"options must be a list of {MIN_OPTIONS} to {MAX_OPTIONS} answers")
+        clean: list[str] = []
+        for o in options:
+            if not isinstance(o, str) or not o.strip() or len(o) > MAX_OPTION_CHARS:
+                raise ToolError(ErrorCode.INVALID_ARGUMENT, f"each option must be 1 to {MAX_OPTION_CHARS} characters")
+            clean.append(o.strip())
+        if len({o.lower() for o in clean}) != len(clean):
+            raise ToolError(ErrorCode.INVALID_ARGUMENT, "options must differ")
+        status, answer, choice = self.bridge.question(question.strip(), clean, QUESTION_WAIT_S)
+        self.bridge.check_abort()
+        if status == "answered":
+            return json.dumps({"status": "answered", "answer": answer, "choice": choice}, ensure_ascii=False)
+        if status == "waiting":
+            return json.dumps({"status": "waiting", "note": "The user has not answered yet. End your turn now in one short sentence, without repeating the question; their answer arrives as their next message."})
+        raise ToolError(ErrorCode.ABORTED, "the task was stopped before the user answered")
 
     def _crew(self, request: dict[str, Any], timeout_s: float) -> Any:
         ok, data, error = self.bridge.crew(request, timeout_s)

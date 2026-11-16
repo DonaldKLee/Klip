@@ -203,6 +203,11 @@ export interface SessionView {
   chatId: string
   chats: ChatSummary[]
   approval: ApprovalRequest | null
+  /**
+   * A follow-up question the agent is waiting on (D82), or null. `late`: the agent has stopped waiting,
+   * so an answer is sent as the user's next message instead of back into the running task.
+   */
+  question: QuestionView | null
   taskRunning: boolean
   /** This ghost holds the desktop (screen, mouse and keyboard). */
   hasDesktop: boolean
@@ -563,6 +568,14 @@ export interface ActionFileView {
   recipients: string[]
 }
 
+/** A follow-up question on screen (D82). The text is the agent's: render it as plain text. */
+export interface QuestionView {
+  id: string
+  question: string
+  options: string[]
+  late: boolean
+}
+
 /** API the preload exposes to renderers as window.kirogo. */
 export interface KiroGoApi {
   getSnapshot(): Promise<AppSnapshot>
@@ -588,6 +601,8 @@ export interface KiroGoApi {
   deleteRecipe(id: string): Promise<void>
   /** "Save this routine?" `auto` only counts on a yes, for routines that open or run things. */
   resolveRecipeCard(id: string, approved: boolean, auto: boolean): Promise<void>
+  /** Answer a follow-up question: an option's index, or null with the user's own words. */
+  answerQuestion(sessionId: string, questionId: string, choice: number | null, text: string | null): Promise<void>
   /** Step 1 of connecting an agent: the change to its settings file, shown before anything is written. */
   installAgentHooks(agent: 'claude' | 'codex'): Promise<{ diff: string; confirmId: string } | { error: string }>
   confirmAgentHooks(confirmId: string): Promise<{ ok: true } | { ok: false; error: string }>

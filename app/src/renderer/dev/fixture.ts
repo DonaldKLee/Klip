@@ -35,6 +35,7 @@ export function session(over: Partial<SessionView> = {}): SessionView {
     chatId: 'c1',
     chats: [{ id: 'c1', title: '', updatedAt: NOW }],
     approval: null,
+    question: null,
     taskRunning: false,
     hasDesktop: false,
     unread: false,

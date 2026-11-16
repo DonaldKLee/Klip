@@ -24,6 +24,7 @@ const api: KiroGoApi = {
   setRecipeEnabled: (id, on) => ipcRenderer.invoke(CH.setRecipeEnabled, id, on),
   deleteRecipe: (id) => ipcRenderer.invoke(CH.deleteRecipe, id),
   resolveRecipeCard: (id, approved, auto) => ipcRenderer.invoke(CH.resolveRecipeCard, id, approved, auto),
+  answerQuestion: (sessionId, id, choice, text) => ipcRenderer.invoke(CH.answerQuestion, sessionId, id, choice, text),
   installAgentHooks: (agent) => ipcRenderer.invoke(CH.installAgentHooks, agent),
   confirmAgentHooks: (id) => ipcRenderer.invoke(CH.confirmAgentHooks, id),
   removeAgentHooks: (agent) => ipcRenderer.invoke(CH.removeAgentHooks, agent),
