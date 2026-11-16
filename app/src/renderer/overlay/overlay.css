@@ -1493,3 +1493,98 @@
 }
 .doodle__text .md-p, .doodle__text p { margin: 0; }
 .doodle__text .md-math { color: inherit; }
+
+/* ---- Desktop overlay (spec 06, group 7) ---- */
+
+/* Screen tint: a faint frame at the display's edges, never a wash over the user's work. */
+.control {
+  background: none;
+  box-shadow: inset 0 0 0 6px color-mix(in srgb, var(--look) 35%, transparent);
+}
+
+.control--paused {
+  background: none;
+  box-shadow: inset 0 0 0 6px color-mix(in srgb, var(--hue-possess) 35%, transparent);
+}
+
+/* The pill, then Pause and Stop, top right of the work area (below the menu bar), 16 px from the edge. It does not move. */
+.control__group {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - 32px);
+}
+
+.control__group > .control__actions,
+.control__group > .control__pill {
+  position: static;
+  translate: none;
+}
+
+.control__group > .control__pill {
+  align-items: flex-start;
+  min-width: 0;
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.control__cancel {
+  height: 32px;
+  background: var(--surface-1);
+}
+
+/* Caption: an opaque pill with a hairline, one line. */
+.overlay__caption {
+  padding: var(--space-1) 10px;
+  border: 1px solid var(--line-strong);
+  font-weight: var(--weight-semibold);
+}
+
+/* Speech: at most 280 px and three lines. */
+.say {
+  max-width: 280px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: var(--text-small);
+}
+
+/* Approval bubble: the panel card's order at a smaller size. */
+.bubble {
+  width: 300px;
+  gap: var(--space-1);
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--hue-ask) 55%, transparent);
+}
+
+.bubble__who {
+  margin: 0;
+  color: var(--ask-text);
+  font-size: var(--text-caption);
+}
+
+.bubble__title {
+  font-family: inherit;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.bubble__reason {
+  font-size: var(--text-caption);
+}
+
+.bubble .countdown {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  border-radius: 0;
+}
+
+.bubble__actions .btn {
+  height: 28px;
+}

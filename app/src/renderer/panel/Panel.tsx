@@ -10,7 +10,7 @@ import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { formatAccelerator } from '../shared/describe'
 import { KlipLogo } from '../shared/KlipLogo'
 import { RemoteNotice } from '../shared/RemoteNotice'
-import { ActionsIcon, BackIcon, ChatIcon, ChevronIcon, ClockIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
+import { ActionsIcon, BackIcon, ChatIcon, ClockIcon, InfoIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
 import { usePruneDrafts } from '../shared/useDraft'
 import { moodOf, useNow, windowOf } from '../shared/useMood'
@@ -328,7 +328,9 @@ export function Panel() {
               )}
             </span>
           </span>
-          <ChevronIcon />
+          <span className="who__info" aria-hidden="true" title={`${session.name}’s profile`}>
+            <InfoIcon />
+          </span>
         </button>
         {out && !session.taskRunning && (
           <div className="outnote" role="status">

@@ -94,7 +94,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                 data-fresh={newHere === it.id || undefined}
                 onClick={() => owned && wear(it.id)}
                 aria-label={owned ? `Wear ${it.name}` : `${it.name}, locked. ${it.hint}: ${t.have} of ${t.need}.`}
-                title={owned ? it.blurb : it.hint}
+                title={owned ? it.blurb : t.need > 1 ? `${it.hint} (${Math.min(t.have, t.need)} of ${t.need})` : it.hint}
               >
                 <Ghost
                   look={session.look}
@@ -118,12 +118,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
                   ) : (
                     <>
                       <LockIcon />
-                      {it.hint}
-                      {t.need > 1 && (
-                        <span className="item__count">
-                          {Math.min(t.have, t.need)} of {t.need}
-                        </span>
-                      )}
+                      <span className="item__hint">{it.hint}</span>
                     </>
                   )}
                 </span>

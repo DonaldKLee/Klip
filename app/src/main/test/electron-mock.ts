@@ -7,7 +7,12 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-export const userData = mkdtempSync(join(tmpdir(), 'klip-ctl-'))
+/** The app's data folder. `freshUserData()` gives each test its own, so nothing one test saves leaks into the next. */
+export let userData = mkdtempSync(join(tmpdir(), 'klip-ctl-'))
+export function freshUserData(): string {
+  userData = mkdtempSync(join(tmpdir(), 'klip-ctl-'))
+  return userData
+}
 
 function stub(path: string): unknown {
   const fn = function () {

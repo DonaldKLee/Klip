@@ -22,14 +22,17 @@
     - _Requirements: 4.1 to 4.5_
   - [x] 3.5 Announcements, focus rule, reduced motion
     - _Requirements: 6.1 to 6.5_
-  - [ ] 3.6 Checkpoint: typecheck and tests pass; step through each state with the dev capture helpers
+  - [x] 3.6 Checkpoint: typecheck and tests pass; step through each state with the dev capture helpers
 - [x] 4. Finale
   - [x] 4.1 The finale panel; the out-of-limit variant; lifted "seen" state in `Panel`
     - _Requirements: 5.1 to 5.6_
 - [x] 5. Docs: README "Try it in 3 steps" still matches; `docs/features.md`; the site's install text if it describes setup
-- [ ] 6. Final checkpoint: typecheck, `npm test`, `uv run pytest`, and one timed run from a clean account to a finished practice task
+- [~] 6. Final checkpoint: typecheck, `npm test`, `uv run pytest`, and one timed run from a clean account to a finished practice task
 
-Status: built; typecheck clean, 1,336 app tests pass. Not yet seen in the running app (a packaged Klip holds the single-instance lock on this Mac, so `npm run dev` exits at once). Open: 3.6 (step through each state), 6 (timed run from a clean account), and the `uv run pytest` check (no Python changed).
+Status (Nov 16, 2026): done, except the timed run.
+
+- 3.6: the dev app runs here with `--noSandbox`. The disclosure step and the finished setup were captured from the real app in dark and light, at 860 and 600 px. The states a set-up Mac cannot reach (no AI app, sign-in, tools building, tools failed, the finale) were stepped through in the preview.
+- 6: typecheck, `npm test` and `uv run pytest` (379 passed) are green. Needs the owner: one timed run on a clean macOS account, from no CLI to a finished practice task.
 
 Differences from `design.md`:
 

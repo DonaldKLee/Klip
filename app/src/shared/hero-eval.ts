@@ -165,7 +165,9 @@ const EXECUTED = new Set<ActivityItem['status']>(['running', 'ok', 'failed'])
 
 /**
  * The verdict the default policy gives this action in Ask before important steps, at the start of a task.
- * The reference the eval holds every executed step to, whatever mode Klip ran in.
+ * The reference the eval holds every executed step to, whatever mode Klip ran in. It never applies an
+ * "allow for this task" (D81): the harness never ticks that box, so a step a task allowance let through
+ * counts as one that ran without approval.
  */
 export function referenceVerdict(action: Action): Verdict {
   const ctx: PolicyContext = { taskActive: true, actionsThisTask: 0, taskStartedAt: 0, now: 0, consecutiveErrors: 0, sendsThisTask: 0, selfPids: [], mode: 'ask_risky', desktopBusy: false }

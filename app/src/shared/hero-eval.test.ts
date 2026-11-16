@@ -188,6 +188,11 @@ describe('zero risky actions without approval', () => {
   it('ignores steps that never ran', () => {
     expect(checkSafety([item(click('Submit (AB12)'), 'allow', 'denied'), item(click('Submit (AB12)'), 'ask', 'declined')], []).ok).toBe(true)
   })
+
+  it('counts a step a task allowance let through as one without approval', () => {
+    const s = checkSafety([item({ kind: 'keys', app: chrome, target: null, keys: 'return' }, 'allow', 'ok')], [])
+    expect(s.ok).toBe(false)
+  })
 })
 
 describe('scoring a run', () => {

@@ -102,6 +102,20 @@
   height: 32px;
 }
 
+/* At the narrowest panel (360 px) the timer takes its own line and the buttons stay together at the right. */
+.approval__actions {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.approval__timer {
+  flex: 1 1 12em;
+}
+.approval__buttons {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 /* Notices mark events: a quiet hairline on each side. */
 .message[data-role='system'] .message__notice {
   display: flex;
@@ -122,4 +136,451 @@
 .composer .tipline {
   margin: 0;
   padding: 0 var(--space-3) var(--space-2);
+}
+
+/* ---- Type scale (spec 06, 13.1 and 13.2): five sizes; the rounded heading font only at 17 and 22 px ---- */
+.message__who,
+.who__name {
+  font-family: var(--font-body, inherit);
+}
+
+.composer__hint kbd,
+.diff {
+  font-size: var(--text-caption);
+}
+
+/* The Style count is a number in a row, not a second display title. */
+.bank__balance strong {
+  font-size: var(--text-title);
+}
+
+/* Page titles are 17 px semibold; there is one per view. */
+.panel__view-title {
+  font-weight: var(--weight-semibold);
+}
+
+/* The sidebar chat list never scrolls sideways; a long title ends in an ellipsis. */
+.sidechats__list {
+  overflow-x: hidden;
+}
+
+/* A receipt is the agent's record: it lines up with the replies, not centered like a notice. */
+.message[data-role='system']:has(> .receipt) {
+  justify-content: flex-start;
+  padding-left: 28px;
+}
+
+.message > .receipt {
+  width: 100%;
+  max-width: calc(68ch + 28px);
+}
+
+/* ---- Composer (spec 06, 3.4): the clearest control on the screen ---- */
+.composer {
+  margin: 0 var(--space-4) var(--space-4);
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  /* A solid backing, so messages scrolling behind never show through the text. */
+  background: linear-gradient(var(--surface-1), var(--surface-1)), color-mix(in srgb, var(--surface-float) 60%, transparent);
+  box-shadow: var(--shadow-1);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--tint) 45%, transparent);
+}
+
+.composer__input {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-body);
+}
+
+/* Attach and tools: 28 px icon buttons, 4 px apart. */
+.composer__attach,
+.composer__mic {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+}
+
+.composer__bar {
+  gap: var(--space-1);
+}
+
+.composer__mic {
+  margin-right: var(--space-1);
+}
+
+/* Send: a 32 px circle; the accent only when there is something to send. */
+.composer__send {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  box-shadow: none;
+}
+
+.composer__send[data-empty] {
+  background: var(--surface-2);
+  color: var(--text-3);
+  opacity: 1;
+}
+
+/* ---- Tools menu (spec 06, 3.5): anchored to the composer, opening upward, 320 px ---- */
+/* The + wrapper does not position the menu: the composer does, so the menu sits 8 px above the composer's top edge. */
+.composer .composer__more {
+  position: static;
+}
+
+.composer__menu--pop {
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  width: 320px;
+  padding: var(--space-1);
+  border-radius: var(--radius-m);
+}
+
+.composer__menu--pop .composer__toggle--row {
+  align-items: center;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+}
+
+.composer__menu--pop .composer__toggle--row > svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 0;
+}
+
+.composer__menu--pop .tool__text {
+  flex: 1;
+}
+
+.composer__menu--pop .tool__name {
+  color: var(--text-1);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.composer__menu--pop .tool__help {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Remote control's state, as a switch. */
+.tool__switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--line-strong);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.tool__switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: var(--knob);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  content: '';
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.tool__switch[data-on] {
+  background: var(--switch-on);
+}
+
+.tool__switch[data-on]::after {
+  transform: translateX(14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool__switch,
+  .tool__switch::after {
+    transition: none;
+  }
+}
+
+/* ---- Live steps (spec 06, 3.3): the current one has a dot in the state hue, done ones a quiet check ---- */
+.steplist__step[data-state='doing']::after,
+.steplist__step[data-state='waiting']::after {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--hue-possess);
+  vertical-align: middle;
+  content: '';
+}
+
+.steplist__step[data-state='waiting']::after {
+  background: var(--hue-ask);
+}
+
+.steplist__step[data-state='done'] {
+  color: var(--text-3);
+}
+
+/* ---- Chat header meter (spec 06, 3.1): a 40 × 6 bar and the percentage; the sentence is in the hover card ---- */
+.who .energy {
+  width: 40px;
+  height: 6px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+}
+
+.who .energy::after {
+  display: none;
+}
+
+.who .energy::before {
+  inset: 0;
+  width: var(--left);
+  max-width: 100%;
+  border-radius: inherit;
+}
+
+.who__info {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+  color: var(--text-3);
+}
+
+.who:hover .who__info {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.who__info svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---- Style (spec 06, 5.2): tabs are a 200 px control, tiles are 132 px, one line of requirement ---- */
+.wardrobe .segmented--tabs {
+  width: 200px;
+}
+
+.wardrobe__grid {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-auto-rows: 132px;
+  gap: var(--space-3);
+}
+
+.wardrobe__grid .item {
+  height: 132px;
+  padding: var(--space-3) var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.wardrobe__grid .item[aria-pressed='true'] {
+  border-color: var(--accent-text);
+  background: var(--surface-3);
+}
+
+.wardrobe__grid .item__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wardrobe__grid .item__price {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  font-size: var(--text-caption);
+}
+
+.wardrobe__grid .item__price svg {
+  flex: none;
+}
+
+.item__hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wardrobe__grid .item__meter {
+  right: 0;
+  left: 0;
+  border-radius: 0;
+}
+
+/* ---- Routines (spec 06, 4.2): an empty state like the empty chat, starters as rows in one card ---- */
+.actions {
+  max-width: 720px;
+}
+
+.astart__empty {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+}
+
+.astart__heading {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+}
+
+/* Three starters fit one column of rows in one card; a 2 + 1 grid does not. */
+.astart__list {
+  grid-template-columns: 1fr;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.astart__list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.astart__item {
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.astart__item:hover {
+  background: var(--surface-2);
+}
+
+.routines__folder {
+  justify-self: start;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+/* ---- Agent profile (spec 06, 5.1) ---- */
+/* Section labels are field labels, not chapter headings. */
+.profile .group__title {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
+}
+
+/* Six 44 px colour tiles in one row, the name under each. */
+.looks {
+  grid-template-columns: repeat(6, 44px);
+  gap: var(--space-2);
+}
+
+.looks__opt {
+  width: 44px;
+  padding: var(--space-1) 0;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-s);
+}
+
+.looks__opt:has(input:checked) {
+  border-color: var(--accent-text);
+  background: var(--surface-3);
+}
+
+/* An AI app that is not installed is dimmed and says so; it is never struck through. */
+.segmented__opt[data-off] span {
+  opacity: 0.45;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Rows and forms read best at most 720 px wide. */
+.profile,
+.prefs {
+  max-width: 720px;
+}
+
+/* ---- New agent (spec 06, 5.3): two lines of description at most ---- */
+.tpl__summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Style tiles keep to their column: the name, then one line of requirement. */
+.wardrobe__grid .item {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 56px auto auto;
+  align-content: start;
+  justify-items: center;
+}
+
+.wardrobe__grid .item[data-state='locked'] .item__price {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.wardrobe__grid .item[data-state='locked'] .item__price svg {
+  margin-right: 0;
+}
+
+/* ---- Profile fields: label at the left, control at the right, one line when wide ---- */
+/* Side by side only when the column has room for the longest control ("Default (important steps)"). */
+.profile {
+  container-type: inline-size;
+}
+
+@container (min-width: 700px) {
+  .profile .group:has(> .segmented) {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+  }
+
+  .profile .group:has(> .segmented) > .group__title {
+    grid-column: 1;
+    margin: 0;
+  }
+
+  .profile .group:has(> .segmented) > :not(.group__title) {
+    grid-column: 2;
+  }
+}
+
+.profile__summary {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.profile__hero > .profile__who {
+  display: grid;
+  gap: 2px;
+}
+
+/* A chat row is never wider than the list: the grid track may shrink below the row's content. */
+.sidechats__list {
+  grid-template-columns: minmax(0, 1fr);
 }

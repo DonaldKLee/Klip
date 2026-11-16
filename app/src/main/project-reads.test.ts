@@ -22,6 +22,13 @@ describe('what the overlay and quick bar actually read', () => {
     }
   })
 
+  it('the overlay never reads the skill list, which its projection empties', () => {
+    for (const [file, text] of sources(join(here, 'overlay'))) expect(text, `${file} reads skills`).not.toMatch(/skills|SkillMenu/)
+    for (const name of ['ApprovalPreview.tsx', 'describe.ts', 'icons.tsx', 'useMood.ts', 'useSnapshot.ts']) {
+      expect(readFileSync(join(here, 'shared', name), 'utf8'), `${name} reads skills`).not.toMatch(/skills|SkillMenu/)
+    }
+  })
+
   it('and the shared helpers they use read nothing the projection removed', () => {
     for (const [file, text] of sources(join(here, 'shared'))) {
       if (!/useMood|setup|RemoteToggle/.test(file)) continue

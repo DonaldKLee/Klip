@@ -39,7 +39,7 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 | Every step | every click, keystroke and scroll |
 | Run free (Settings → Advanced, after a confirmation) | nothing. Only helpers set to "Same as Settings" |
 
-**Don't ask again, for one task.** On a card for a plain step in an app that always asks (typing in Slack, say), tick "Don't ask again in Slack during this task" before you approve. The rest of that task skips the card for that kind of step in that app. It never covers sends, risky buttons, quitting an app, or anything blocked. A chip above the message box lists what you turned off, with Ask again, and it ends when the task does.
+**Don't ask again, for one task.** On a card for a plain step in an app that always asks (typing in Slack, say), tick "Don't ask again in Slack during this task" before you approve. The rest of that task skips the card for that kind of step in that app. It never covers sends, pressing Return in a messaging app (Return sends there), risky buttons, quitting an app, or anything blocked. A chip above the message box lists what you turned off, with Ask again, and it ends when the task does.
 
 Templates never run free. Blocked apps, terminals, password fields and the per-task limits apply in every setting.
 

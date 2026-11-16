@@ -28,11 +28,18 @@ export function recentMessages(messages: readonly ChatMessage[]): ChatMessage[] 
 const noMessages = (s: SessionView): SessionView => (s.messages.length === 0 ? s : { ...s, messages: [] })
 
 export function project(snap: AppSnapshot, kind: WindowKind): AppSnapshot {
-  if (kind === 'panel') return snap
+  if (kind === 'panel') {
+    // The panel shows one chat. The other agents keep their current turn (from the user's last
+    // message on), which is all their tabs, banners and a waiting Routine draft read; their
+    // older history arrives when one is selected, in the very next send (spec 05, Requirement 4).
+    return { ...snap, sessions: snap.sessions.map((s) => (s.id === snap.selectedId ? s : { ...s, messages: recentMessages(s.messages) })) }
+  }
   if (kind === 'overlay') {
     return {
       ...snap,
       sessions: snap.sessions.map((s) => ({ ...s, messages: recentMessages(s.messages) })),
+      // The "/" skill list is only for the panel and quick bar composers; it can be tens of KB.
+      skills: { on: snap.skills.on, byAgent: {} },
       crew: [],
       models: {},
       proactive: { ...snap.proactive, offRecord: {}, recipes: [], recent: [], learned: [], cards: [] },

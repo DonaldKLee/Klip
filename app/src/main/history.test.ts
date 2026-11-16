@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ActivityItem } from '@shared/ipc'
+import { newActivityItem } from './activity-item'
 import { finishReceipt, historyPage, taskOutcome, type EndedTask } from './history'
 import { Store } from './store'
 
@@ -50,6 +51,28 @@ describe('finishReceipt', () => {
     expect(finishReceipt(store, [], ended(), 5000)).toBeNull()
     expect(store.tasks({ limit: 5 })).toEqual([])
     store.close()
+  })
+})
+
+describe('typed text never reaches History (security rule 8)', () => {
+  it('a type request with its preview leaves only the length in the database and the receipt', () => {
+    const d = mkdtempSync(join(tmpdir(), 'klip-hist-'))
+    dirs.push(d)
+    const store = new Store(join(d, 'k.db'))
+    const secret = 'hunter2-SECRET-typed-words'
+    const msg = {
+      type: 'action.request' as const,
+      id: 'ty1',
+      preview: secret,
+      action: { kind: 'type', app: { name: 'Safari', bundleId: 'com.apple.Safari', pid: 9 }, target: { role: 'AXTextField', label: 'Amount', secure: false }, textLength: secret.length, hasNewline: false } as ActivityItem['action'],
+    }
+    const it1 = { ...newActivityItem(msg, { decision: 'allow', rule: 'type', reason: '' }, { sessionId: 's1', taskId: 't1', taskTitle: 'Do it' }, 101), status: 'ok' as const, summary: `typed ${secret.length} characters` }
+    store.saveAction(it1)
+    const r = finishReceipt(store, [it1], ended(), 5000)
+    expect(JSON.stringify(r)).not.toContain(secret)
+    expect(JSON.stringify(r)).toContain(String(secret.length))
+    store.close()
+    for (const f of readdirSync(d)) expect(readFileSync(join(d, f)).includes(secret), f).toBe(false)
   })
 })
 

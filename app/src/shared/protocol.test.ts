@@ -196,4 +196,13 @@ describe('bridge protocol examples', () => {
     expect(tokensEqual('abc', 'abd')).toBe(false)
     expect(tokensEqual('abc', 'abcd')).toBe(false)
   })
+
+  it('drops a task allowance or a mode the bridge tries to send with a request (security rule 3)', () => {
+    const smuggled = { ...validRequest, taskAllowed: ['ask_app|com.tinyspeck.slackmacgap'], mode: 'run_free', action: { ...(validRequest as { action: object }).action, taskAllowed: ['x'] } }
+    const r = parseLine(JSON.stringify(smuggled))
+    expect(r.ok).toBe(true)
+    const text = JSON.stringify(r.ok ? r.value : null)
+    expect(text).not.toContain('taskAllowed')
+    expect(text).not.toContain('run_free')
+  })
 })

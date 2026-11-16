@@ -58,6 +58,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(async () => {
   evaluated.length = 0
+  ;(await import('./test/electron-mock')).freshUserData()
   const { Controller } = await import('./controller')
   const { Session } = await import('./session')
   fake = new FakeBackend()
@@ -199,6 +200,61 @@ describe('allow for this task', () => {
     expect(snap().approval?.allowLabel).toBeUndefined()
     c.resolveApproval('b1', true, true)
     await blocked
+    expect(snap().taskAllowed).toEqual([])
+  })
+
+  it('a tick on a no records nothing', async () => {
+    c.sendPrompt(sid, 'go')
+    const first = request(click('a1', slack))
+    await flush()
+    expect(snap().approval?.allowLabel).toBeDefined()
+    c.resolveApproval('a1', false, true)
+    expect((await first).decision).toBe('deny')
+    expect(snap().taskAllowed).toEqual([])
+    const again = request(click('a2', slack))
+    await flush()
+    expect(snap().approval?.id).toBe('a2')
+    c.resolveApproval('a2', false)
+    await again
+  })
+
+  it('a tick for a card that is not on screen records nothing, even when that card is shown later', async () => {
+    c.sendPrompt(sid, 'go')
+    const first = request(click('a1', slack))
+    await flush()
+    // A stray answer for an id that is not the current card is ignored entirely.
+    c.resolveApproval('nope', true, true)
+    expect(snap().approval?.id).toBe('a1')
+    c.resolveApproval('a1', false)
+    await first
+    expect(snap().taskAllowed).toEqual([])
+  })
+
+  it('never offers or records an allowance in ask-every mode, even for Return', async () => {
+    c.setGhostAsk(sid, 'ask_every')
+    c.sendPrompt(sid, 'go')
+    const ret = request({ id: 'r1', action: { kind: 'keys', app: safari, target: null, keys: 'return' } as Action })
+    await flush()
+    expect(snap().approval?.id).toBe('r1')
+    expect(snap().approval?.allowLabel).toBeUndefined()
+    c.resolveApproval('r1', true, true)
+    expect((await ret).decision).toBe('allow')
+    expect(snap().taskAllowed).toEqual([])
+    const ret2 = request({ id: 'r2', action: { kind: 'keys', app: safari, target: null, keys: 'return' } as Action })
+    await flush()
+    expect(snap().approval?.id).toBe('r2')
+    c.resolveApproval('r2', false)
+    await ret2
+  })
+
+  it('never offers an allowance for Return in an app where Return sends', async () => {
+    c.sendPrompt(sid, 'go')
+    const ret = request({ id: 'r1', action: { kind: 'keys', app: slack, target: null, keys: 'return' } as Action })
+    await flush()
+    expect(snap().approval?.id).toBe('r1')
+    expect(snap().approval?.allowLabel).toBeUndefined()
+    c.resolveApproval('r1', true, true)
+    await ret
     expect(snap().taskAllowed).toEqual([])
   })
 })
@@ -353,6 +409,116 @@ describe('crew work', () => {
     expect(helper.cancelled).toBe(1)
     expect(c.snapshot().crew.every((j) => j.status !== 'running')).toBe(true)
     expect(c.snapshot().sessions.every((x) => !x.taskRunning)).toBe(true)
+  })
+})
+
+describe('agent settings (the roster)', () => {
+  const rec = () => (c as unknown as { sessions: Map<string, { record: Record<string, unknown> }> }).sessions.get(sid)!.record
+  it('keeps Klip’s name, and a second agent can be renamed but not to a taken name', () => {
+    expect(c.renameGhost(sid, 'Bob').ok).toBe(false)
+    const other = c.createGhost(false)!
+    expect(c.renameGhost(other.id, 'Gourdo')).toEqual({ ok: true })
+    expect(c.snapshot().sessions.find((x) => x.id === other.id)!.name).toBe('Gourdo')
+    expect(c.renameGhost(other.id, 'Klip').ok).toBe(false)
+  })
+  it('gives each agent its own colour', () => {
+    const other = c.createGhost(false)!
+    const mine = snap().look
+    expect(c.setGhostLook(other.id, mine).ok).toBe(false)
+    const free = (['mist', 'frost', 'ember', 'moss', 'dusk', 'rose'] as const).find((l) => !c.snapshot().sessions.some((x) => x.look === l))!
+    expect(c.setGhostLook(sid, free)).toEqual({ ok: true })
+    expect(snap().look).toBe(free)
+  })
+  it('refuses a costume that is not unlocked, and an AI app change mid-task', () => {
+    c.equip(sid, 'crown')
+    expect(snap().costume).toBeNull()
+    c.sendPrompt(sid, 'go')
+    c.setGhostBackend(sid, 'codex')
+    expect(rec().backend ?? null).toBeNull()
+  })
+  it('stores role, approvals, hidden, Remote control, model and personality on the agent', () => {
+    c.setGhostRole(sid, 'Files receipts')
+    c.setGhostAsk(sid, 'ask_every')
+    c.setGhostHidden(sid, true)
+    c.setGhostLookOnly(sid, true)
+    c.setGhostModel(sid, null)
+    c.setPersonality(sid, { pace: 'quick', traits: ['blunt'] })
+    const s = snap()
+    expect([s.role, s.ask, s.hidden, s.lookOnly, s.personality]).toEqual(['Files receipts', 'ask_every', true, true, { pace: 'quick', traits: ['blunt'] }])
+    // Bad input changes nothing.
+    c.setGhostAsk(sid, 'nonsense')
+    c.setGhostHidden(sid, 'yes')
+    expect(snap().ask).toBe('ask_every')
+    expect(snap().hidden).toBe(true)
+  })
+  it('only switches to Local when a CLI that can reach a local model is installed', () => {
+    expect(c.setGhostLocal(sid, true).ok).toBe(false)
+  })
+})
+
+describe('reordering agents', () => {
+  it('a new agent made after a reorder can still act (the gate sees the same agents)', async () => {
+    const second = c.createGhost(false)!
+    c.reorderGhosts([sid, second.id])
+    const third = c.createGhost(false)!
+    c.setGhostLookOnly(third.id, false)
+    c.sendPrompt(third.id, 'go')
+    const r = await (c as unknown as { gate: { onRequest(s: string, m: unknown): Promise<{ decision: string }> } }).gate.onRequest(third.id, { type: 'action.request', ...click('z1') })
+    expect(r.decision).toBe('allow')
+  })
+})
+
+describe('doodle mode', () => {
+  const show = (msg: unknown) => (c as unknown as { showDoodle(s: string, m: unknown): void }).showDoodle(sid, msg)
+  const rect = { x: 10, y: 10, width: 50, height: 20 }
+  const set = (windowId: string, marks: Array<Record<string, unknown>>) => ({ windowId, window: { x: 0, y: 0, width: 800, height: 600 }, marks })
+
+  it('shows the marks, says so in the chat once, and keeps a re-sent set without repeating it', () => {
+    show(set('w1', [{ id: 'a', kind: 'circle', rect, label: 'Submit' }]))
+    expect(c.snapshot().doodle?.marks.map((m) => m.id)).toEqual(['a'])
+    const said = snap().messages.filter((m) => m.role === 'system').length
+    expect(said).toBe(1)
+    show(set('w1', [{ id: 'a', kind: 'circle', rect: { ...rect, y: 40 }, label: 'Submit' }]))
+    expect(snap().messages.filter((m) => m.role === 'system')).toHaveLength(said)
+    expect(c.snapshot().doodle?.marks[0]!.rect.y).toBe(40)
+  })
+  it('a removed mark does not come back when the same set is sent again; Clear takes them all', () => {
+    show(set('w1', [{ id: 'a', kind: 'circle', rect }, { id: 'b', kind: 'note', rect, text: 'hi' }]))
+    c.removeMark('a')
+    show(set('w1', [{ id: 'a', kind: 'circle', rect }, { id: 'b', kind: 'note', rect, text: 'hi' }]))
+    expect(c.snapshot().doodle?.marks.map((m) => m.id)).toEqual(['b'])
+    c.clearDoodles()
+    expect(c.snapshot().doodle).toBeNull()
+    show(set('w1', [{ id: 'a', kind: 'circle', rect }]))
+    expect(c.snapshot().doodle).toBeNull()
+  })
+  it('holds Esc while pointer marks are up, and lets it go when they are cleared', async () => {
+    const { globalShortcut } = await import('electron')
+    const reg = vi.spyOn(globalShortcut, 'register')
+    const unreg = vi.spyOn(globalShortcut, 'unregister')
+    show(set('w2', [{ id: 'a', kind: 'arrow', rect, to: { x: 1, y: 1 } }]))
+    expect(reg).toHaveBeenCalledWith('Escape', expect.any(Function))
+    c.clearDoodles()
+    expect(unreg).toHaveBeenCalledWith('Escape')
+  })
+  it('null clears the screen', () => {
+    show(set('w3', [{ id: 'a', kind: 'circle', rect }]))
+    show(null)
+    expect(c.snapshot().doodle).toBeNull()
+  })
+})
+
+describe('local models', () => {
+  it('stores the route and model choice, and refuses a bad model name or a second download', async () => {
+    c.setLocalRoute('habits', 'only_local')
+    c.setLocalModel('gemma4:12b')
+    expect(c.snapshot().local.routes.habits).toBe('only_local')
+    expect(c.snapshot().local.model).toBe('gemma4:12b')
+    c.setLocalRoute('nope', 'only_local')
+    c.setLocalModel('../../etc')
+    expect(c.snapshot().local.model).toBe('gemma4:12b')
+    expect(await c.installLocalModel('bad name!')).toEqual({ ok: false, error: 'That is not a model name.' })
+    expect(await c.prepareLocalModel(42)).toEqual({ ok: false, error: 'That is not a model name.' })
   })
 })
 

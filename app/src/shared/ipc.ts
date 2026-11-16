@@ -223,6 +223,8 @@ export interface SessionView {
   /** In a crew task: leading it, or helping another ghost (named in crewLead). */
   crewRole: 'lead' | 'helper' | null
   crewLead: string | null
+  /** Panel only: `messages` holds just the chat from this index on; the earlier ones are what the panel already has (shared/message-tail.ts). */
+  messagesFrom?: number
   /** Asks the user allowed for this task: a key and its chip text. Empty when idle (D81). */
   taskAllowed: Array<{ key: string; label: string }>
 }
@@ -287,6 +289,10 @@ export interface WardrobeState {
 }
 
 export interface AppSnapshot {
+  /** Panel only: which full snapshot the chat tails in this one build on (shared/message-tail.ts). */
+  tailBase?: number
+  /** Panel only: parts left out because they are the same as in the last send; the panel keeps its copy. */
+  unchanged?: string[]
   /** Marks Klip is drawing on the screen (doodle mode); null when there are none. Display only. */
   doodle: DoodleMessage | null
   /** Show sticky notes on screen even while a microphone or camera is on (maybe a screen share). Off by default. */

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest } from '@shared/ipc'
 import { message, session, snapshot } from '../dev/fixture'
@@ -92,6 +93,12 @@ describe('waiting banner', () => {
     await click(c.querySelector('.waiting button')!)
     expect(k.called('selectGhost')).toEqual([['g2']])
   })
+  it('with two agents asking at once, shows this agent’s card and a banner for the other', async () => {
+    const other = session({ id: 'g2', name: 'Wisp', look: 'frost', primary: false, approval: ask({ id: 'a2' }) })
+    const c = await mount({ taskRunning: true, approval: ask({ id: 'a1' }) }, { sessions: [session({ taskRunning: true, approval: ask({ id: 'a1' }) }), other] })
+    expect(c.querySelectorAll('.approval')).toHaveLength(1)
+    expect(c.querySelector('.waiting')?.getAttribute('aria-label')).toContain('Wisp needs you')
+  })
 })
 
 describe('composer and messages', () => {
@@ -102,10 +109,28 @@ describe('composer and messages', () => {
     expect((c.querySelector('#task-input') as HTMLTextAreaElement).value).toBe('Fix the totals')
     expect(k.called('sendPrompt')).toEqual([])
   })
+  it('Edit with a draft asks before replacing it, and Cancel keeps the draft', async () => {
+    const c = await mount({ messages: [message('user', 'Fix the totals')] })
+    const box = c.querySelector('#task-input') as HTMLTextAreaElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'half typed')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const edit = () => [...c.querySelectorAll('.message__actions--mine button')].find((b) => /Edit/.test(b.textContent ?? ''))!
+    await click(edit())
+    expect(c.textContent).toContain('Replace what you’ve typed?')
+    const cancel = [...c.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!
+    await click(cancel)
+    expect(box.value).toBe('half typed')
+    await click(edit())
+    const replace = [...c.querySelectorAll('button')].find((b) => b.textContent === 'Replace')!
+    await click(replace)
+    expect(box.value).toBe('Fix the totals')
+    expect(k.called('sendPrompt')).toEqual([])
+  })
   it('asks before Edit replaces what was typed', async () => {
     const c = await mount({ messages: [message('user', 'Fix the totals')] })
     const input = c.querySelector('#task-input') as HTMLTextAreaElement
-    const { act } = await import('react')
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       set.call(input, 'half typed')
@@ -132,6 +157,11 @@ describe('composer and messages', () => {
     const offered = { setup: { ...snapshot().setup, practice: 'offered' as const } }
     const c = await mount({}, offered)
     expect(c.textContent).toContain('Try a practice task')
+  })
+  it('keeps the step list on screen while the reply streams (receipt spec, requirement 1)', async () => {
+    const steps = [{ id: 's1', text: 'Clicked “Amount”', state: 'done' as const }, { id: 's2', text: 'Typed 6 characters', state: 'doing' as const }]
+    const c = await mount({ taskRunning: true, steps, messages: [message('user', 'go'), message('ghost', 'Working on', { streaming: true })] })
+    expect(c.querySelector('.steplist')?.textContent).toContain('Typed 6 characters')
   })
 })
 

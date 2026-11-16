@@ -259,7 +259,7 @@
 
 .sstep[data-state='done'] .sstep__mark {
   border-color: transparent;
-  background: var(--done-text);
+  background: var(--hue-done);
   color: var(--on-done);
 }
 

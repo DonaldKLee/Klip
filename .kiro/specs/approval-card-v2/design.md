@@ -119,6 +119,8 @@ if (ctx.mode !== 'ask_every') {
 }
 ```
 
+As built, after the policy audit: `taskAllowKey` also returns null for `risky_keys` and `type_newline` when the app is in `askApps`, because in Mail, Messages, Slack, Teams and Discord, Return sends the message (D81). `resolveApproval` records a tick only for the card on screen and only on a yes.
+
 Note the order: `evaluateRisk` runs first, so every deny (limits, blocked apps, secure fields, terminals) is returned before the allowance is looked at.
 
 A drag has two apps. `taskAllowKey` uses `action.app` only; a drag whose drop app is an always-ask app yields `ask_app` for that app. Simplest safe rule: return null for drags (a drag always asks). Add `if (action.kind === 'drag') return null`.
@@ -233,5 +235,5 @@ The `policy-auditor` agent and the `security-review-on-policy-edit` hook in `.ki
 
 - Part A: `shared/waiting.test.ts` (picks the earliest expiry, counts the others, ignores the selected agent). Component tests after spec 05: ⌘J focuses and does not approve; Esc on the card returns focus and leaves the card; the banner shows for another agent and "Show" selects it.
 - Part B: the seven properties above; unit tests for `allowPhrase`; a controller-level test with fakes that an allowance is gone after the task ends and after Stop.
-- Manual: a task in Slack with three typed lines. Tick the box on the first card; the next two do not ask; the receipt says "allowed for this task"; a Send still asks. Stop the task, start another: it asks again.
+- Manual: a task in Slack that types into three fields without pressing Return. Tick the box on the first card; the next two do not ask; the receipt says "allowed for this task"; pressing Return and a Send still ask. Stop the task, start another: it asks again.
 - Measure: approvals per run on the hero task before and after (the `safety-hardening` spec has this baseline task open as 0.2). Target from `docs/13` section 22: down 30% with no new unsafe action.

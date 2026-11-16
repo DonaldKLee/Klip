@@ -12,30 +12,28 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { BrowserWindow, app, desktopCapturer, globalShortcut, powerMonitor, safeStorage, shell, systemPreferences } from 'electron'
-import { execFile } from 'node:child_process'
+import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
-import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
+import { afterTask, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { anyScanning } from '@shared/scan'
-import { KLIP_NAME, MAX_GHOSTS, withPrimary, withoutGuide, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
+import { KLIP_NAME, MAX_GHOSTS, withPrimary, withoutGuide, isDock, isLook, isPeek, isPeekEdge, pickIdentity, rememberLooks, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
 import { leadPrompt } from '@shared/crew'
 import { CrewJobs } from './crew-jobs'
-import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
+import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
-import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalMode, isHelperAsk, isSendLike, taskAllowKey, type ApprovalMode } from '@shared/policy'
-import { approvalPreview } from '@shared/approval-preview'
-import { declinedNotice, retryMessageId } from '@shared/retry'
+import { effectiveModeForTask, isApprovalMode, type ApprovalMode } from '@shared/policy'
+import { retryMessageId } from '@shared/retry'
 import { extractRemoteOffer, offerMessageId, remoteOfferInstruction } from '@shared/remote-offer'
 import { buildSnapshot } from './snapshot-builder'
+import { withTails, withoutUnchanged, type SentChats, type SentParts } from '@shared/message-tail'
 import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
 import { isStudySeconds, studyPrompt } from '@shared/study'
-import { newActivityItem } from './activity-item'
-import { notePath, writeNote } from './notes'
+import { notePath } from './notes'
 import { playChime, showBanner } from './notify'
 import { DEFAULT_NOTIFY, needsYouBanner, needsYouPlan, parseNotifyPrefs, type NotifyPrefs } from '@shared/notify'
-import { parseRole, rolePrompt, template } from '@shared/templates'
+import { rolePrompt, template } from '@shared/templates'
 import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
 import { MAX_ATTACHMENT_BYTES, attachmentPrompt, isImageName, parseAttachments, safeFileName, type Attachment, type SavedAttachment } from '@shared/attachments'
@@ -52,17 +50,17 @@ import { DictationHost } from './dictation'
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
 import { showPrompt, NEXT_STEP_TEXT } from '@shared/show'
-import { alive, describeHeldNotes, forCall, describeMarks, POINTER_TTL_MS, withoutDismissed, type Dismissed, type DoodleMessage } from '@shared/doodle'
-import { DesktopLease, OWN_ESCAPE_INFLIGHT_MS, OWN_ESCAPE_MS, isOwnEscape, pressesEscape } from './lease'
+import type { DoodleMessage } from '@shared/doodle'
+import { DoodleHost } from './doodle-host'
+import { DesktopLease, isOwnEscape } from './lease'
 import { SaySpeaker, listVoices } from './speak'
-import { probe, serverSpec } from './ghost-hands'
+import { serverSpec } from './ghost-hands'
 import { SetupWatch } from './setup-watch'
 import { ActionGate } from './action-gate'
+import { Roster } from './roster'
+import { LocalModels } from './local-host'
 import { Session, makeBackend, type SessionRecord, type Task } from './session'
 import { finishReceipt, historyPage } from './history'
-import { allowChip, allowPhrase, isAllowKey } from '@shared/task-allow'
-import { CAUSE_MESSAGES, causeOf, foldSyncLine, type PrepareProgress } from '@shared/setup-view'
-import { redactSecrets } from '@shared/text-budget'
 import { parseHistoryFilter } from '@shared/history'
 import { receiptHeadline } from '@shared/receipt'
 import { Store, type ChatRecord } from './store'
@@ -92,8 +90,8 @@ import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature }
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { Ollama, OLLAMA_URL } from './ollama'
-import { BLOCKED_WORDS, NO_LOCAL, NOTICE_WORDS, OLLAMA_DOWNLOAD_URL, isModelName, isPrivacyKind, isRouteChoice, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
-import type { LocalInstallView, LocalView } from '@shared/ipc'
+import { BLOCKED_WORDS, NOTICE_WORDS, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
+import type { LocalView } from '@shared/ipc'
 import { IdleWatch } from './idle'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import { createPracticeKit, type PracticeKit } from './practice'
@@ -108,12 +106,10 @@ const SETUP_MESSAGE = 'Finish setup in Klip to wake your agent.'
 const MAX_PROMPT_CHARS = 4000
 /** Next steps a helper can hold while it works. */
 const MAX_QUEUED = 5
-const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** A step held by a pause is answered after this long, so the agent's tool call doesn't time out. */
 const PAUSE_HOLD_MS = 60_000
 /** A pause left this long stops every agent. */
 const PAUSE_LIMIT_MS = 30 * 60_000
-const PERMISSION_WATCH_MS = 5 * 60_000
 /** How long the practice task waits for the user to turn on both macOS permissions. */
 const PRACTICE_PERMISSION_MS = 5 * 60_000
 
@@ -142,7 +138,8 @@ export class Controller {
   private ambientLast = false
   /** Used only to check installation; each ghost has its own backend instance. */
   private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), claude: new ClaudeBackend(), codex: new CodexBackend() }
-  private sessions = new Map<string, Session>()
+  /** The agents, in the user's order. Never replaced: the gate and the roster hold this same map. */
+  private readonly sessions = new Map<string, Session>()
   private selectedId: string | null = null
   /** Who holds the desktop, and the Esc key that goes with it. Esc is kept while agents are paused or marks are on screen. */
   private lease = new DesktopLease(
@@ -171,6 +168,18 @@ export class Controller {
   }
   /** Where an agent's step meets the policy (action-gate.ts). */
   private gate!: ActionGate
+  /** Each agent's own settings (roster.ts). */
+  private readonly roster = new Roster({
+    sessions: this.sessions,
+    looks: () => this.looks,
+    setLooks: (looks) => {
+      this.looks = looks
+    },
+    owned: () => this.owned,
+    backends: () => this.setup.backends,
+    save: () => this.saveSessions(),
+    emit: () => this.emit(),
+  })
   /** The last lines of a failed desktop-tools setup, redacted, for "Show details". */
   private emitQueued = false
   /** Read from powerMonitor at start and on each change (index.ts). */
@@ -192,13 +201,15 @@ export class Controller {
   private remoteNoticeSeen: boolean
   /** Models on this Mac (D71). Asked of Ollama on loopback only; never persisted, since it is a fact about the machine. */
   private ollama = new Ollama()
-  private local: Availability = NO_LOCAL
-  private localCheckedAt: number | null = null
-  private localPrefs: LocalPrefs
+  private localModels!: LocalModels
+  private get local(): Availability {
+    return this.localModels.available
+  }
+  private get localPrefs(): LocalPrefs {
+    return this.localModels.prefs
+  }
   /** Local is the default AI app: agents set to Default run on this Mac. */
   private localDefault = false
-  private localInstall: LocalInstallView | null = null
-  private installAbort: AbortController | null = null
   /** The corner the ghosts rest in. */
   private dock: Dock = { side: 'right', displayId: null }
   /** The screen edge resting agents tuck into, head first. */
@@ -332,8 +343,8 @@ export class Controller {
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
     this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
-    this.doodleCalls = this.store.get<unknown>('doodleCalls', false) === true
-    this.localPrefs = parseLocalPrefs(this.store.get<unknown>('localModels', null))
+    this.doodles.calls = this.store.get<unknown>('doodleCalls', false) === true
+    this.localModels = new LocalModels(parseLocalPrefs(this.store.get<unknown>('localModels', null)), { ollama: this.ollama, savePrefs: (p) => this.store.set('localModels', p), emit: () => this.emit() })
     this.localDefault = this.store.get<unknown>('localDefault', false) === true
     // Ask once at start-up, without waiting: a task that starts before the answer simply uses the AI app.
     void this.refreshLocalModels()
@@ -648,74 +659,32 @@ export class Controller {
     this.store.set('looks', this.looks)
   }
 
-  // ---- doodle mode (display only) --------------------------------------------
+  // ---- doodle mode (doodle-host.ts) ------------------------------------------------
 
-  private doodle: { msg: DoodleMessage; at: number } | null = null
-  private doodleTimer: ReturnType<typeof setTimeout> | null = null
+  /** Marks Klip draws on the screen. Display only. */
+  private readonly doodles: DoodleHost = new DoodleHost({
+    sessions: this.sessions,
+    note: (s, text) => void this.addMessage(s, 'system', text),
+    saveCalls: (on) => this.store.set('doodleCalls', on),
+    emit: () => this.emit(),
+    syncEscape: () => this.syncDoodleEscape(),
+    next: (sessionId) => {
+      const id = sessionId && this.sessions.has(sessionId) ? sessionId : this.main()?.id
+      if (id) this.sendPrompt(id, NEXT_STEP_TEXT, { show: true })
+    },
+  })
 
-  private dismissed: Dismissed | null = null
-  /** The agent that drew the current marks, for the Next button. */
-  private doodleBy: string | null = null
-  private doodleCalls = false
-
-  /**
-   * Marks from the agent, already checked whole. A new set (new window id) is announced in the chat and
-   * starts its 30-second timer. The same set sent again (re-placed after a scroll) keeps its timer, and
-   * never brings back what the user removed. Pointer marks fade after POINTER_TTL_MS; notes stay until closed.
-   */
   private showDoodle(sessionId: string, incoming: DoodleMessage | null): void {
-    const known = incoming !== null && (this.doodle?.msg.windowId === incoming.windowId || this.dismissed?.windowId === incoming.windowId)
-    const sameSet = known && this.doodle !== null
-    if (incoming && !known) this.dismissed = null
-    const whole = withoutDismissed(incoming, this.dismissed)
-    if (incoming && !known) this.doodleBy = sessionId
-    // During a call the notes' words go to the chat, not the screen, unless the user allowed them.
-    const { shown, held } = whole ? forCall(whole, this.doodleCalls) : { shown: null, held: [] }
-    if (!known && this.doodleTimer) {
-      clearTimeout(this.doodleTimer)
-      this.doodleTimer = null
-    }
-    if (whole && !known) {
-      const s = this.sessions.get(sessionId)
-      if (s) {
-        this.addMessage(s, 'system', describeMarks(whole))
-        if (held.length > 0) this.addMessage(s, 'system', describeHeldNotes(held))
-      }
-    }
-    if (!shown) {
-      if (!incoming) this.dismissed = null
-      if (this.doodleTimer) clearTimeout(this.doodleTimer)
-      this.doodleTimer = null
-      this.doodle = null
-      this.syncDoodleEscape()
-      this.emit()
-      return
-    }
-    this.doodle = { msg: shown, at: sameSet ? this.doodle!.at : Date.now() }
-    if (!sameSet && shown.marks.some((m) => m.kind !== 'note')) {
-      this.doodleTimer = setTimeout(() => {
-        if (!this.doodle) return
-        const marks = alive(this.doodle.msg.marks, POINTER_TTL_MS)
-        this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
-        this.doodleTimer = null
-        this.syncDoodleEscape()
-        this.emit()
-      }, POINTER_TTL_MS)
-    }
-    this.syncDoodleEscape()
-    this.emit()
+    this.doodles.show(sessionId, incoming)
   }
 
   setDoodleCalls(on: unknown): void {
-    if (typeof on !== 'boolean') return
-    this.doodleCalls = on
-    this.store.set('doodleCalls', on)
-    this.emit()
+    this.doodles.setCalls(on)
   }
 
   /** Whether marks that fade are on screen: the only time Esc clears them. */
   private hasPointerMarks(): boolean {
-    return this.doodle !== null && this.doodle.msg.marks.some((m) => m.kind !== 'note')
+    return this.doodles.hasPointerMarks()
   }
 
   /**
@@ -730,33 +699,15 @@ export class Controller {
 
   /** The Next button: ask the agent that drew the route to mark the next step. Same door as typing. */
   markNext(): void {
-    const id = this.doodleBy && this.sessions.has(this.doodleBy) ? this.doodleBy : this.main()?.id
-    if (id) this.sendPrompt(id, NEXT_STEP_TEXT, { show: true })
+    this.doodles.markNext()
   }
 
   clearDoodles(): void {
-    if (!this.doodle) return
-    this.dismissed = { windowId: this.doodle.msg.windowId, ids: [], all: true }
-    this.doodle = null
-    if (this.doodleTimer) clearTimeout(this.doodleTimer)
-    this.doodleTimer = null
-    this.syncDoodleEscape()
-    this.emit()
+    this.doodles.clear()
   }
 
   removeMark(markId: unknown): void {
-    if (typeof markId !== 'string' || !this.doodle) return
-    const windowId = this.doodle.msg.windowId
-    const ids = [...(this.dismissed?.windowId === windowId ? this.dismissed.ids : []), markId]
-    this.dismissed = { windowId, ids, all: false }
-    const marks = this.doodle.msg.marks.filter((m) => m.id !== markId)
-    this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
-    this.syncDoodleEscape()
-    this.emit()
-  }
-
-  private selected(): Session | null {
-    return this.selectedId ? (this.sessions.get(this.selectedId) ?? null) : null
+    this.doodles.remove(markId)
   }
 
   /** A new helper. A template sets its role, Brain level, traits and approval setting. */
@@ -813,7 +764,8 @@ export class Controller {
     this.sessions.get(id)!.unread = false
     this.store.set('selectedSession', id)
     this.windows.followSelection()
-    this.emit()
+    // Urgent: the panel holds only the selected agent's full chat, so the new one must arrive at once.
+    this.emit(true)
   }
 
   private main(): Session | null {
@@ -827,7 +779,9 @@ export class Controller {
     if (this.sessions.get(raw[0] as string)?.record.primary !== true) return // Klip stays first
     const before = this.main()
     const ordered = (raw as string[]).map((id) => this.sessions.get(id)!)
-    this.sessions = new Map(ordered.map((s) => [s.id, s]))
+    // In place: the action gate and the roster hold this same map.
+    this.sessions.clear()
+    for (const x of ordered) this.sessions.set(x.id, x)
     const after = this.main()
     if (before && after && before !== after) {
       const was = before.record.hidden
@@ -973,8 +927,8 @@ export class Controller {
       displays: this.windows.displays(),
       remoteNoticeSeen: this.remoteNoticeSeen,
       local: this.localView(),
-      doodle: this.doodle?.msg ?? null,
-      doodleCalls: this.doodleCalls,
+      doodle: this.doodles.current,
+      doodleCalls: this.doodles.calls,
       labs: this.labs,
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
@@ -1052,7 +1006,11 @@ export class Controller {
       // Voice speaks what just appeared: an approval, a tip, a finished reply.
       this.voice.observe(snap.sessions, snap.proactive.nudge)
       this.windows.broadcastWith(CH.snapshot, (kind) => {
-        const payload = project(snap, kind)
+        // The panel and the quick bar get each long chat as its changed end only, and leave out parts that did
+        // not change; they rebuild the rest (shared/message-tail.ts). There is one window of each. Overlays,
+        // one per display, get whole projections: a shared base would make them refetch each other's.
+        const t = this.tails.get(kind)
+        const payload = t ? { ...withoutUnchanged(withTails(project(snap, kind), t.chats), t.parts), tailBase: t.base } : project(snap, kind)
         this.meter?.send(kind, payload)
         return payload
       })
@@ -1062,8 +1020,25 @@ export class Controller {
 
   /** What a window of this kind gets when it asks for the snapshot (on load). */
   snapshotFor(kind: WindowKind): AppSnapshot {
-    return project(this.snapshot(), kind)
+    const snap = project(this.snapshot(), kind)
+    // A panel or quick bar asking for the whole snapshot (on load, or when a tail did not fit) starts over from it.
+    const t = this.tails.get(kind)
+    if (t) {
+      t.chats.clear()
+      t.parts.clear()
+      withTails(snap, t.chats)
+      withoutUnchanged(snap, t.parts)
+      t.base += 1
+      return { ...snap, tailBase: t.base }
+    }
+    return snap
   }
+
+  /** What the panel and the quick bar were last sent, so the next send can carry only each chat's changed end. */
+  private readonly tails = new Map<WindowKind, { chats: SentChats; parts: SentParts; base: number }>([
+    ['panel', { chats: new Map(), parts: new Map(), base: 0 }],
+    ['quickbar', { chats: new Map(), parts: new Map(), base: 0 }],
+  ])
 
   private dispatch(s: Session, event: GhostEvent): void {
     s.reduce(event)
@@ -1727,65 +1702,43 @@ export class Controller {
     if (reason !== 'quit') this.addMessage(s, 'system', (reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.') + skipped)
   }
 
+  // ---- agent settings (roster.ts) -------------------------------------------------
+
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof raw !== 'string') return { ok: false, error: 'That agent is gone.' }
-    const result = validateName(raw, s.record.look, this.looks, s.record.primary === true)
-    if (!result.ok) return result
-    if (result.name !== s.record.name) {
-      s.renamedFrom = s.renamedFrom ?? s.record.name
-      s.record = { ...s.record, name: result.name }
-      this.saveSessions()
-      this.emit()
-    }
-    return { ok: true }
+    return this.roster.rename(sessionId, raw)
   }
-
-  /** A helper's color. It keeps its name and outfit; colors stay one per open helper. */
   setGhostLook(sessionId: unknown, look: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || !isLook(look)) return { ok: false, error: 'That agent is gone.' }
-    if (look === s.record.look) return { ok: true }
-    const holder = [...this.sessions.values()].find((o) => o.record.look === look)
-    if (holder) return { ok: false, error: `${holder.record.name} already has that color.` }
-    this.looks = changeLook(this.looks, s.record.look, look)
-    s.record = { ...s.record, look }
-    this.saveSessions()
-    this.emit()
-    return { ok: true }
+    return this.roster.setLook(sessionId, look)
   }
-
   setGhostHidden(sessionId: unknown, hidden: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof hidden !== 'boolean') return
-    s.record = { ...s.record, hidden }
-    this.saveSessions()
-    this.emit()
+    this.roster.setHidden(sessionId, hidden)
   }
-
-  /** A helper's own approval setting; null follows Settings. Takes effect from the next action. */
   setGhostAsk(sessionId: unknown, ask: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || (ask !== null && !isHelperAsk(ask))) return
-    s.record = { ...s.record, ask }
-    this.saveSessions()
-    this.emit()
+    this.roster.setAsk(sessionId, ask)
   }
-
   setGhostRole(sessionId: unknown, role: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof role !== 'string') return
-    s.record = { ...s.record, role: parseRole(role) }
-    this.saveSessions()
-    this.emit()
+    this.roster.setRole(sessionId, role)
   }
-
   setGhostLookOnly(sessionId: unknown, lookOnly: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof lookOnly !== 'boolean') return
-    s.record = { ...s.record, lookOnly }
-    this.saveSessions()
-    this.emit()
+    this.roster.setLookOnly(sessionId, lookOnly)
+  }
+  equip(sessionId: unknown, id: unknown): void {
+    this.roster.equipCostume(sessionId, id)
+  }
+  equipHair(sessionId: unknown, id: unknown): void {
+    this.roster.equipHair(sessionId, id)
+  }
+  setGhostBackend(sessionId: unknown, id: unknown): void {
+    this.roster.setBackend(sessionId, id)
+  }
+  setGhostLocal(sessionId: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
+    return this.roster.setLocal(sessionId, on)
+  }
+  setGhostModel(sessionId: unknown, raw: unknown): void {
+    this.roster.setModel(sessionId, raw)
+  }
+  setPersonality(sessionId: unknown, raw: unknown): void {
+    this.roster.setPersonality(sessionId, raw)
   }
 
   /** Stop every helper's task at once. Also ends a pause: stopping is final, pausing is not. */
@@ -2052,61 +2005,6 @@ export class Controller {
     this.emit()
   }
 
-  equip(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const c = costume(id)
-    if (!s || (id !== null && !(c && this.owned.includes(c.id)))) return
-    s.record = { ...s.record, costume: c?.id ?? null }
-    this.saveSessions()
-    this.emit()
-  }
-
-  equipHair(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const h = hairstyle(id)
-    if (!s || (id !== null && !(h && this.owned.includes(h.id)))) return
-    s.record = { ...s.record, hair: h?.id ?? null }
-    this.saveSessions()
-    this.emit()
-  }
-
-  /** A ghost's own agent CLI, or null to use the default from Settings. */
-  setGhostBackend(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || s.task || (id !== null && id !== 'kiro' && id !== 'claude' && id !== 'codex')) return
-    s.record = { ...s.record, backend: id as BackendId | null, local: false }
-    this.saveSessions()
-    this.emit()
-  }
-
-  /** Local on: the agent runs through a CLI that can point at Ollama, and every task stays on this Mac (D71). */
-  setGhostLocal(sessionId: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof on !== 'boolean') return { ok: false, error: 'Unknown agent.' }
-    if (s.task) return { ok: false, error: `You can switch once ${s.name} finishes.` }
-    if (!on) {
-      s.record = { ...s.record, local: false }
-    } else {
-      const via = localAgentFor(this.setup.backends)
-      if (via !== 'claude' && via !== 'codex') return { ok: false, error: 'Local needs Claude Code or Codex installed. Klip uses it to talk to the model on this Mac.' }
-      s.record = { ...s.record, backend: via, local: true, model: null }
-    }
-    this.saveSessions()
-    this.emit()
-    return { ok: true }
-  }
-
-  /** A model from the CLI's own list, or null for the CLI's default. Applies from the next turn. */
-  setGhostModel(sessionId: unknown, raw: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s) return
-    const choice = raw === null ? null : parseModelChoice(raw)
-    if (raw !== null && !choice) return
-    s.record = { ...s.record, model: choice }
-    this.saveSessions()
-    this.emit()
-  }
-
   /** Check usage limits now: one agent CLI, or every installed one. */
   refreshUsage(agent: unknown): Promise<void> {
     const ids: BackendId[] = agent === 'kiro' || agent === 'claude' || agent === 'codex' ? [agent] : this.setup.backends.filter((b) => b.installed && !b.problem).map((b) => b.id)
@@ -2116,14 +2014,6 @@ export class Controller {
   refreshModels(agent: unknown, force: unknown): Promise<void> | undefined {
     if (agent !== 'kiro' && agent !== 'claude' && agent !== 'codex') return
     return this.models.refresh(agent, force === true)
-  }
-
-  setPersonality(sessionId: unknown, raw: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s) return
-    s.record = { ...s.record, personality: parsePersonality(raw) }
-    this.saveSessions()
-    this.emit()
   }
 
   /** A ghost was dropped: they all tuck into the screen edge nearest to it. */
@@ -2146,81 +2036,36 @@ export class Controller {
   // ---- local models (docs/22, D71) ---------------------------------------------------------
 
   private localView(): LocalView {
-    return { available: this.local, routes: this.localPrefs.routes, model: this.localPrefs.model, install: this.localInstall, checkedAt: this.localCheckedAt, isDefault: this.localDefault }
+    return this.localModels.view(this.localDefault)
   }
 
-  async refreshLocalModels(): Promise<void> {
-    this.local = await this.ollama.status()
-    this.localCheckedAt = Date.now()
-    this.emit()
+  refreshLocalModels(): Promise<void> {
+    return this.localModels.refresh()
   }
 
   setLocalRoute(kind: unknown, choice: unknown): void {
-    if (!isPrivacyKind(kind) || !isRouteChoice(choice)) return
-    this.localPrefs = { ...this.localPrefs, routes: { ...this.localPrefs.routes, [kind]: choice } }
-    this.store.set('localModels', this.localPrefs)
-    this.emit()
+    this.localModels.setRoute(kind, choice)
   }
 
   setLocalModel(name: unknown): void {
-    if (name !== null && !isModelName(name)) return
-    this.localPrefs = { ...this.localPrefs, model: name }
-    this.store.set('localModels', this.localPrefs)
-    this.emit()
+    this.localModels.setModel(name)
   }
 
   /** Download a model, then make Klip's copy of it. Only the user's Download click gets here (D71). */
-  async installLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
-    if (this.localInstall && (this.localInstall.step === 'downloading' || this.localInstall.step === 'preparing')) return { ok: false, error: 'A download is already running.' }
-    const ctrl = new AbortController()
-    this.installAbort = ctrl
-    const set = (v: LocalInstallView | null) => {
-      this.localInstall = v
-      this.emit()
-    }
-    set({ name, step: 'downloading', fraction: null, message: null })
-    let lastEmit = 0
-    const pulled = await this.ollama.pull(
-      name,
-      (p) => {
-        // Many progress lines a second: send the screen a few times a second.
-        if (Date.now() - lastEmit < 250) return
-        lastEmit = Date.now()
-        set({ name, step: 'downloading', fraction: p.fraction, message: p.status || null })
-      },
-      ctrl.signal,
-    )
-    this.installAbort = null
-    if (!pulled.ok) {
-      set({ name, step: 'error', fraction: null, message: pulled.error })
-      return pulled
-    }
-    set({ name, step: 'preparing', fraction: null, message: null })
-    const made = await this.ollama.prepare(name)
-    await this.refreshLocalModels()
-    if (!made.ok) {
-      set({ name, step: 'error', fraction: null, message: made.error })
-      return made
-    }
-    set({ name, step: 'done', fraction: 1, message: null })
-    return { ok: true }
+  installLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.localModels.installModel(name)
   }
 
   cancelLocalInstall(): void {
-    this.installAbort?.abort()
+    this.localModels.cancelInstall()
   }
 
-  async prepareLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
-    const made = await this.ollama.prepare(name)
-    await this.refreshLocalModels()
-    return made.ok ? { ok: true } : made
+  prepareLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.localModels.prepare(name)
   }
 
   openOllama(what: unknown): void {
-    if (what === 'download') void shell.openExternal(OLLAMA_DOWNLOAD_URL)
-    else if (what === 'app') void shell.openPath('/Applications/Ollama.app')
+    this.localModels.openOllama(what)
   }
 
   setRemoteNoticeSeen(seen: unknown): void {

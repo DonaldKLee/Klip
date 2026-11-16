@@ -35,7 +35,7 @@ export function Actions({ snap, onEdit, onStarted, onReviewScheduled, runFirst }
   return (
     <div className="actions">
       <div className="routines__top">
-        <p className="routines__lede">Saved tasks you run with one click. Sends go through your usual approvals.</p>
+        {!empty && <p className="routines__lede">Saved tasks you run with one click. Sends go through your usual approvals.</p>}
         {!empty && (
           <button type="button" className="btn btn--primary btn--small" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
             <PlusIcon /> {UI_NAMES.newRoutine}
@@ -57,7 +57,7 @@ export function Actions({ snap, onEdit, onStarted, onReviewScheduled, runFirst }
       )}
       {snap.actions.dir && (
         <button type="button" className="linkbtn routines__folder" onClick={() => void window.kirogo.openActionsFolder()}>
-          Show the folder in Finder
+          Open the routines folder in Finder
         </button>
       )}
     </div>
@@ -69,9 +69,10 @@ function Starters({ empty, onPick }: { empty: boolean; onPick: (kind: StarterKin
   return (
     <div className="astart" role="group" aria-label="Start from">
       {empty && (
-        <p className="astart__lede">
-          <strong>No {UI_NAMES.routines.toLowerCase()} yet.</strong> Pick a starter, change it to fit you, and save it.
-        </p>
+        <div className="astart__empty">
+          <h2 className="astart__heading">No {UI_NAMES.routines.toLowerCase()} yet</h2>
+          <p className="astart__lede">A routine is a saved task you run with one click. Sends go through your usual approvals. Pick a starter and change it to fit you.</p>
+        </div>
       )}
       <ul className="astart__list">
         {ACTION_STARTERS.map((s) => (

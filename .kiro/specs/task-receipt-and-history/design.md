@@ -311,6 +311,7 @@ Shortcuts: none new. Esc goes back to chat through the existing handler in `Pane
 - The receipt and History show `summary`, `reason`, the action kind and the app name. Add a test that a `type` item renders its length ("Typed 6 characters") and that no string longer than the summary reaches the DOM.
 - Approval previews (the text a `type` action will type) live only in `Approvals` until the card resolves. They must not be copied into a receipt.
 - "Delete everything" in Settings (if it exists; check Settings → Privacy) must also clear `tasks`, `actions` and the `receipt` column.
+  - Checked (task 0.2): there is no Privacy page and no "delete everything". Settings → This Mac has "Delete the open chat", which removes that chat's messages, so its receipt messages go too; its History rows stay until **Clear history** in the History view, which deletes `tasks`, `actions` and the receipt messages. That split is on purpose: History is the record of what agents did, kept apart from the chat text.
 
 ## Testing
 

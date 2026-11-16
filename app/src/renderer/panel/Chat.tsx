@@ -530,7 +530,7 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
           </button>
         )}
         {(!running || draft.trim()) && (
-          <button type="submit" className="btn btn--primary btn--icon" disabled={(!draft.trim() && att.files.length === 0 && !(breakdown && !running)) || sending || dictation.listening} aria-label={running ? 'Add as next step' : breakdown ? 'Break this down' : 'Send task'}>
+          <button type="submit" className="btn btn--primary btn--icon composer__send" data-empty={(!draft.trim() && att.files.length === 0 && !(breakdown && !running)) || undefined} title={running ? 'Add as next step' : undefined} disabled={(!draft.trim() && att.files.length === 0 && !(breakdown && !running)) || sending || dictation.listening} aria-label={running ? 'Add as next step' : breakdown ? 'Break this down' : 'Send task'}>
             {sending ? <span className="spinner" aria-hidden="true" /> : <SendIcon />}
           </button>
         )}
@@ -735,14 +735,16 @@ function ApprovalCard({ approval, session, who, composerEmpty }: { approval: App
         <span className="approval__timer">
           Declines in {seconds} s · {focused ? <><kbd>⌘Return</kbd> approve</> : <><kbd>⌘J</kbd> to answer</>}
         </span>
-        <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => answer(false)}>
-          {busy === 'decline' && <span className="spinner" aria-hidden="true" />}
-          Decline
-        </button>
-        <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => answer(true)}>
-          {busy === 'approve' && <span className="spinner" aria-hidden="true" />}
-          {forTask && approval.allowLabel ? 'Approve and don’t ask again' : 'Approve'}
-        </button>
+        <span className="approval__buttons">
+          <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => answer(false)}>
+            {busy === 'decline' && <span className="spinner" aria-hidden="true" />}
+            Decline
+          </button>
+          <button type="button" className="btn btn--primary" disabled={busy !== null} onClick={() => answer(true)}>
+            {busy === 'approve' && <span className="spinner" aria-hidden="true" />}
+            {forTask && approval.allowLabel ? 'Approve and don’t ask again' : 'Approve'}
+          </button>
+        </span>
       </div>
       {approval.allowLabel && (
         <label className="approval__allow">

@@ -86,7 +86,6 @@ export function NewHelper({ snap, onCreated }: { snap: AppSnapshot | null; onCre
                 {creating === t.id && <span className="spinner" aria-hidden="true" />}
               </span>
               <span className="tpl__summary">{t.summary}</span>
-              {t.limit && <span className="tpl__summary">{t.limit}</span>}
               {t.id !== 'blank' && <span className="tpl__meta">{meta(t)}</span>}
             </button>
           </li>

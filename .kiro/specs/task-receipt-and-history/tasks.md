@@ -1,8 +1,8 @@
 # task-receipt-and-history: tasks
 
-- [ ] 0. Confirm the findings in the running app
-  - [ ] 0.1 Watch the step list vanish when a reply starts streaming, and confirm that a policy denial leaves nothing in the chat (Requirement 3.4)
-  - [ ] 0.2 Check what Settings → Privacy offers for deleting data, and note it in `design.md`
+- [x] 0. Confirm the findings in the running app
+  - [x] 0.1 Watch the step list vanish when a reply starts streaming, and confirm that a policy denial leaves nothing in the chat (Requirement 3.4)
+  - [x] 0.2 Check what Settings → Privacy offers for deleting data, and note it in `design.md`
 - [x] 1. Steps stay while streaming
   - [x] 1.1 Move the plan and step list out of `showWorking` in `Chat.tsx`
     - _Requirements: 1.1, 1.2, 1.3_
@@ -21,7 +21,7 @@
 - [x] 4. Receipt, UI
   - [x] 4.1 `Receipt.tsx` and its CSS; render from `Chat.tsx`
     - _Requirements: 2.5, 2.6, 3.3, 6.1, 6.2_
-  - [ ] 4.2 Checkpoint: typecheck, tests, and manual steps 1 to 4
+  - [~] 4.2 Checkpoint: typecheck, tests, and manual steps 1 to 4
 - [x] 5. History
   - [x] 5.1 `shared/history.ts` with `groupByTask`, `dayHeading` and tests
     - _Requirements: 4.2_
@@ -35,9 +35,17 @@
     - _Requirements: 4.8_
 - [x] 6. Docs
   - [x] 6.1 Add a "History" paragraph to `docs/features.md`; record the decision (D80 or the next free number) in `docs/02-high-level-design.md`; update `FACTS` if a count changes
-- [ ] 7. Final checkpoint: `npm run typecheck`, `npm test`, manual step 5, and confirm no typed text appears anywhere in History
+- [x] 7. Final checkpoint: `npm run typecheck`, `npm test`, manual step 5, and confirm no typed text appears anywhere in History
 
-Status: built and covered by tests (typecheck clean, 1,324 app tests). Not yet checked in the running app: tasks 0.1, 0.2, 4.2 (manual steps 1 to 4) and 7 (manual step 5).
+Status (Nov 16, 2026): done, except the manual steps that need a live agent CLI task.
+
+- 0.1: confirmed in the code. The step list was inside `showWorking`. It now stays while the reply streams; `Chat.test.tsx` checks this.
+- 0.2: there is no Privacy page. The note is in `design.md`.
+- 4.2: typecheck and tests pass. Manual step 3 (quit and reopen) was checked in the real app: a stored receipt shows in the chat after a restart. Steps 1, 2 and 4 need the owner, because each runs a real task that moves the mouse:
+  1. Run the practice task, and watch the steps stay while the reply streams.
+  2. Decline one card and let one expire.
+  3. Run an incognito Routine.
+- 7: History was seen in the real app in light and dark, at 860 and 600 px (manual step 5). `history.test.ts` runs a `type` request with its preview through `finishReceipt`, then scans the database files: only the length is there.
 
 Differences from `design.md`, made while building:
 

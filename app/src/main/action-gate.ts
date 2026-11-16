@@ -71,11 +71,14 @@ export class ActionGate {
 
   resolveApproval(id: unknown, approved: unknown, forTask?: unknown): void {
     if (typeof id !== 'string' || typeof approved !== 'boolean') return
-    // A yes with the box ticked counts only for an ask Klip itself offered it on; the renderer's word is not enough (D81).
+    const owner = [...this.d.sessions.values()].find((s) => s.approvals.current?.id === id)
+    if (!owner) return
+    // A yes with the box ticked counts only for the card on screen, and only when Klip itself offered it there;
+    // the renderer's word is not enough (D81).
     if (forTask === true && approved && this.allowOffers.has(id)) this.forTask.add(id)
     // ghost-hands brings the target app back to the front itself before it acts, and
     // waits for the user's hand to leave the mouse after clicking Approve.
-    for (const s of this.d.sessions.values()) if (s.approvals.current?.id === id) s.approvals.resolve(id, approved)
+    owner.approvals.resolve(id, approved)
   }
 
   /** "Ask again": drop one allowance of the running task at once. A key that is not set does nothing. */

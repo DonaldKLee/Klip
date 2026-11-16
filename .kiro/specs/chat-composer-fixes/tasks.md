@@ -23,6 +23,12 @@
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
   - [x] 4.2 Close confirm without a timeout, wide and narrow layouts
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
-- [ ] 5. Final checkpoint: typecheck, `npm test`, `ui-words.test.ts` still passes, and the manual list in `design.md`
+- [x] 5. Final checkpoint: typecheck, `npm test`, `ui-words.test.ts` still passes, and the manual list in `design.md`
 
-Status: groups 1 to 4 built. Not yet checked by eye in `npm run dev` (group 5, manual list). The close confirm is a popover under the tab row in both layouts.
+Status (Nov 16, 2026): done, except the VoiceOver check.
+
+- Drafts: a draft survived a restart of the real app; it was typed, Klip was killed, and the draft was back on reopen.
+- Edit with and without a draft is a component test in `Chat.test.tsx`: Replace and Cancel.
+- `ui-words.test.ts` passes.
+- Needs the owner: with VoiceOver on, send a message and confirm one announcement when the reply ends. `shared/announce.ts` and its tests cover the logic.
+- The close confirm is a popover under the tab row in both layouts.

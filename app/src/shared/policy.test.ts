@@ -832,12 +832,51 @@ describe('allow for this task (D81)', () => {
     }
   })
   it('keeps typing a line that ends in Return separate from plain typing', () => {
-    const plainKey = `ask_app|${slack.bundleId}`
-    expect(evaluate(typing(true), DEFAULT_POLICY, okCtx({ taskAllowed: [plainKey] })).decision).toBe('ask')
-    const nlKey = taskAllowKey(typing(true), evaluate(typing(true), DEFAULT_POLICY, okCtx()), DEFAULT_POLICY)
-    expect(nlKey).toBe(`type_newline|${slack.bundleId}`)
-    expect(evaluate(typing(true), DEFAULT_POLICY, okCtx({ taskAllowed: [nlKey!] })).decision).toBe('allow')
-    expect(evaluate(typing(false), DEFAULT_POLICY, okCtx({ taskAllowed: [nlKey!] })).decision).toBe('ask')
+    const notes: AppRef = { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 701 }
+    const typeIn = (app: AppRef, hasNewline: boolean): Action => ({ ...typing(hasNewline), app } as Action)
+    const nlKey = taskAllowKey(typeIn(notes, true), evaluate(typeIn(notes, true), DEFAULT_POLICY, okCtx()), DEFAULT_POLICY)
+    expect(nlKey).toBe(`type_newline|${notes.bundleId}`)
+    expect(evaluate(typeIn(notes, true), DEFAULT_POLICY, okCtx({ taskAllowed: [nlKey!] })).decision).toBe('allow')
+    // In Slack the plain-typing allowance does not cover a line that ends in Return.
+    expect(evaluate(typing(true), DEFAULT_POLICY, okCtx({ taskAllowed: [`ask_app|${slack.bundleId}`] })).decision).toBe('ask')
+  })
+  it('never covers Return or a typed newline in an app where Return sends', () => {
+    const ret: Action = { kind: 'keys', app: slack, target: null, keys: 'return' }
+    for (const a of [ret, typing(true)]) {
+      expect(taskAllowKey(a, evaluate(a, DEFAULT_POLICY, okCtx()), DEFAULT_POLICY)).toBeNull()
+      const all = [...TASK_ALLOW_RULES].map((r) => `${r}|${slack.bundleId}`)
+      expect(evaluate(a, DEFAULT_POLICY, okCtx({ taskAllowed: all })).decision).toBe('ask')
+    }
+  })
+  it('never covers Return or a newline in any always-ask app (property)', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const app = 'app' in a ? a.app : null
+      if (!app || !DEFAULT_POLICY.askApps.includes(app.bundleId)) return
+      const ctx = okCtx(c)
+      const base = evaluate(a, DEFAULT_POLICY, ctx)
+      const returnLike = (a.kind === 'keys' && a.keys.split('+').at(-1) === 'return') || (a.kind === 'type' && a.hasNewline)
+      if (base.decision === 'ask' && returnLike) expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: generous(a, ctx) })).toEqual(base)
+    }), { numRuns: 1000 })
+  })
+  it('never covers closing a window or quitting with keys', () => {
+    const notes: AppRef = { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 701 }
+    for (const keys of ['cmd+w', 'cmd+q', 'cmd+shift+w', 'cmd+delete']) {
+      const a: Action = { kind: 'keys', app: notes, target: null, keys }
+      const all = [...TASK_ALLOW_RULES].map((r) => `${r}|${notes.bundleId}`)
+      expect(evaluate(a, DEFAULT_POLICY, okCtx({ taskAllowed: all })).decision, keys).not.toBe('allow')
+    }
+  })
+  it('never covers a secure field, whatever is allowed', () => {
+    const a: Action = { kind: 'type', app: slack, target: { role: 'AXSecureTextField', label: 'Password', secure: true }, textLength: 5, hasNewline: false }
+    const all = [...TASK_ALLOW_RULES].map((r) => `${r}|${slack.bundleId}`)
+    expect(evaluate(a, DEFAULT_POLICY, okCtx({ taskAllowed: all })).decision).toBe('deny')
+  })
+  it('covers a click on an unreadable target once allowed (accepted in D81)', () => {
+    const notes: AppRef = { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 701 }
+    const a: Action = { kind: 'click', app: notes, target: null, point: { x: 1, y: 1 }, button: 'left', count: 1 }
+    const base = evaluate(a, DEFAULT_POLICY, okCtx())
+    expect(base).toMatchObject({ decision: 'ask', rule: 'unknown_target' })
+    expect(evaluate(a, DEFAULT_POLICY, okCtx({ taskAllowed: [`unknown_target|${notes.bundleId}`] }))).toMatchObject({ decision: 'allow', rule: 'task_allow:unknown_target' })
   })
   it('still denies a blocked app and still stops at a limit with an allowance', () => {
     const blocked: AppRef = { name: 'Keychain', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }

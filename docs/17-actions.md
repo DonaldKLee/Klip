@@ -34,7 +34,7 @@ Same "lab report" as routine files (`docs/16-routine-files.md`, section 3), pars
 
 ## 4. Where files live
 
-`~/Library/Application Support/KiroGo/actions/*.md`, next to `routines/`. Same name rules (letters, numbers, `-`, `_`, up to 48), 50 files at most. Klip writes a file only when you press **Save** in its editor. **Show the folder** opens it for anyone who prefers their own editor. The list looks again every 2 seconds while it is open.
+`~/Library/Application Support/KiroGo/actions/*.md`, next to `routines/`. Same name rules (letters, numbers, `-`, `_`, up to 48), 50 files at most. Klip writes a file only when you press **Save** in its editor. **Open the routines folder in Finder** opens it for anyone who prefers their own editor. The list looks again every 2 seconds while it is open.
 
 ## 5. The UI
 

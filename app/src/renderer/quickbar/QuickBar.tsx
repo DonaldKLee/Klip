@@ -269,6 +269,22 @@ export function QuickBar() {
   if (snap.proactive.details) return <DetailsBar key={snap.proactive.details.id} snap={snap} details={snap.proactive.details} />
   const picked = action ? snap.actions.files.find((f) => f.id === action && f.status === 'ready') : undefined
   if (picked) return <ActionBar key={picked.id} snap={snap} action={picked} onCancel={() => setAction(null)} />
+  // Setup not finished: one line and one button. No picker, no hints but Esc.
+  if (!ready && (!snap.setup.checking || !snap.setup.disclosureAccepted))
+    return (
+      <div ref={rootRef} className="qb qb--setup">
+        <span className="qb__grip" aria-hidden="true" />
+        <div className="qb__setup">
+          <p className="qb__setup-text">Klip needs a few things set up first.</p>
+          <button type="button" className="btn btn--primary btn--small" onClick={() => void window.kirogo.openPanel(target?.id ?? snap.sessions[0]?.id ?? '')}>
+            Finish setup
+          </button>
+          <span className="qb__hint qb__setup-esc">
+            <kbd>esc</kbd> close
+          </span>
+        </div>
+      </div>
+    )
   const moodNow = Date.now()
   const name = target?.name ?? 'your agent'
   const placeholder = !ready
@@ -361,6 +377,21 @@ export function QuickBar() {
             addFiles(files)
           }}
         />
+          <button
+          ref={plusRef}
+          type="button"
+          className="qb__plus"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-controls="qb-modes-menu"
+          aria-label={chips.length ? 'Tools, some are on' : 'Tools'}
+          title="Remote control and other ways to ask"
+          data-needs={needsText && !remoteIsOn ? true : undefined}
+          data-suggest={suggestScreen && chips.length === 0 ? true : undefined}
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          <PlusIcon />
+        </button>
         <button
           type="button"
           className="qb__mic"
@@ -393,50 +424,6 @@ export function QuickBar() {
       {/* In the flow under the input: the window grows down from where it opened, so above would push the input away. */}
       {skillMenu.menu}
 
-      <div className="qb__tools">
-        {/* With one agent there's nothing to pick: the avatar by the input already says who you're asking. */}
-        <div className="qb__ghosts" role="radiogroup" aria-label="Agent" hidden={sessions.length < 2}>
-          {sessions.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              role="radio"
-              aria-checked={s.id === target?.id}
-              className="qb__ghost"
-              title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
-              onClick={() => pick(s.id)}
-            >
-              <Ghost look={s.look} status={s.ghost.status} costume={null} size={26} badge={false} />
-              <span className="qb__ghost-name">{s.name}</span>
-              {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
-        <div className="qb__modes" role="group" aria-label="Tools that are on">
-          {chips.map((t) => (
-            <button key={t.id} type="button" className={`qb__mode qb__mode--chip${t.id === 'glance' || t.id === 'study' ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${t.name} is on. Click to turn it off.`} onClick={() => pickTool(t.id)}>
-              {/* A setting stays on until turned off, so the chip says so; × alone read as "dismiss this". */}
-              <ToolIcon id={t.id} /> {t.kind === 'setting' ? `${t.name} on` : t.name}
-              <CloseIcon />
-            </button>
-          ))}
-          <button
-            ref={plusRef}
-            type="button"
-            className="qb__plus"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls="qb-modes-menu"
-            aria-label={chips.length ? 'Tools, some are on' : 'Tools'}
-            title="Remote control and other ways to ask"
-            data-needs={needsText && !remoteIsOn ? true : undefined}
-            data-suggest={suggestScreen && chips.length === 0 ? true : undefined}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            <PlusIcon />
-          </button>
-        </div>
-      </div>
 
       {menuOpen && (
         <div
@@ -533,21 +520,44 @@ export function QuickBar() {
       {waiting && <WaitingBanner waiting={waiting} onShow={pick} />}
       {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
 
+      <div className="qb__foot">
+        {/* With one agent there's nothing to pick: the avatar by the input already says who you're asking. */}
+        <div className="qb__ghosts" role="radiogroup" aria-label="Agent" hidden={sessions.length < 2}>
+          {sessions.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              aria-checked={s.id === target?.id}
+              className="qb__ghost"
+              title={`${s.name} (⌘${i + 1})${s.taskRunning ? ', working' : ''}`}
+              onClick={() => pick(s.id)}
+            >
+              <Ghost look={s.look} status={s.ghost.status} costume={null} size={26} badge={false} />
+              <span className="qb__ghost-name">{s.name}</span>
+              {(s.taskRunning || s.approval) && <span className="qb__ghost-dot" data-ask={s.approval ? true : undefined} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+        <div className="qb__modes" role="group" aria-label="Tools that are on">
+          {chips.map((t) => (
+            <button key={t.id} type="button" className={`qb__mode qb__mode--chip${t.id === 'glance' || t.id === 'study' ? ' qb__mode--glance' : ''}`} aria-pressed="true" title={`${t.name} is on. Click to turn it off.`} onClick={() => pickTool(t.id)}>
+              {/* A setting stays on until turned off, so the chip says so; × alone read as "dismiss this". */}
+              <ToolIcon id={t.id} /> {t.kind === 'setting' ? `${t.name} on` : t.name}
+              <CloseIcon />
+            </button>
+          ))}
+        </div>
       <p className="qb__hint">
-        {target && (
-          <button type="button" className="qb__open" onClick={() => void window.kirogo.openPanel(target.id)}>
-            <ExpandIcon /> Open chat
-          </button>
-        )}
         <span>
           <kbd>↵</kbd> send
         </span>
-        {draft === '' && recent.length > 0 && (
+        {recallAt >= 0 && recent.length > 0 && (
           <span>
             <kbd>↑</kbd> last
           </span>
         )}
-        {snap.shortcuts.dictate && (
+        {snap.shortcuts.dictate && dictation.listening && (
           <span title="Speak, then press again to send">
             <kbd>{formatAccelerator(snap.shortcuts.dictate)}</kbd> speak
           </span>
@@ -562,6 +572,12 @@ export function QuickBar() {
           </button>
         )}
       </p>
+      {target && (
+        <button type="button" className="qb__open" aria-label="Open chat" title="Open chat" onClick={() => void window.kirogo.openPanel(target.id)}>
+          <ExpandIcon />
+        </button>
+      )}
+      </div>
     </div>
   )
 }

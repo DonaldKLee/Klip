@@ -298,6 +298,13 @@ export const ChatIcon = () => (
   </svg>
 )
 
+export const InfoIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 11v5M12 8v.1" />
+  </svg>
+)
+
 export const ClockIcon = () => (
   <svg {...base}>
     <circle cx="12" cy="12" r="8.5" />

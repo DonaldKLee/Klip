@@ -281,6 +281,8 @@ export function taskAllowKey(action: Action, verdict: Verdict, config: PolicyCon
   }
   if (!TASK_ALLOW_RULES.has(rule)) return null
   if (rule === 'risky_keys' && !(action.kind === 'keys' && action.keys === 'return')) return null
+  // In Mail, Messages, Slack, Teams and Discord, Return or a typed newline sends the message, so it is never covered.
+  if ((rule === 'risky_keys' || rule === 'type_newline') && config.askApps.includes(app.bundleId)) return null
   return `${rule}|${app.bundleId}`
 }
 
