@@ -68,7 +68,7 @@ export function Routines({ snap, onEdit }: { snap: AppSnapshot | null; onEdit: (
       )}
       {p.routineFilesDir && (
         <button type="button" className="linkbtn routines__folder" onClick={() => void window.kirogo.openRoutinesFolder()}>
-          Show the folder in Finder
+          Open the scheduled routines folder in Finder
         </button>
       )}
 

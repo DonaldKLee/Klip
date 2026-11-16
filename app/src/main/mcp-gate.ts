@@ -98,7 +98,7 @@ export async function gateMcpCall(host: McpGateHost, sessionId: string, call: Mc
     host.record(item)
     const outcome = await host.ask(sessionId, id, item.action, verdict.reason, call.previewText ?? argsPreview(call.args))
     if (host.task(sessionId) !== task || task.aborted) {
-      host.record({ ...item, status: 'declined', summary: 'Stopped.' })
+      host.record({ ...item, status: 'declined', ...(outcome === 'expired' ? { outcome: 'expired' as const } : {}), summary: 'Stopped.' })
       return { allow: false, reason: 'aborted' }
     }
     if (outcome !== 'approved') {

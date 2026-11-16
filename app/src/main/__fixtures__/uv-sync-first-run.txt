@@ -1,0 +1,22 @@
+Using CPython 3.12.15
+Creating virtual environment at: /home/user/.cache/gh-env
+Resolved 67 packages in 3ms
+   Building ghost-hands @ file:///home/user/klip/ghost-hands
+      Built ghost-hands @ file:///home/user/klip/ghost-hands
+Downloading pygments (1.2MiB)
+Downloading cryptography (3.7MiB)
+Downloading pydantic-core (2.0MiB)
+Downloading pillow (4.6MiB)
+Downloading pyobjc-core (6.4MiB)
+ Downloaded pygments
+ Downloaded pydantic-core
+ Downloaded cryptography
+ Downloaded pillow
+ Downloaded pyobjc-core
+Prepared 49 packages in 4.89s
+Installed 49 packages in 61ms
+ + annotated-types==0.8.0
+ + anyio==4.15.1
+ + attrs==26.1.0
+ + cffi==2.1.1
+ + click==8.5.0

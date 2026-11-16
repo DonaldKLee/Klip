@@ -1,7 +1,7 @@
 /**
  * The desktop overlay: one actor per ghost on the desktop, each with its status caption,
- * approval bubble, and the effects that show its actions. Only the main ghost is out by
- * default, resting in a bottom corner, unlabeled, so it stays out of the way.
+ * approval bubble, and the effects that show its actions. Every visible agent rests in its
+ * own slot in a bottom corner, unlabeled, so it stays out of the way.
  *
  * The window is click-through. Forwarded mouse moves tell us when the pointer is over
  * something we drew ([data-hit]); only then does the window accept clicks.
@@ -253,10 +253,11 @@ export function Overlay() {
   // and the agents only blink now and then, so a resting overlay costs almost no frames.
   const [over, setOver] = useState(false)
   const shown = snap ? snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)) : []
-  const busy = Boolean(snap) && (snap!.paused || Boolean(snap!.proactive.nudge) || Boolean(snap!.proactive.cue) || shown.some((s) => s.taskRunning || s.approval || (s.ghost.status !== 'idle' && s.ghost.status !== 'offline') || s.ghost.scan))
+  // Marks on screen count as activity: the calm overlay pauses animations, and a stroke paused at its first frame is invisible.
+  const busy = Boolean(snap) && (snap!.paused || Boolean(snap!.doodle) || Boolean(snap!.proactive.nudge) || Boolean(snap!.proactive.cue) || shown.some((s) => s.taskRunning || s.approval || (s.ghost.status !== 'idle' && s.ghost.status !== 'offline') || s.ghost.scan))
   const voice = Boolean(snap?.voice && snap.voice.state !== 'idle')
   const lastTouch = Math.max(0, ...Object.values(touched))
-  const activity = `${shown.map((s) => `${s.id}:${s.ghost.status}:${s.home.x},${s.home.y}:${s.hidden}`).join('|')}|${snap?.allHidden}|${snap?.peekEdge}|${lastTouch}`
+  const activity = `${shown.map((s) => `${s.id}:${s.ghost.status}:${s.home.x},${s.home.y}:${s.hidden}`).join('|')}|${snap?.allHidden}|${snap?.peekEdge}|${snap?.doodle?.windowId ?? ""}|${lastTouch}`
   const lastActive = useRef(Date.now())
   const [calm, setCalm] = useState(false)
   useEffect(() => {
@@ -397,6 +398,7 @@ function HeyBadge({ phase }: { phase: 'off' | 'waiting' | 'asking' | 'sending' }
 function PausedBar({ count }: { count: number }) {
   return (
     <div className="control control--paused" role="status" aria-live="polite">
+      <div className="control__group">
       <div className="control__actions">
         <button type="button" className="control__cancel control__cancel--go" data-hit onClick={() => void window.kirogo.setPaused(false)} aria-label="Resume every agent">
           <PlayIcon />
@@ -417,6 +419,7 @@ function PausedBar({ count }: { count: number }) {
         </p>
         <p className="control__sub">Nothing clicks or types until you resume.</p>
       </div>
+      </div>
     </div>
   )
 }
@@ -427,6 +430,8 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
   const more = session.queued.length - 1
   return (
     <div className="control" data-look={session.look}>
+      {/* Top right and still while the task runs: the pill, then Pause and Stop. Not tied to where the mouse is. */}
+      <div className="control__group">
       {/* Always in reach, top right, and not tied to where the mouse is: the mouse is yours to use. */}
       <div className="control__actions">
         <button type="button" className="control__cancel" data-hit onClick={() => void window.kirogo.setPaused(true)} aria-label="Pause every agent">
@@ -456,6 +461,8 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
             <kbd>{formatAccelerator(quickKey)}</kbd> to add a next step
           </p>
         ) : null}
+        {session.taskAllowed.length > 0 && <p className="control__sub">{session.taskAllowed[0]!.label}{session.taskAllowed.length > 1 ? ` (+${session.taskAllowed.length - 1})` : ''}</p>}
+      </div>
       </div>
     </div>
   )
@@ -654,22 +661,44 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   )
 }
 
+/** How far to move a box that spans [start, end] so it sits inside [MARGIN, size - MARGIN]. Pure. */
+export function bubbleShift(start: number, end: number, size: number): number {
+  if (start < MARGIN) return MARGIN - start
+  if (end > size - MARGIN) return Math.max(MARGIN - start, size - MARGIN - end)
+  return 0
+}
+
 function ApprovalBubble({ who, approval, side }: { who: string; approval: ApprovalRequest; side: 'left' | 'right' }) {
   const seconds = useCountdown(approval.expiresAt)
   const ref = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState<'approve' | 'decline' | null>(null)
   const remainingMs = Math.max(0, approval.expiresAt - Date.now())
 
-  // Keep the bubble on screen vertically.
-  const [shift, setShift] = useState(0)
+  // Keep the bubble fully on the agent's display, 8 px from every edge.
+  const [shift, setShift] = useState({ x: 0, y: 0 })
+  useLayoutEffect(() => setBusy(null), [approval.id])
+  // Measured again whenever the agent under it moves (it may still be gliding into place), from where the bubble
+  // would be without the shift, so a correction never feeds itself.
   useLayoutEffect(() => {
-    setBusy(null)
-    const r = ref.current?.getBoundingClientRect()
-    if (!r) return
-    if (r.top < MARGIN) setShift(MARGIN - r.top)
-    else if (r.bottom > window.innerHeight - MARGIN) setShift(window.innerHeight - MARGIN - r.bottom)
-    else setShift(0)
-  }, [approval.id])
+    const measure = () => {
+      const el = ref.current
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      setShift((cur) => {
+        const left = r.left - cur.x
+        const top = r.top - cur.y
+        const next = { x: bubbleShift(left, left + r.width, window.innerWidth), y: bubbleShift(top, top + r.height, window.innerHeight) }
+        return next.x === cur.x && next.y === cur.y ? cur : next
+      })
+    }
+    measure()
+    const t = setInterval(measure, 250)
+    window.addEventListener('resize', measure)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('resize', measure)
+    }
+  }, [approval.id, side])
 
   const answer = (approved: boolean) => {
     setBusy(approved ? 'approve' : 'decline')
@@ -677,7 +706,7 @@ function ApprovalBubble({ who, approval, side }: { who: string; approval: Approv
   }
 
   return (
-    <div ref={ref} className="bubble" data-side={side} data-hit role="alertdialog" aria-labelledby={`bubble-${approval.id}`} aria-describedby={`bubble-reason-${approval.id}`} style={{ translate: `0 ${shift}px` }}>
+    <div ref={ref} className="bubble" data-side={side} data-hit role="alertdialog" aria-labelledby={`bubble-${approval.id}`} aria-describedby={`bubble-reason-${approval.id}`} style={{ translate: `${shift.x}px ${shift.y}px` }}>
       <p className="bubble__who">{who} asks</p>
       <p className="bubble__title" id={`bubble-${approval.id}`}>
         {describeAction(approval.action)}?

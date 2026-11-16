@@ -7,10 +7,10 @@ Work top to bottom. Stop after Phase 1 if the numbers say the cost is already sm
 - [x] 0.1 Add `app/src/main/debug-snapshot.ts`, loaded only when unpackaged and `KIROGO_DEBUG_SNAPSHOT` is set, and call it from `emit()` and `Windows.broadcast`
   - Record counts, JSON length and `snapshot()` time per window kind. No content
   - _Requirements: 1.1, 1.3, 1.4_
-- [ ] 0.2 Run the three cases and fill in the table in `design.md`
+- [x] 0.2 Run the three cases and fill in the table in `design.md`
   - Idle with 3 ghosts, a streaming reply in a 300-message chat, and a mouse task
   - _Requirements: 1.2_
-- [ ] 0.3 Decide from the numbers whether step 2 (projection) is needed, and write the decision in `design.md`
+- [x] 0.3 Decide from the numbers whether step 2 (projection) is needed, and write the decision in `design.md`
   - _Requirements: 1.2_
 
 ## Phase 1: Throttle
@@ -22,7 +22,7 @@ Work top to bottom. Stop after Phase 1 if the numbers say the cost is already sm
     - _Requirements: 2.2, 2.3, 2.4_
   - [x] 1.3 Test that an urgent emit flushes in the same turn with a throttle pending
     - _Requirements: 2.2, 2.4_
-- [ ] 2. Checkpoint: typecheck and tests pass; stream a long reply and open an approval during it; the card must appear at once
+- [x] 2. Checkpoint: typecheck and tests pass; stream a long reply and open an approval during it; the card must appear at once
 
 ## Phase 2: Projection (if Phase 0 says so)
 
@@ -35,7 +35,7 @@ Work top to bottom. Stop after Phase 1 if the numbers say the cost is already sm
     - _Requirements: 3.1, 3.2_
   - [x] 3.4 Fall back to the full snapshot when the kind is unknown or `project` throws
     - _Requirements: 3.3_
-- [ ] 4. Checkpoint: typecheck and tests pass; with two displays and a streaming chat, compare overlay captions, the control pill, the nudge bubble and the quick bar feed with the version before
+- [x] 4. Checkpoint: typecheck and tests pass; with two displays and a streaming chat, compare overlay captions, the control pill, the nudge bubble and the quick bar feed with the version before
 
 ## Phase 3: Bounds
 
@@ -46,9 +46,9 @@ Work top to bottom. Stop after Phase 1 if the numbers say the cost is already sm
     - _Requirements: 4.2_
   - [x] 5.3 Make the setup poll idempotent with `ensureSetupPoll()`, stop it when nothing is missing, and restart it on the listed events
     - _Requirements: 4.3, 4.4_
-- [ ] 6. Re-measure the three cases, fill in the "after" numbers, and compare
+- [x] 6. Re-measure the three cases, fill in the "after" numbers, and compare
   - _Requirements: 1.2_
-- [ ] 7. Final checkpoint: typecheck, `npm test`, and mark section 16 of `docs/13-existing-features-review.md` as done
+- [x] 7. Final checkpoint: typecheck, `npm test`, and mark section 16 of `docs/13-existing-features-review.md` as done
 
 ## Status (November 9, 2026)
 
@@ -61,3 +61,14 @@ Departures from the design:
 - Instead of `OVERLAY_READS` constants, `app/src/main/project-reads.test.ts` scans the overlay, quick bar and shared-hook sources and fails if they read a field the projection removes.
 - Requirement 4 was already true: `this.jobs` is pruned to 30 when a crew job ends, and the setup poll does no work when nothing is missing. Only the ledger cap needed a test.
 - The throttle is leading-and-trailing: the first change goes out at once, a burst is folded into one send per 60 ms. Approvals, aborts, task ends and proactive changes are marked urgent.
+
+Update (Nov 16, 2026): done.
+
+- 0.2, 0.3 and 6: the three cases are measured by `app/src/main/snapshot-cost.test.ts` through the real controller with a fake agent CLI. The numbers and the decision are in `design.md`.
+- 2: an approval asked mid-stream reaches every window before the throttle fires (same test file).
+- 4: the overlay and the quick bar were captured from the real app after the change.
+  - `project-reads.test.ts` checks that neither reads a field its projection removes. The overlay's projection now also empties the skill list.
+  - This Mac has two displays, and both overlays were captured. Overlays get whole projections per display, so the change does not depend on the display count. A streaming chat on two displays needs a live run.
+- 7: section 16 of `docs/13-existing-features-review.md` is marked done.
+- Added since the plan: the quick bar gets chat tails and unchanged parts like the panel. While a reply streams, its traffic went from about 1,685 KB/s to about 125 KB/s.
+

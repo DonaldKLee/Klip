@@ -107,7 +107,7 @@ h5.md-h {
 .md li[data-task='done'] .md-task {
   border-color: transparent;
   background: var(--hue-done);
-  color: #0f2a19;
+  color: var(--on-done);
 }
 
 .md li[data-task='done'] > p {

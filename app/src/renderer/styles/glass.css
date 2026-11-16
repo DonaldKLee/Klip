@@ -7,15 +7,19 @@
  *
  * Overrides tokens.css for these two windows only. The overlay keeps opaque surfaces,
  * because its approval bubble floats over arbitrary desktop content.
+ *
+ * Contrast when the window is not active (spec 06, requirement 2), worked out by
+ * src/main/glass-contrast.test.ts with the canvas laid over a white and a black desktop for
+ * all six tints: dark text-2 at least 8.1:1 and text-3 at least 6.2:1; light text-2 at least
+ * 7.7:1 and text-3 at least 5.4:1; the desktop moves body text by at most 0.42. The canvas
+ * is 98% opaque for that; the tint still washes the top of the window.
  */
 
 :root {
   --tint: #c9b8fb;
 
-  --radius-s: 10px;
-  --radius-m: 20px;
 
-  --surface-0: color-mix(in srgb, var(--tint) 7%, rgb(22 22 27 / 0.74));
+  --surface-0: color-mix(in srgb, var(--tint) 6%, rgb(24 23 30 / 0.98));
   --surface-1: rgb(255 255 255 / 0.065);
   --surface-2: rgb(255 255 255 / 0.1);
   --surface-3: rgb(255 255 255 / 0.16);
@@ -27,8 +31,8 @@
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.15);
   --text-1: #f5f5f7;
-  --text-2: rgb(235 235 245 / 0.74);
-  --text-3: rgb(235 235 245 / 0.56);
+  --text-2: rgb(235 235 245 / 0.78);
+  --text-3: rgb(235 235 245 / 0.66);
 
   --accent: color-mix(in oklab, var(--tint) 70%, white);
   --accent-hover: color-mix(in oklab, var(--tint) 60%, white);
@@ -50,7 +54,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --surface-0: color-mix(in srgb, var(--tint) 9%, rgb(244 244 247 / 0.8));
+    --surface-0: color-mix(in srgb, var(--tint) 7%, rgb(246 246 249 / 0.98));
     --surface-1: rgb(255 255 255 / 0.62);
     --surface-2: rgb(0 0 0 / 0.045);
     --surface-3: rgb(0 0 0 / 0.08);
@@ -62,7 +66,7 @@
     --line-strong: rgb(0 0 0 / 0.13);
     --text-1: #1d1d1f;
     --text-2: #48484d;
-    --text-3: #6b6b71;
+    --text-3: #5f5f66;
     --accent-text: color-mix(in oklab, var(--tint) 48%, black);
     --accent-soft: color-mix(in srgb, var(--tint) 18%, transparent);
     --switch-on: color-mix(in oklab, var(--tint) 62%, black);

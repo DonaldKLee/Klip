@@ -21,6 +21,7 @@ const snapshot = (sessions: SessionView[], selectedId: string | null = null): Ap
     desktopHolderId: null,
     crew: [{ id: 'j' }],
     models: { kiro: { models: [] } },
+    skills: { on: true, byAgent: { kiro: [{ name: 'pdf', description: 'Reads PDFs' }] } },
     proactive: { settings: { on: true }, nudge: null, cue: null, mood: null, details: null, focus: null, shownToday: 1, dailyCap: 3, offRecord: { a: [] }, recipes: [{}], recent: [{}], learned: [{}], cards: [{}] },
     shortcuts: { quickBar: 'Alt+Space' },
     displays: [{ x: 0, y: 0, width: 1, height: 1 }],
@@ -28,11 +29,32 @@ const snapshot = (sessions: SessionView[], selectedId: string | null = null): Ap
   }) as unknown as AppSnapshot
 
 describe('projecting the snapshot for a window', () => {
-  it('gives the panel everything, untouched', () => {
+  it('gives the panel the selected agent untouched, and every other agent its current turn', () => {
     fc.assert(
-      fc.property(fc.array(message, { maxLength: 40 }), (msgs) => {
-        const s = snapshot([session('a', msgs)])
-        expect(project(s, 'panel')).toBe(s)
+      fc.property(fc.array(message, { maxLength: 40 }), fc.array(message, { maxLength: 40 }), (mine, theirs) => {
+        const s = snapshot([session('a', mine), session('b', theirs, { approval: { id: 'q' } as never })], 'a')
+        const p = project(s, 'panel')
+        expect(p.sessions[0]).toBe(s.sessions[0])
+        expect(p.sessions[1]!.messages).toEqual(recentMessages(theirs))
+        // Never drops an approval, and nothing else about the other agent changes.
+        expect(p.sessions[1]!.approval).toEqual({ id: 'q' })
+        expect({ ...p.sessions[1], messages: [] }).toEqual({ ...s.sessions[1], messages: [] })
+        expect({ ...p, sessions: [] }).toEqual({ ...s, sessions: [] })
+      }),
+    )
+  })
+
+  it('the panel projection only removes messages, and only from the agents not selected', () => {
+    fc.assert(
+      fc.property(fc.array(fc.array(message, { maxLength: 30 }), { minLength: 1, maxLength: 5 }), fc.nat(4), (lists, pick) => {
+        const sessions = lists.map((m, i) => session(`s${i}`, m))
+        const sel = sessions[pick % sessions.length]!.id
+        const p = project(snapshot(sessions, sel), 'panel')
+        p.sessions.forEach((x, i) => {
+          const full = sessions[i]!.messages
+          expect(full.slice(full.length - x.messages.length)).toEqual(x.messages)
+          if (x.id === sel) expect(x.messages).toBe(full)
+        })
       }),
     )
   })
@@ -70,6 +92,8 @@ describe('projecting the snapshot for a window', () => {
         expect(p.proactive.offRecord).toEqual({})
         expect(p.proactive.recipes).toEqual([])
         expect(p.crew).toEqual([])
+        // The quick bar's "/" menu keeps the skill list; the overlay has no composer and gets only the switch.
+        expect(p.skills).toEqual(kind === 'quickbar' ? s.skills : { on: true, byAgent: {} })
       }),
     )
   })

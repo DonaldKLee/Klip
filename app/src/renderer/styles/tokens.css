@@ -57,6 +57,23 @@
   --hue-done: #4fc27a;
   --hue-ask: #9877ee;
 
+  /* The six looks an agent can have (shared/ghosts.ts LOOKS), for tabs, captions and bubbles. */
+  --look-mist: #e4dcfb;
+  --look-frost: #7ed5fc;
+  --look-ember: #fdc36d;
+  --look-moss: #aff6a3;
+  --look-dusk: #c8a8fb;
+  --look-rose: #f9a8c9;
+
+  /* Fixed inks that stay the same in both themes: the switch knob, text on a done-green fill, text on the dark scrim of a caption, and the marks Klip draws (doodle mode). */
+  --knob: #fff;
+  --on-done: #0f2a19;
+  --on-scrim: #f3f0fb;
+  --possess-ink: #b9770e;
+  --mark-ink: #e0473d;
+  --mark-note: #fff3a8;
+  --mark-note-ink: #3a3200;
+
   /* Brand: Klip's ink (its eyes), its paperclip, and the purple dot on the wordmark's i. */
   --klip-ink: #1b1530;
   --klip-amber: #f5b23e;

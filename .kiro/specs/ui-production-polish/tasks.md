@@ -1,0 +1,81 @@
+# ui-production-polish: tasks
+
+Run `cd app && npm run typecheck && npm test` at each checkpoint. Capture before and after screenshots of every view for each group (`KIROGO_CAPTURE_DIR`, `KIROGO_CAPTURE_CLICKS`, `KIROGO_CAPTURE_THEME`, `KIROGO_CAPTURE_WIDTH`; use a short `KIROGO_USER_DATA` path such as `/tmp/klip-ui`, because a long one makes the bridge socket path too long and the app fails to start).
+
+- [x] 0. Baseline
+  - [x] 0.1 Capture every view in dark and light, wide and narrow, with a fresh data folder and with a seeded chat
+  - [x] 0.2 Capture the states not seen for this spec (running task, approval card and bubble, control pill, captions); note anything that differs from what this spec assumes
+- [x] 1. The system
+  - [x] 1.1 `glass.css`: radii, canvas opacity, line and text tokens; measure contrast for the inactive window and record it
+    - _Requirements: 1.3, 2.1, 2.2, 2.3_
+  - [x] 1.2 Shared `.card` and `.row` recipes; control heights and the five states for buttons, icon buttons, inputs, segmented controls and switches in `controls.css`
+    - _Requirements: 1.4, 1.5, 13.5, 13.6_
+  - [x] 1.3 Type roles: page title, display, section label, body, small, caption; heading font only at 17 and 22 px
+    - _Requirements: 13.1, 13.2_
+  - [x] 1.4 Checkpoint: every view still renders; compare captures
+- [x] 2. Shell
+  - [x] 2.1 Two-row grid with a 52 px top bar; logo and title on one baseline; divider between sidebar and content
+    - _Requirements: 3.1, 3.2, 3.4_
+  - [x] 2.2 Agent rows, chat rows and navigation as rows; remove the boxed groups; Chat as a destination; eye button to the top bar; dot for "New"
+    - _Requirements: 3.4, 3.5, 3.6, 9.1_
+  - [x] 2.3 Back as an icon button on sub-pages only
+    - _Requirements: 3.3_
+  - [x] 2.4 Narrow layout pass
+  - [x] 2.5 Checkpoint: the logo and navigation boxes are identical across views
+- [x] 3. Chat
+  - [x] 3.1 Chat header as one row; status and color rules; meter; hidden during setup
+    - _Requirements: 4.1 to 4.5_
+  - [x] 3.2 Empty chat as one starting-point list; practice as the first row; tip under the composer
+    - _Requirements: 5.1 to 5.6_
+  - [x] 3.3 Messages: reply column, tinted user bubble, centered notices, activity style, spacing
+    - _Requirements: 6.1 to 6.5_
+  - [x] 3.4 Composer: sizes, send states, mode chip row, hint line, solid backing
+    - _Requirements: 7.1 to 7.4, 7.6_
+  - [x] 3.5 Tools menu: anchored, 320 px, switch for Remote control
+    - _Requirements: 7.5_
+  - [x] 3.6 Approval card layout and the 2 px countdown
+    - _Requirements: 8.1 to 8.5_
+  - [x] 3.7 Checkpoint: fit at 860 × 720 and 360 × 520
+- [x] 4. Lists and settings
+  - [x] 4.1 Settings index and sub-pages as rows; shortened descriptions; no second heading
+    - _Requirements: 9.1 to 9.5_
+  - [x] 4.2 Routines empty state and list
+    - _Requirements: 9.1_
+- [x] 5. Profile, Style, New agent
+  - [x] 5.1 Profile header row, compact color tiles, labeled segmented rows, unavailable option style
+    - _Requirements: 10.1, 10.2, 10.3_
+  - [x] 5.2 Style header row, grid and tile, progress bar
+    - _Requirements: 10.1, 10.4, 10.5_
+  - [x] 5.3 New agent without a hero; equal-height tiles; dashed Blank
+    - _Requirements: 10.4, 10.6_
+- [x] 6. Quick bar
+  - [x] 6.1 Two rows; tools in the input row; open chat in the footer; setup state
+    - _Requirements: 11.1 to 11.5, 2.4_
+- [x] 7. Overlay
+  - [x] 7.1 Opaque surfaces and contrast for caption, speech, bubble, pills; sizes and limits
+    - _Requirements: 12.1, 12.4_
+  - [x] 7.2 Approval bubble order and sizes; control group position
+    - _Requirements: 12.2, 12.3_
+  - [x] 7.3 Check every overlay state on screen over a white and a black window
+    - _Requirements: 12.5_
+- [x] 8. Final checkpoint: typecheck, `npm test`, `ui-words.test.ts` and `docs-facts.test.ts` pass; full capture set in both appearances; keyboard pass; `docs/21-panel-review-polish.md` updated with what changed
+  - [ ] 8.1 VoiceOver pass (needs the owner: it cannot be run from here)
+
+Status (Nov 16, 2026): built, and seen in the real app. Electron runs here with `npx electron-vite dev --noSandbox`, so every view was captured from the real windows (`KIROGO_CAPTURE_*`) in dark and light, at 860 and 600 px, with a fresh data folder, a seeded chat, a second agent, a low-limit agent and the setup states. The preview page (`npm run preview:ui`) covers the states the real app cannot reach without a live task: the running task, the approval card and bubble, the control pill, the captions, and each setup failure.
+
+- **Group 0:** the baseline captures were taken first; the differences from what this spec assumed are noted in the group they affect.
+- **Group 1:**
+  - The canvas is 98% opaque. Dark text-2 is 0.78 and text-3 is 0.66; light text-3 is `#5f5f66`.
+  - `src/main/glass-contrast.test.ts` measures every text role over a white and a black desktop with every agent tint, as an active and an inactive window. It fails below 4.5:1 for body text, and if the desktop moves body-text contrast by more than 0.5.
+  - `controls.css` has the control heights and the five states, and `.card` and `.row`.
+  - The type roles are classes; the heading font is used at 17 and 22 px only.
+- **Groups 2 to 5:** as listed in the tasks. The 40 px usage meter and the separate info button in the chat header are in. Narrow-layout captures at 600 px and component checks at 360 × 520 show no overflow; the sidebar chat-row overflow found in the captures was fixed.
+- **Group 6:** the quick bar has two rows, with the tools in the input row and Open chat in the footer. In the setup state it says what is missing and opens setup.
+- **Group 7:**
+  - Every overlay text sits on an opaque surface.
+  - The approval bubble shows the action first, then the reason, then the buttons.
+  - The control pill's buttons are one `control__group`, and the bubble is kept on screen near the edges (`overlay-layout.test.ts`).
+  - Every overlay state was checked in the overlay preview over a white and a black window. The real overlay window is transparent, so a capture of it shows only the desktop behind it.
+- **Group 8:**
+  - Keyboard: `panel/a11y.test.tsx` checks focus order, names and roles; `regressions.test.tsx` checks every `docs/21` item.
+  - VoiceOver (8.1) needs a person at the Mac.

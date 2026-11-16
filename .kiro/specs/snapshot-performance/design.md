@@ -52,9 +52,19 @@ The three cases to record, in this file:
 
 | Case | Snapshots/s | Bytes each (overlay / quick bar / panel) | `snapshot()` ms |
 |---|---|---|---|
-| Idle, 3 ghosts | _fill in_ | | |
-| Streaming reply, 300 messages | _fill in_ | | |
-| Mouse task | _fill in_ | | |
+| Idle, 5 agents with 300 messages each | 0 (sends only on change) | n/a | n/a |
+| Streaming reply, same five agents | about 16.5/s per window (the 60 ms throttle) | before: 35 KB / 102 KB / 398 KB. After: 10 KB / 8 KB / 9.5 KB | 0.1 |
+| Mouse task (a click, four progress events and a result, repeated) | about 16/s per window | after: 10 KB / 7 KB / 9 KB | 0.1 |
+
+Measured on Nov 15 and 16, 2026 with `app/src/main/snapshot-cost.test.ts`, which runs the real controller with a fake agent CLI, feeds it the bridge messages ghost-hands would send (no real mouse, no real screen), and measures the payload the real send builds for each kind of window (JSON length). Per second while streaming:
+
+- **Panel:** 5,364 KB/s before, about 155 KB/s after. The changes were the panel projection (other agents keep their current turn only), chat tails (only a chat's changed end is sent) and leaving out unchanged parts (skills, proactive state and others).
+- **Quick bar:** about 1,685 KB/s before, about 125 KB/s after. It now gets tails and unchanged parts the same way; it is one window, like the panel.
+- **Overlay:** about 584 KB/s before, about 165 KB/s after. Most of its 35 KB was the "/" skill list, which it never reads; its projection now sends the skill switch only (`project-reads.test.ts` pins that). Overlays still get whole projections, because there is one per display and a shared tail base would make them refetch each other's.
+
+The test fails if any window climbs past 1,000 KB/s while streaming, or past 18 sends a second. On the real Mac, `KIROGO_DEBUG_SNAPSHOT=1` prints the same numbers from the running app.
+
+**Decision (task 0.3):** the projection was needed. Before it, the streaming case sent 398 KB to the panel 13 to 16 times a second, well over the 150 KB limit below.
 
 If the streaming case is already under 20 snapshots per second and under 150 KB each, skip step 2 and ship only steps 1 and 3.
 

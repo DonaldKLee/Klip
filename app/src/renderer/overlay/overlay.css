@@ -565,37 +565,37 @@
 .control,
 .voice {
   /* Each look's color, for its name tag accents and the control tint. */
-  --look: #e4dcfb;
+  --look: var(--look-mist);
 }
 
 .overlay__ghost[data-look='frost'],
 .control[data-look='frost'],
 .voice[data-look='frost'] {
-  --look: #7ed5fc;
+  --look: var(--look-frost);
 }
 
 .overlay__ghost[data-look='ember'],
 .control[data-look='ember'],
 .voice[data-look='ember'] {
-  --look: #fdc36d;
+  --look: var(--look-ember);
 }
 
 .overlay__ghost[data-look='moss'],
 .control[data-look='moss'],
 .voice[data-look='moss'] {
-  --look: #aff6a3;
+  --look: var(--look-moss);
 }
 
 .overlay__ghost[data-look='dusk'],
 .control[data-look='dusk'],
 .voice[data-look='dusk'] {
-  --look: #c8a8fb;
+  --look: var(--look-dusk);
 }
 
 .overlay__ghost[data-look='rose'],
 .control[data-look='rose'],
 .voice[data-look='rose'] {
-  --look: #f9a8c9;
+  --look: var(--look-rose);
 }
 
 /* A reply waiting for you: a dot, no words. */
@@ -1019,24 +1019,24 @@
 
 /* Paused: the tint goes still and amber, so it reads as held, not working. */
 .control--paused {
-  box-shadow: inset 0 0 0 3px color-mix(in srgb, #f5b23e 70%, transparent);
-  background: color-mix(in srgb, #f5b23e 5%, transparent);
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--hue-possess) 70%, transparent);
+  background: color-mix(in srgb, var(--hue-possess) 5%, transparent);
 }
 
 .control--paused .control__line svg {
   width: 14px;
   height: 14px;
-  color: #b9770e;
+  color: var(--possess-ink);
 }
 
 .control__cancel--go {
   border-color: transparent;
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--on-accent, white);
 }
 
 .control__cancel--go:hover {
-  background: color-mix(in srgb, var(--accent) 88%, #fff);
+  background: color-mix(in srgb, var(--accent) 88%, white);
 }
 
 .control__cancel {
@@ -1291,7 +1291,7 @@
   padding: 3px 9px;
   border-radius: 999px;
   background: rgb(14 12 24 / 0.78);
-  color: #f3f0fb;
+  color: var(--on-scrim);
   font: 600 12px/1.3 var(--font-body, system-ui);
 }
 
@@ -1329,6 +1329,12 @@
   animation-play-state: paused !important;
 }
 
+:root[data-calm] .doodle__ink,
+:root[data-calm] .doodle__note {
+  /* Never frozen mid-draw: a paused stroke at its first frame is invisible. Show the finished mark. */
+  animation: none !important;
+}
+
 :root[data-calm] .klip__eye {
   animation: none !important;
 }
@@ -1351,7 +1357,7 @@
 .doodle {
   position: absolute;
   pointer-events: none;
-  --doodle-ink: #e0473d;
+  --doodle-ink: var(--mark-ink);
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--hue-observe) 60%, transparent), inset 0 0 28px color-mix(in srgb, var(--hue-observe) 28%, transparent);
   font-family: 'Segoe Print', 'Bradley Hand', 'Marker Felt', 'Chalkboard SE', cursive;
 }
@@ -1377,7 +1383,7 @@
   fill: var(--doodle-ink);
 }
 .doodle__num {
-  fill: #fff;
+  fill: white;
   font-size: 13px;
   font-weight: 700;
   font-family: inherit;
@@ -1402,8 +1408,8 @@
   position: absolute;
   width: 220px;
   border-radius: 6px;
-  background: #fff3a8;
-  color: #3a3200;
+  background: var(--mark-note);
+  color: var(--mark-note-ink);
   box-shadow: var(--shadow-2);
   pointer-events: auto;
   animation: rise var(--dur) var(--ease-out);
@@ -1487,3 +1493,98 @@
 }
 .doodle__text .md-p, .doodle__text p { margin: 0; }
 .doodle__text .md-math { color: inherit; }
+
+/* ---- Desktop overlay (spec 06, group 7) ---- */
+
+/* Screen tint: a faint frame at the display's edges, never a wash over the user's work. */
+.control {
+  background: none;
+  box-shadow: inset 0 0 0 6px color-mix(in srgb, var(--look) 35%, transparent);
+}
+
+.control--paused {
+  background: none;
+  box-shadow: inset 0 0 0 6px color-mix(in srgb, var(--hue-possess) 35%, transparent);
+}
+
+/* The pill, then Pause and Stop, top right of the work area (below the menu bar), 16 px from the edge. It does not move. */
+.control__group {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - 32px);
+}
+
+.control__group > .control__actions,
+.control__group > .control__pill {
+  position: static;
+  translate: none;
+}
+
+.control__group > .control__pill {
+  align-items: flex-start;
+  min-width: 0;
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.control__cancel {
+  height: 32px;
+  background: var(--surface-1);
+}
+
+/* Caption: an opaque pill with a hairline, one line. */
+.overlay__caption {
+  padding: var(--space-1) 10px;
+  border: 1px solid var(--line-strong);
+  font-weight: var(--weight-semibold);
+}
+
+/* Speech: at most 280 px and three lines. */
+.say {
+  max-width: 280px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: var(--text-small);
+}
+
+/* Approval bubble: the panel card's order at a smaller size. */
+.bubble {
+  width: 300px;
+  gap: var(--space-1);
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--hue-ask) 55%, transparent);
+}
+
+.bubble__who {
+  margin: 0;
+  color: var(--ask-text);
+  font-size: var(--text-caption);
+}
+
+.bubble__title {
+  font-family: inherit;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.bubble__reason {
+  font-size: var(--text-caption);
+}
+
+.bubble .countdown {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  border-radius: 0;
+}
+
+.bubble__actions .btn {
+  height: 28px;
+}

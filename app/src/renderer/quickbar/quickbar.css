@@ -649,22 +649,6 @@ body,
   font-size: var(--text-small);
 }
 
-.qb__nudge {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--hue-ask) 45%, transparent);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--hue-ask) 12%, transparent);
-  color: var(--ask-text);
-  font: inherit;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-}
 
 /* ---- Hints ---- */
 
@@ -807,4 +791,111 @@ body,
   color: var(--accent-text);
   font-size: 11px;
   font-weight: var(--weight-semibold);
+}
+
+/* ---- Two rows at rest (spec 06, group 6): the input row, then one footer row ---- */
+.qb__main {
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.qb__who .ghost {
+  width: 28px;
+  height: 28px;
+}
+
+.qb__input {
+  font-size: var(--text-title);
+  line-height: 24px;
+}
+
+/* Tools, mic and send at the right, in the composer's order. */
+.qb__main .qb__plus,
+.qb__mic {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+
+.qb__main .qb__plus:hover {
+  background: var(--surface-2);
+}
+
+.qb__send {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+}
+
+/* The footer: who you are asking at the left, two key hints and Open chat at the right. */
+.qb__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+  -webkit-app-region: no-drag;
+}
+
+.qb__foot .qb__ghosts {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.qb__foot .qb__modes {
+  flex: none;
+  margin-left: 0;
+}
+
+.qb__foot .qb__hint {
+  flex: none;
+  margin: 0 0 0 auto;
+}
+
+.qb__foot > .qb__open {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+}
+
+.qb__foot > .qb__open:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+/* Setup not finished: one line and one button. */
+.qb--setup {
+  gap: var(--space-2);
+}
+
+.qb__setup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  -webkit-app-region: no-drag;
+}
+
+.qb__setup-text {
+  flex: 1;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-body);
+}
+
+.qb__setup-esc {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.qb {
+  gap: var(--space-2);
 }

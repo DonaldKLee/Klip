@@ -84,7 +84,8 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
   return (
     <div className="profile">
       <section className="profile__hero" aria-label="Name">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={96} float badge={false} mood={moodOf(snap, session, now)} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={56} float badge={false} mood={moodOf(snap, session, now)} />
+        <div className="profile__who">
         <label className="profile__name">
           <span className="sr-only">Name</span>
           <input
@@ -101,6 +102,10 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
           />
           {!session.primary && <PencilIcon />}
         </label>
+        <p className="profile__summary">
+          {session.local ? 'On a local model' : `On ${snap.setup.backends.find((b) => b.id === (session.backend ?? snap.setup.selected))?.name ?? 'its AI app'}`} · {session.lookOnly ? 'Only looks until you turn on Remote control' : session.mode === 'ask_every' ? 'Asks before every step' : session.mode === 'run_free' ? 'Full access' : 'Asks before important steps'}
+        </p>
+        </div>
         {tpl && tpl.id !== 'blank' && <span className="profile__template">{tpl.name}</span>}
         {error && (
           <p id="name-error" className="profile__error" role="alert">
@@ -120,7 +125,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
             return (
               <label key={l.id} className="looks__opt" title={holder ? `${l.name}: ${holder.name} has this color` : l.name}>
                 <input type="radio" name="look" checked={session.look === l.id} disabled={Boolean(holder)} onChange={() => void pickLook(l.id)} />
-                <Ghost look={l.id} status="idle" costume={null} size={36} badge={false} />
+                <Ghost look={l.id} status="idle" costume={null} size={28} badge={false} />
                 <span className="looks__name">{l.name}</span>
               </label>
             )
@@ -147,6 +152,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
           onBlur={commitRole}
         />
         <p className="group__note">Said to {session.name} before every task. It shapes the work, never what {session.name} is allowed to do.</p>
+        {tpl?.limit && <p className="group__note">{tpl.limit}</p>}
       </section>
 
       <section className="group" aria-labelledby="p-agent">
@@ -155,8 +161,8 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
         </h2>
         <fieldset className="segmented" disabled={session.taskRunning}>
           <legend className="sr-only">AI app {session.name} uses</legend>
-          {[{ id: null, label: 'Default', title: `Follow Settings (${snap.local.isDefault ? 'Local' : defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: b.problem ?? b.name }))].map((o) => (
-            <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && snap.setup.backends.find((b) => b.id === o.id)?.problem) || undefined}>
+          {[{ id: null, label: 'Default', title: `Follow Settings (${snap.local.isDefault ? 'Local' : defaultName})` }, ...snap.setup.backends.map((b) => ({ id: b.id, label: b.name.replace(/ CLI$/, ''), title: !b.installed ? 'Not installed' : (b.problem ?? b.name) }))].map((o) => (
+            <label key={o.id ?? 'default'} className="segmented__opt" title={o.title} data-off={(o.id && (snap.setup.backends.find((b) => b.id === o.id)?.problem || !snap.setup.backends.find((b) => b.id === o.id)?.installed)) || undefined} aria-label={o.title === 'Not installed' ? `${o.label}, not installed` : undefined}>
               <input type="radio" name="agent" checked={!session.local && session.backend === o.id} onChange={() => { setLocalError(null); void window.kirogo.setGhostBackend(session.id, o.id) }} />
               <span>{o.label}</span>
             </label>

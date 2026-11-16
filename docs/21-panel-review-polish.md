@@ -90,7 +90,44 @@ Settings → Agent is **General**. It links to each agent's profile instead of r
 
 ## 6. Open items
 
-1. **The practice card still shows when out of limit,** so a practice run would fail. Hide it or point to "Use … instead".
-2. **Check the unchecked screens:** ↑ recall, running a saved action from the form and from "/", dark mode, narrow width, working/approval/incognito screens.
-3. **Chat "/" menu for actions:** decide whether it should list actions like the quick bar.
-4. **Commit:** 22 changed files and 3 new ones (`ActionForm.tsx`, `action-form.ts`, `action-form.test.ts`), nothing committed or pushed.
+Closed in November 2026 (spec `ui-production-polish`, round 4 below):
+
+1. ~~The practice card still shows when out of limit.~~ It shows only while the agent has room (`Chat.test.tsx`).
+2. ~~Check the unchecked screens.~~ Every view was captured from the real app in dark and light at 860, 600 and 360 px, and the working, approval and setup states in the preview.
+3. **Chat "/" menu for actions:** still open. Decide whether it should list routines like the quick bar.
+4. ~~Commit.~~ Done.
+
+## 7. Round 4: spec 06, production polish
+
+From `.kiro/specs/ui-production-polish/`, checked in the real Electron windows (`npx electron-vite dev --noSandbox` with `KIROGO_CAPTURE_*`):
+
+- **System.**
+  - The canvas is 98% opaque, with stronger secondary and tertiary text in both appearances.
+  - `src/main/glass-contrast.test.ts` holds body text at 4.5:1 or better over a white or a black desktop, with every agent tint.
+  - One set of control heights and five states lives in `controls.css`, along with shared `.card` and `.row` recipes and named type roles.
+- **Shell.**
+  - A 52 px top bar in every view.
+  - Agents, chats and navigation are rows, not boxes, and Chat is the first place in the navigation.
+  - Hide from desktop is the eye in the top bar.
+  - Back appears only on sub-pages.
+- **Chat.**
+  - The header is one row, with a 40 px usage meter and an info button.
+  - Only your messages are tinted. Notices are centred, with a hairline each side.
+  - The empty chat is one list of starting points.
+  - The send button has empty, ready and working states.
+  - The tools menu is anchored and 320 px wide, with Remote control as a switch.
+  - The approval card has a 2 px countdown. At 360 px its timer takes its own line and the buttons stay together.
+- **Lists and pages.**
+  - The Settings home is rows with one-line descriptions.
+  - Profile, Style and New agent have compact headers. Template tiles are equal height, and Blank is dashed.
+- **Quick bar.** Two rows: the tools are in the input row, and Open chat is in the footer. In the setup state it says what is missing.
+- **Overlay.**
+  - Captions, speech, the approval bubble and the pills sit on opaque surfaces.
+  - The control pill's buttons are one group.
+  - The bubble stays on screen near the screen edges.
+- **Found and fixed while checking.**
+  - The sidebar chat row overflowed.
+  - Round 1 #12 had come back: the folder link said "Show the folder in Finder" again. It now names the folder: "Open the routines folder in Finder" or "Open the scheduled routines folder in Finder".
+  - The approval card's buttons ran off the right edge at 360 px.
+- **Tests.** `panel/regressions.test.tsx` now checks every item in rounds 1 and 3 that a test can see, and `src/main/control-states.test.ts` checks the CSS-only ones. `panel/a11y.test.tsx` checks names, roles and focus.
+- **Not done here:** a VoiceOver pass, which needs a person at the Mac.

@@ -12,29 +12,28 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { BrowserWindow, app, desktopCapturer, globalShortcut, powerMonitor, safeStorage, shell, systemPreferences } from 'electron'
-import { execFile } from 'node:child_process'
+import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { ambientAllowed } from '@shared/ambient'
-import { afterTask, costume, hairstyle, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
+import { afterTask, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
 import { anyScanning } from '@shared/scan'
-import { KLIP_NAME, MAX_GHOSTS, withPrimary, withoutGuide, changeLook, isDock, isLook, isPeek, isPeekEdge, onDesktop, pickIdentity, rememberLooks, validateName, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
-import { delegationRefusal, helperPrompt, jobResult, leadPrompt, pickHelper } from '@shared/crew'
-import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, CrewJobView, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
+import { KLIP_NAME, MAX_GHOSTS, withPrimary, withoutGuide, isDock, isLook, isPeek, isPeekEdge, pickIdentity, rememberLooks, type Dock, type Peek, type RememberedLooks } from '@shared/ghosts'
+import { leadPrompt } from '@shared/crew'
+import { CrewJobs } from './crew-jobs'
+import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Labs, Permissions, PromptOptions, Setup, WardrobeState } from '@shared/ipc'
 import { parseModelChoice, resolveModel } from '@shared/models'
-import { DEFAULT_POLICY, effectiveModeForTask, evaluate, formatKeys, isApprovalMode, isHelperAsk, isSendLike, type ApprovalMode } from '@shared/policy'
-import { approvalPreview } from '@shared/approval-preview'
-import { declinedNotice, retryMessageId } from '@shared/retry'
+import { effectiveModeForTask, isApprovalMode, type ApprovalMode } from '@shared/policy'
+import { retryMessageId } from '@shared/retry'
 import { extractRemoteOffer, offerMessageId, remoteOfferInstruction } from '@shared/remote-offer'
-import { liveSteps } from '@shared/steps'
+import { buildSnapshot } from './snapshot-builder'
+import { withTails, withoutUnchanged, type SentChats, type SentParts } from '@shared/message-tail'
 import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
 import { isStudySeconds, studyPrompt } from '@shared/study'
-import { newActivityItem } from './activity-item'
-import { notePath, writeNote } from './notes'
+import { notePath } from './notes'
 import { playChime, showBanner } from './notify'
 import { DEFAULT_NOTIFY, needsYouBanner, needsYouPlan, parseNotifyPrefs, type NotifyPrefs } from '@shared/notify'
-import { parseRole, rolePrompt, template } from '@shared/templates'
+import { rolePrompt, template } from '@shared/templates'
 import type { Action, InboundMessage, RecipeStatus } from '@shared/protocol'
 import { errorOf, parseProposal } from '@shared/recipes'
 import { MAX_ATTACHMENT_BYTES, attachmentPrompt, isImageName, parseAttachments, safeFileName, type Attachment, type SavedAttachment } from '@shared/attachments'
@@ -51,11 +50,19 @@ import { DictationHost } from './dictation'
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
 import { showPrompt, NEXT_STEP_TEXT } from '@shared/show'
-import { alive, describeHeldNotes, forCall, describeMarks, POINTER_TTL_MS, withoutDismissed, type Dismissed, type DoodleMessage } from '@shared/doodle'
-import { OWN_ESCAPE_INFLIGHT_MS, OWN_ESCAPE_MS, isOwnEscape, pressesEscape } from './lease'
+import type { DoodleMessage } from '@shared/doodle'
+import { DoodleHost } from './doodle-host'
+import { DesktopLease, isOwnEscape } from './lease'
 import { SaySpeaker, listVoices } from './speak'
-import { locateUv, probe, serverSpec } from './ghost-hands'
+import { serverSpec } from './ghost-hands'
+import { SetupWatch } from './setup-watch'
+import { ActionGate } from './action-gate'
+import { Roster } from './roster'
+import { LocalModels } from './local-host'
 import { Session, makeBackend, type SessionRecord, type Task } from './session'
+import { finishReceipt, historyPage } from './history'
+import { parseHistoryFilter } from '@shared/history'
+import { receiptHeadline } from '@shared/receipt'
 import { Store, type ChatRecord } from './store'
 import { ModelCatalogs } from './models'
 import { AgentHooks, type HookAgent } from './proactive/hooks'
@@ -83,8 +90,8 @@ import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature }
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { Ollama, OLLAMA_URL } from './ollama'
-import { BLOCKED_WORDS, NO_LOCAL, NOTICE_WORDS, OLLAMA_DOWNLOAD_URL, isModelName, isPrivacyKind, isRouteChoice, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
-import type { LocalInstallView, LocalView } from '@shared/ipc'
+import { BLOCKED_WORDS, NOTICE_WORDS, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
+import type { LocalView } from '@shared/ipc'
 import { IdleWatch } from './idle'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import { createPracticeKit, type PracticeKit } from './practice'
@@ -99,35 +106,12 @@ const SETUP_MESSAGE = 'Finish setup in Klip to wake your agent.'
 const MAX_PROMPT_CHARS = 4000
 /** Next steps a helper can hold while it works. */
 const MAX_QUEUED = 5
-const INPUT_KINDS = new Set<Action['kind']>(['click', 'type', 'keys', 'scroll', 'drag'])
 /** A step held by a pause is answered after this long, so the agent's tool call doesn't time out. */
 const PAUSE_HOLD_MS = 60_000
 /** A pause left this long stops every agent. */
 const PAUSE_LIMIT_MS = 30 * 60_000
-/** How long a crew member waits for a crewmate to finish with the desktop before giving up. */
-const CREW_DESKTOP_WAIT_MS = 90_000
-
-interface CrewJob extends CrewJobView {
-  /** The lead's task that handed out this job. */
-  leadTaskId: string
-  /** The helper's task doing it. */
-  taskId: string
-  result: string
-}
-
-function clip(text: string, max: number): string {
-  const t = text.replace(/\s+/g, ' ').trim()
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t
-}
-
-const PERMISSION_WATCH_MS = 5 * 60_000
 /** How long the practice task waits for the user to turn on both macOS permissions. */
 const PRACTICE_PERMISSION_MS = 5 * 60_000
-
-const PERMISSION_URLS: Record<keyof Permissions, string> = {
-  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
-  screenRecording: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
-}
 
 /** Env values of the user's MCP servers are sealed with the macOS Keychain (Electron safeStorage). */
 const keychainSealer: Sealer = {
@@ -154,20 +138,49 @@ export class Controller {
   private ambientLast = false
   /** Used only to check installation; each ghost has its own backend instance. */
   private probes: Record<BackendId, Backend> = { kiro: new KiroBackend(), claude: new ClaudeBackend(), codex: new CodexBackend() }
-  private sessions = new Map<string, Session>()
+  /** The agents, in the user's order. Never replaced: the gate and the roster hold this same map. */
+  private readonly sessions = new Map<string, Session>()
   private selectedId: string | null = null
-  private desktopHolderId: string | null = null
+  /** Who holds the desktop, and the Esc key that goes with it. Esc is kept while agents are paused or marks are on screen. */
+  private lease = new DesktopLease(
+    { register: (onEscape) => globalShortcut.register('Escape', onEscape), unregister: () => globalShortcut.unregister('Escape') },
+    () => this.paused !== null || this.hasPointerMarks(),
+  )
   /** When each ghost was last told to let go, to time how long its hands took to stop (memory only). */
   private abortedAt = new Map<string, number>()
   /** The last 50 takeover times in milliseconds: from the abort to the interrupted action's result. */
   private abortMs: number[] = []
-  private setup: Setup
-  private activity: ActivityItem[]
+  /** The audit log: the gate keeps it, newest last. */
+  private get activity(): ActivityItem[] {
+    return this.gate.activity
+  }
   /** Costumes and hairstyles unlocked, and the milestone counts that unlock them. */
   private owned: ItemId[]
   private progress: Progress
   private freshItem: ItemId | null = null
-  private uv: string | null = null
+  private setupWatch!: SetupWatch
+  private get setup(): Setup {
+    return this.setupWatch.state
+  }
+  /** The `uv` that runs ghost-hands, once setup has found it. */
+  private get uv(): string | null {
+    return this.setupWatch.uv
+  }
+  /** Where an agent's step meets the policy (action-gate.ts). */
+  private gate!: ActionGate
+  /** Each agent's own settings (roster.ts). */
+  private readonly roster = new Roster({
+    sessions: this.sessions,
+    looks: () => this.looks,
+    setLooks: (looks) => {
+      this.looks = looks
+    },
+    owned: () => this.owned,
+    backends: () => this.setup.backends,
+    save: () => this.saveSessions(),
+    emit: () => this.emit(),
+  })
+  /** The last lines of a failed desktop-tools setup, redacted, for "Show details". */
   private emitQueued = false
   /** Read from powerMonitor at start and on each change (index.ts). */
   private onBattery = false
@@ -177,7 +190,6 @@ export class Controller {
   private workDir: string
   private setupPoll: NodeJS.Timeout | null = null
   private approvalMode: ApprovalMode
-  private escapeRegistered = false
   /** Set while the user has paused every agent: new steps are held, nothing is cancelled. */
   private paused: { since: number } | null = null
   /** Releases for the steps being held while paused. */
@@ -189,19 +201,19 @@ export class Controller {
   private remoteNoticeSeen: boolean
   /** Models on this Mac (D71). Asked of Ollama on loopback only; never persisted, since it is a fact about the machine. */
   private ollama = new Ollama()
-  private local: Availability = NO_LOCAL
-  private localCheckedAt: number | null = null
-  private localPrefs: LocalPrefs
+  private localModels!: LocalModels
+  private get local(): Availability {
+    return this.localModels.available
+  }
+  private get localPrefs(): LocalPrefs {
+    return this.localModels.prefs
+  }
   /** Local is the default AI app: agents set to Default run on this Mac. */
   private localDefault = false
-  private localInstall: LocalInstallView | null = null
-  private installAbort: AbortController | null = null
   /** The corner the ghosts rest in. */
   private dock: Dock = { side: 'right', displayId: null }
   /** The screen edge resting agents tuck into, head first. */
   private peek: Peek = { edge: 'bottom', displayId: null }
-  /** After sending the user to System Settings: keep checking until this time, or until allowed. */
-  private watchPermissionsUntil = 0
   /** The first-run practice task: its files, which ghost runs it, and whether it waits for macOS permissions. */
   private practiceKit: PracticeKit | null = null
   private practiceSessionId: string | null = null
@@ -221,9 +233,8 @@ export class Controller {
   private usagePoll: NodeJS.Timeout | null = null
   /** Tokens per kind of task, newest last, for measuring prompt size. Holds no prompt text. */
   private tokenLedger: LedgerEntry[] = []
-  private jobs = new Map<string, CrewJob>()
+  private crew!: CrewJobs
   /** Called whenever a crew job finishes or a lead stops, to wake crew_wait calls. */
-  private jobListeners = new Set<() => void>()
   /** Proactive mode: nudges from what the user is doing. Its context is memory only. */
   readonly proactive: ProactiveService
   /** Habit memory (D68): off until the user accepts its pact. Only panel IPC reaches it. */
@@ -250,16 +261,77 @@ export class Controller {
     this.store = new Store(join(data, 'kirogo.db'))
     this.workDir = join(data, 'workspace')
     mkdirSync(this.workDir, { recursive: true, mode: 0o700 })
-    this.activity = this.store.activity()
-    this.setup = {
+    // History keeps 90 days and 5,000 audit rows.
+    this.store.pruneHistory(Date.now())
+    const initialSetup: Setup = {
       checking: true,
       backends: [],
       selected: this.store.get<BackendId | null>('backend', null),
       permissions: null,
       ghostHandsProblem: null,
+      ghostHandsProgress: null,
+      ghostHandsCause: null,
       disclosureAccepted: this.store.get('disclosureAccepted', false),
       practice: ((v) => (v === 'offered' || v === 'skipped' || v === 'done' ? v : null))(this.store.get<unknown>('practice', null)),
     }
+    this.gate = new ActionGate(
+      {
+        sessions: this.sessions,
+        workDir: this.workDir,
+        approvalMode: () => this.approvalMode,
+        paused: () => this.paused !== null,
+        desktopHolder: () => this.lease.holder,
+        selfPids: () => this.selfPids(),
+        holdWhilePaused: () => this.holdWhilePaused(),
+        waitForCrewDesktop: (s, task) => this.crew.waitForDesktop(s, task),
+        takeDesktop: (s) => this.takeDesktop(s),
+        emit: (urgent) => this.emit(urgent),
+        dispatch: (s, event) => this.dispatch(s, event),
+        addMessage: (s, role, text, id, files, extra) => this.addMessage(s, role, text, id, files, extra),
+        notifyNeedsYou: (s, action) => this.notifyNeedsYou(s, action),
+        hideQuickBar: () => this.windows.hideQuickBar(),
+        saveAction: (item) => this.store.saveAction(item),
+        takeoverEnded: (sessionId) => {
+          // The interrupted action's result is the hands stopping: that is the takeover time.
+          const abortedAt = this.abortedAt.get(sessionId)
+          if (abortedAt !== undefined) {
+            this.abortedAt.delete(sessionId)
+            this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
+          }
+        },
+        looked: (sessionId) => {
+          if (this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
+        },
+      },
+      this.store.activity(),
+    )
+    this.setupWatch = new SetupWatch(initialSetup, {
+      probes: this.probes,
+      emit: () => this.emit(),
+      readinessChanged: () => this.syncReadiness(),
+      checked: (selected, backends) => {
+        this.store.set('backend', selected)
+        this.syncReadiness()
+        this.emit()
+        // Learn what each installed CLI offers, in the background.
+        for (const b of backends) if (b.installed && !b.problem) void this.models.refresh(b.id)
+        // And how much of its usage limit is left, for the helpers' moods.
+        for (const b of backends) if (b.installed && !b.problem) void this.usage.refresh(b.id)
+      },
+      // The practice task may be waiting for macOS to allow the screen.
+      permissionsChanged: () => {
+        if (Date.now() < this.practiceWaitsUntil && this.screenAllowed()) void this.startPractice()
+      },
+    })
+    this.crew = new CrewJobs({
+      sessions: () => this.sessions,
+      createGhost: () => this.createGhost(false),
+      startTask: (helper, display, prompt, kind) => this.startTask(helper, display, prompt, kind),
+      notice: (s, text) => void this.addMessage(s, 'system', text),
+      abort: (id, reason) => this.abort(id, reason),
+      releaseDesktop: (id) => this.releaseDesktop(id),
+      desktopHolder: () => this.lease.holder,
+    })
     // 'unlocked' predates tokens: costumes earned from milestones stay owned.
     this.owned = this.store.get<unknown[]>('unlocked', []).filter((id): id is ItemId => item(id) !== undefined)
     // Items bought with tokens before milestones replaced them stay unlocked.
@@ -271,8 +343,8 @@ export class Controller {
     this.looks = this.store.get<RememberedLooks>('looks', {})
     this.allHidden = this.store.get('allHidden', false)
     this.remoteNoticeSeen = this.store.get<unknown>('remoteNoticeSeen', false) === true
-    this.doodleCalls = this.store.get<unknown>('doodleCalls', false) === true
-    this.localPrefs = parseLocalPrefs(this.store.get<unknown>('localModels', null))
+    this.doodles.calls = this.store.get<unknown>('doodleCalls', false) === true
+    this.localModels = new LocalModels(parseLocalPrefs(this.store.get<unknown>('localModels', null)), { ollama: this.ollama, savePrefs: (p) => this.store.set('localModels', p), emit: () => this.emit() })
     this.localDefault = this.store.get<unknown>('localDefault', false) === true
     // Ask once at start-up, without waiting: a task that starts before the answer simply uses the AI app.
     void this.refreshLocalModels()
@@ -294,9 +366,9 @@ export class Controller {
     })
     this.windows = new Windows()
     this.bridge = new BridgeServer(join(data, 'run'), {
-      onRequest: (sid, msg) => this.onRequest(sid, msg),
-      onProgress: (sid, msg) => this.onProgress(sid, msg),
-      onResult: (sid, msg) => this.onResult(sid, msg),
+      onRequest: (sid, msg) => this.gate.onRequest(sid, msg),
+      onProgress: (sid, msg) => this.gate.onProgress(sid, msg),
+      onResult: (sid, msg) => this.gate.onResult(sid, msg),
       onPlan: (sid, plan) => {
         const t = this.sessions.get(sid)?.task
         if (!t) return
@@ -305,7 +377,7 @@ export class Controller {
       },
       onDoodle: (sid, doodle) => this.showDoodle(sid, doodle),
       onAbort: (sid, reason) => this.abort(sid, reason),
-      onCrew: (sid, msg) => this.onCrew(sid, msg),
+      onCrew: (sid, msg) => this.crew.handle(sid, msg),
       onRecipe: (sid, msg) => this.onRecipe(sid, msg),
       onMcpPermission: (sid, msg) => this.onMcpPermission(sid, msg),
       onInvalid: () => {},
@@ -332,7 +404,7 @@ export class Controller {
       },
       {
         approvalPending: (id) => [...this.sessions.values()].some((s) => s.approvals.current?.id === id),
-        approve: (id, approved) => this.resolveApproval(id, approved),
+        approve: (id, approved) => this.gate.resolveApproval(id, approved),
         nudgeShown: (id) => this.proactive.view().nudge?.id === id,
         chooseNudge: (id, choice) => this.proactive.choose(id, choice),
         nudgeDetails: () => this.proactive.view().details,
@@ -436,7 +508,7 @@ export class Controller {
       now: () => Date.now(),
       emit: () => this.emit(true),
       helpers: () => [...this.sessions.values()].map((s) => ({ id: s.id, busy: s.task !== null })),
-      desktopHeld: () => this.desktopHolderId !== null,
+      desktopHeld: () => this.lease.holder !== null,
       helperTasksRunning: () => [...this.sessions.values()].filter((s) => s.task).length,
       system: () => ({ idleS: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === 'locked' }),
       excludePids: () => this.selfPids(),
@@ -587,74 +659,32 @@ export class Controller {
     this.store.set('looks', this.looks)
   }
 
-  // ---- doodle mode (display only) --------------------------------------------
+  // ---- doodle mode (doodle-host.ts) ------------------------------------------------
 
-  private doodle: { msg: DoodleMessage; at: number } | null = null
-  private doodleTimer: ReturnType<typeof setTimeout> | null = null
+  /** Marks Klip draws on the screen. Display only. */
+  private readonly doodles: DoodleHost = new DoodleHost({
+    sessions: this.sessions,
+    note: (s, text) => void this.addMessage(s, 'system', text),
+    saveCalls: (on) => this.store.set('doodleCalls', on),
+    emit: () => this.emit(),
+    syncEscape: () => this.syncDoodleEscape(),
+    next: (sessionId) => {
+      const id = sessionId && this.sessions.has(sessionId) ? sessionId : this.main()?.id
+      if (id) this.sendPrompt(id, NEXT_STEP_TEXT, { show: true })
+    },
+  })
 
-  private dismissed: Dismissed | null = null
-  /** The agent that drew the current marks, for the Next button. */
-  private doodleBy: string | null = null
-  private doodleCalls = false
-
-  /**
-   * Marks from the agent, already checked whole. A new set (new window id) is announced in the chat and
-   * starts its 30-second timer. The same set sent again (re-placed after a scroll) keeps its timer, and
-   * never brings back what the user removed. Pointer marks fade after POINTER_TTL_MS; notes stay until closed.
-   */
   private showDoodle(sessionId: string, incoming: DoodleMessage | null): void {
-    const known = incoming !== null && (this.doodle?.msg.windowId === incoming.windowId || this.dismissed?.windowId === incoming.windowId)
-    const sameSet = known && this.doodle !== null
-    if (incoming && !known) this.dismissed = null
-    const whole = withoutDismissed(incoming, this.dismissed)
-    if (incoming && !known) this.doodleBy = sessionId
-    // During a call the notes' words go to the chat, not the screen, unless the user allowed them.
-    const { shown, held } = whole ? forCall(whole, this.doodleCalls) : { shown: null, held: [] }
-    if (!known && this.doodleTimer) {
-      clearTimeout(this.doodleTimer)
-      this.doodleTimer = null
-    }
-    if (whole && !known) {
-      const s = this.sessions.get(sessionId)
-      if (s) {
-        this.addMessage(s, 'system', describeMarks(whole))
-        if (held.length > 0) this.addMessage(s, 'system', describeHeldNotes(held))
-      }
-    }
-    if (!shown) {
-      if (!incoming) this.dismissed = null
-      if (this.doodleTimer) clearTimeout(this.doodleTimer)
-      this.doodleTimer = null
-      this.doodle = null
-      this.syncDoodleEscape()
-      this.emit()
-      return
-    }
-    this.doodle = { msg: shown, at: sameSet ? this.doodle!.at : Date.now() }
-    if (!sameSet && shown.marks.some((m) => m.kind !== 'note')) {
-      this.doodleTimer = setTimeout(() => {
-        if (!this.doodle) return
-        const marks = alive(this.doodle.msg.marks, POINTER_TTL_MS)
-        this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
-        this.doodleTimer = null
-        this.syncDoodleEscape()
-        this.emit()
-      }, POINTER_TTL_MS)
-    }
-    this.syncDoodleEscape()
-    this.emit()
+    this.doodles.show(sessionId, incoming)
   }
 
   setDoodleCalls(on: unknown): void {
-    if (typeof on !== 'boolean') return
-    this.doodleCalls = on
-    this.store.set('doodleCalls', on)
-    this.emit()
+    this.doodles.setCalls(on)
   }
 
   /** Whether marks that fade are on screen: the only time Esc clears them. */
   private hasPointerMarks(): boolean {
-    return this.doodle !== null && this.doodle.msg.marks.some((m) => m.kind !== 'note')
+    return this.doodles.hasPointerMarks()
   }
 
   /**
@@ -662,43 +692,22 @@ export class Controller {
    * take the key from every other app. The doodle bar says so. A running task keeps Esc for itself (stop).
    */
   private syncDoodleEscape(): void {
-    const wanted = this.hasPointerMarks() || this.desktopHolderId !== null || this.paused !== null
-    if (wanted && !this.escapeRegistered) this.registerEscape()
-    else if (!wanted && this.escapeRegistered) {
-      globalShortcut.unregister('Escape')
-      this.escapeRegistered = false
-    }
+    const wanted = this.hasPointerMarks() || this.lease.holder !== null || this.paused !== null
+    if (wanted) this.lease.register(() => this.onEscape())
+    else this.lease.settle()
   }
 
   /** The Next button: ask the agent that drew the route to mark the next step. Same door as typing. */
   markNext(): void {
-    const id = this.doodleBy && this.sessions.has(this.doodleBy) ? this.doodleBy : this.main()?.id
-    if (id) this.sendPrompt(id, NEXT_STEP_TEXT, { show: true })
+    this.doodles.markNext()
   }
 
   clearDoodles(): void {
-    if (!this.doodle) return
-    this.dismissed = { windowId: this.doodle.msg.windowId, ids: [], all: true }
-    this.doodle = null
-    if (this.doodleTimer) clearTimeout(this.doodleTimer)
-    this.doodleTimer = null
-    this.syncDoodleEscape()
-    this.emit()
+    this.doodles.clear()
   }
 
   removeMark(markId: unknown): void {
-    if (typeof markId !== 'string' || !this.doodle) return
-    const windowId = this.doodle.msg.windowId
-    const ids = [...(this.dismissed?.windowId === windowId ? this.dismissed.ids : []), markId]
-    this.dismissed = { windowId, ids, all: false }
-    const marks = this.doodle.msg.marks.filter((m) => m.id !== markId)
-    this.doodle = marks.length > 0 ? { msg: { ...this.doodle.msg, marks }, at: this.doodle.at } : null
-    this.syncDoodleEscape()
-    this.emit()
-  }
-
-  private selected(): Session | null {
-    return this.selectedId ? (this.sessions.get(this.selectedId) ?? null) : null
+    this.doodles.remove(markId)
   }
 
   /** A new helper. A template sets its role, Brain level, traits and approval setting. */
@@ -755,7 +764,8 @@ export class Controller {
     this.sessions.get(id)!.unread = false
     this.store.set('selectedSession', id)
     this.windows.followSelection()
-    this.emit()
+    // Urgent: the panel holds only the selected agent's full chat, so the new one must arrive at once.
+    this.emit(true)
   }
 
   private main(): Session | null {
@@ -769,7 +779,9 @@ export class Controller {
     if (this.sessions.get(raw[0] as string)?.record.primary !== true) return // Klip stays first
     const before = this.main()
     const ordered = (raw as string[]).map((id) => this.sessions.get(id)!)
-    this.sessions = new Map(ordered.map((s) => [s.id, s]))
+    // In place: the action gate and the roster hold this same map.
+    this.sessions.clear()
+    for (const x of ordered) this.sessions.set(x.id, x)
     const after = this.main()
     if (before && after && before !== after) {
       const was = before.record.hidden
@@ -866,9 +878,9 @@ export class Controller {
     this.setupPoll = setInterval(() => {
       if (this.setup.checking) return
       const open = this.windows.panel?.isVisible()
-      if (Date.now() < this.watchPermissionsUntil) void this.refreshPermissions()
+      if (this.setupWatch.watchingPermissions) void this.setupWatch.refreshPermissions()
       else if (!this.isReady() && open) void this.recheckSetup()
-      else if (!this.screenAllowed() && open) void this.refreshPermissions()
+      else if (!this.screenAllowed() && open) void this.setupWatch.refreshPermissions()
     }, 3000)
   }
 
@@ -896,40 +908,27 @@ export class Controller {
 
   snapshot(): AppSnapshot {
     const proactive = this.proactive.view()
-    const views = [...this.sessions.values()].map((s) => {
-      const job = s.task?.jobId ? this.jobs.get(s.task.jobId) : undefined
-      const lead = job ? this.sessions.get(job.leadId) : undefined
-      const leading = Boolean(s.task && [...this.jobs.values()].some((j) => j.leadTaskId === s.task!.id))
-      const view = s.view(this.approvalMode, s.id === this.desktopHolderId, this.windows.peekSpot(this.peek, 0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
-      if (!s.task) return view
-      const live = liveSteps(this.activity.filter((a) => a.taskId === s.task!.id))
-      return { ...view, steps: live.steps, stepsMore: live.more, plan: s.task.plan ?? null }
-    })
-    // Whoever is on the desktop lines up along the edge, so nobody sits on anybody. A hidden
-    // helper out only for a nudge pops out of the same edge.
-    let slot = 0
-    const sessions = views.map((v) => {
-      if (!onDesktop(v, this.allHidden, proactive.nudge?.helperId)) return v
-      return { ...v, home: this.windows.peekSpot(this.peek, slot++) }
-    })
-    return {
-      sessions,
+    return buildSnapshot({
+      sessions: [...this.sessions.values()],
+      jobs: this.crew.list(),
+      activity: this.activity,
+      allowOffers: this.gate.offers,
+      holder: this.lease.holder,
+      peekSpot: (slot) => this.windows.peekSpot(this.peek, slot),
+      peekEdge: this.peek.edge,
+      approvalMode: this.approvalMode,
+      allHidden: this.allHidden,
       selectedId: this.selectedId,
       chatOpenFor: this.windows.panelVisible() ? this.selectedId : null,
-      desktopHolderId: this.desktopHolderId,
       paused: this.pausedNow(),
       onBattery: this.onBattery,
       setup: this.setup,
       wardrobe: this.wardrobeState(),
-      approvalMode: this.approvalMode,
-      maxGhosts: MAX_GHOSTS,
       displays: this.windows.displays(),
-      peekEdge: this.peek.edge,
       remoteNoticeSeen: this.remoteNoticeSeen,
       local: this.localView(),
-      allHidden: this.allHidden,
-      doodle: this.doodle?.msg ?? null,
-      doodleCalls: this.doodleCalls,
+      doodle: this.doodles.current,
+      doodleCalls: this.doodles.calls,
       labs: this.labs,
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
@@ -939,13 +938,12 @@ export class Controller {
       usage: this.usage.all(),
       usageSpend: this.usage.spends(),
       connections: this.mcp.view(),
-      crew: [...this.jobs.values()].slice(-20).map(({ id, leadId, helperId, task, status, startedAt }) => ({ id, leadId, helperId, task, status, startedAt })),
       shortcuts: this.shortcuts,
       proactive,
       actions: { files: this.actionFiles.views(), dir: this.actionFiles.dir, agents: [...this.sessions.values()].filter((s) => this.offRecord.available(this.agentOf(s))).map((s) => s.id) },
-      ambient: { allowed: this.ambientNow(), level: proactive.settings.wander },
+      ambientAllowed: this.ambientNow(),
       abortMs: this.abortMs,
-    }
+    })
   }
 
   /** Whether idle ghosts may stroll: calm everywhere, and a fresh read of the screen to prove it. */
@@ -1008,7 +1006,11 @@ export class Controller {
       // Voice speaks what just appeared: an approval, a tip, a finished reply.
       this.voice.observe(snap.sessions, snap.proactive.nudge)
       this.windows.broadcastWith(CH.snapshot, (kind) => {
-        const payload = project(snap, kind)
+        // The panel and the quick bar get each long chat as its changed end only, and leave out parts that did
+        // not change; they rebuild the rest (shared/message-tail.ts). There is one window of each. Overlays,
+        // one per display, get whole projections: a shared base would make them refetch each other's.
+        const t = this.tails.get(kind)
+        const payload = t ? { ...withoutUnchanged(withTails(project(snap, kind), t.chats), t.parts), tailBase: t.base } : project(snap, kind)
         this.meter?.send(kind, payload)
         return payload
       })
@@ -1018,8 +1020,25 @@ export class Controller {
 
   /** What a window of this kind gets when it asks for the snapshot (on load). */
   snapshotFor(kind: WindowKind): AppSnapshot {
-    return project(this.snapshot(), kind)
+    const snap = project(this.snapshot(), kind)
+    // A panel or quick bar asking for the whole snapshot (on load, or when a tail did not fit) starts over from it.
+    const t = this.tails.get(kind)
+    if (t) {
+      t.chats.clear()
+      t.parts.clear()
+      withTails(snap, t.chats)
+      withoutUnchanged(snap, t.parts)
+      t.base += 1
+      return { ...snap, tailBase: t.base }
+    }
+    return snap
   }
+
+  /** What the panel and the quick bar were last sent, so the next send can carry only each chat's changed end. */
+  private readonly tails = new Map<WindowKind, { chats: SentChats; parts: SentParts; base: number }>([
+    ['panel', { chats: new Map(), parts: new Map(), base: 0 }],
+    ['quickbar', { chats: new Map(), parts: new Map(), base: 0 }],
+  ])
 
   private dispatch(s: Session, event: GhostEvent): void {
     s.reduce(event)
@@ -1033,47 +1052,21 @@ export class Controller {
   // ---- setup -----------------------------------------------------------------
 
   private isReady(): boolean {
-    const s = this.setup
-    const backend = s.backends.find((b) => b.id === s.selected)
-    return Boolean(backend?.installed && !backend.problem && !s.ghostHandsProblem && s.disclosureAccepted)
+    return this.setupWatch.isReady()
   }
 
   /** macOS lets helpers see and use the screen. Chat works without it. */
   private screenAllowed(): boolean {
-    const p = this.setup.permissions
-    return Boolean(p?.accessibility && p.screenRecording)
+    return this.setupWatch.screenAllowed()
   }
 
-  async recheckSetup(promptForPermissions = false): Promise<void> {
-    this.setup = { ...this.setup, checking: true }
-    this.emit()
-    const backends = await Promise.all(Object.values(this.probes).map((b) => b.detect()))
-    let selected = this.setup.selected
-    const usable = (id: BackendId | null) => backends.some((b) => b.id === id && b.installed && !b.problem)
-    if (!usable(selected)) selected = backends.find((b) => b.installed && !b.problem)?.id ?? selected ?? backends.find((b) => b.installed)?.id ?? 'kiro'
+  recheckSetup(promptForPermissions = false): Promise<void> {
+    return this.setupWatch.recheck(promptForPermissions)
+  }
 
-    let permissions: Permissions | null = null
-    let ghostHandsProblem: string | null = null
-    const uv = locateUv()
-    if ('problem' in uv) {
-      ghostHandsProblem = uv.problem
-      this.uv = null
-    } else {
-      this.uv = uv.path
-      try {
-        permissions = (await probe(uv.path, promptForPermissions)).permissions
-      } catch (err) {
-        ghostHandsProblem = `ghost-hands could not start: ${err instanceof Error ? err.message : String(err)}`
-      }
-    }
-    this.setup = { ...this.setup, checking: false, backends, selected, permissions, ghostHandsProblem }
-    this.store.set('backend', selected)
-    this.syncReadiness()
-    this.emit()
-    // Learn what each installed CLI offers, in the background.
-    for (const b of backends) if (b.installed && !b.problem) void this.models.refresh(b.id)
-    // And how much of its usage limit is left, for the helpers' moods.
-    for (const b of backends) if (b.installed && !b.problem) void this.usage.refresh(b.id)
+  /** The last lines of what went wrong setting up the desktop tools, redacted. Fetched on request, never in the snapshot. */
+  getSetupLog(): string {
+    return this.setupWatch.setupLog()
   }
 
   /** Ghosts are awake only when every setup step is done. */
@@ -1089,58 +1082,16 @@ export class Controller {
     this.emit()
   }
 
-  async openPermissionSettings(kind: keyof Permissions): Promise<void> {
-    // Klip notices the switch being flipped by itself, even with its windows closed.
-    this.watchPermissionsUntil = Date.now() + PERMISSION_WATCH_MS
-    // Asking from Klip itself (not only its Python helper) puts "Klip" in the list in System Settings and
-    // shows macOS's own prompt, so the user only flips a switch.
-    if (app.isPackaged) await this.askMacFromKlip(kind)
-    if (this.uv) await probe(this.uv, kind).catch(() => undefined)
-    await shell.openExternal(PERMISSION_URLS[kind])
+  openPermissionSettings(kind: keyof Permissions): Promise<void> {
+    return this.setupWatch.openPermissionSettings(kind)
   }
 
-  private async askMacFromKlip(kind: keyof Permissions): Promise<void> {
-    try {
-      if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true)
-      // Asking for a screen picture is what makes macOS list the app under Screen Recording.
-      else await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
-    } catch {
-      // The helper's own request and the Settings page below still work.
-    }
-  }
-
-  /**
-   * For a switch that is on in System Settings but still reads "off": an app that was rebuilt or moved
-   * leaves a stale entry. Clearing it and asking again gives a fresh one.
-   */
-  async resetPermissions(): Promise<void> {
-    if (app.isPackaged) {
-      for (const service of ['Accessibility', 'ScreenCapture']) {
-        await new Promise<void>((done) => execFile('/usr/bin/tccutil', ['reset', service, 'dev.kirogo.app'], () => done()))
-      }
-    }
-    await this.refreshPermissions()
-    await this.openPermissionSettings(this.setup.permissions?.accessibility ? 'screenRecording' : 'accessibility')
-  }
-
-  /** Just the macOS permissions, without the rest of setup's checks. Stops watching once both are on. */
-  private async refreshPermissions(): Promise<void> {
-    if (!this.uv) return
-    const watching = Date.now() < this.watchPermissionsUntil
-    const permissions = (await probe(this.uv).catch(() => null))?.permissions
-    if (!permissions) return
-    if (permissions.accessibility && permissions.screenRecording) this.watchPermissionsUntil = 0
-    const p = this.setup.permissions
-    if (p?.accessibility === permissions.accessibility && p.screenRecording === permissions.screenRecording) return
-    this.setup = { ...this.setup, permissions }
-    this.syncReadiness()
-    if (Date.now() < this.practiceWaitsUntil && this.screenAllowed()) void this.startPractice()
-    // One done: go straight to the other, so it's one trip through Settings.
-    if (watching && permissions.accessibility !== permissions.screenRecording) void this.openPermissionSettings(permissions.accessibility ? 'screenRecording' : 'accessibility')
+  resetPermissions(): Promise<void> {
+    return this.setupWatch.resetPermissions()
   }
 
   private setPractice(v: 'offered' | 'skipped' | 'done' | null): void {
-    this.setup = { ...this.setup, practice: v }
+    this.setupWatch.patch({ practice: v })
     this.store.set('practice', v)
     this.emit()
   }
@@ -1252,14 +1203,14 @@ export class Controller {
     if ([...this.sessions.values()].some((s) => s.task) || !(id in this.probes)) return
     this.localDefault = false
     this.store.set('localDefault', false)
-    this.setup = { ...this.setup, selected: id }
+    this.setupWatch.patch({ selected: id })
     this.store.set('backend', id)
     this.emit()
     void this.recheckSetup()
   }
 
   acceptDisclosure(): void {
-    this.setup = { ...this.setup, disclosureAccepted: true }
+    this.setupWatch.patch({ disclosureAccepted: true })
     this.store.set('disclosureAccepted', true)
     this.syncReadiness()
   }
@@ -1421,6 +1372,7 @@ export class Controller {
       apps: new Set(),
       declined: 0,
       requests: new Map(),
+      allowed: new Map(),
       ownEscapeUntil: 0,
       escapeOk: true,
       sends: 0,
@@ -1530,6 +1482,9 @@ export class Controller {
     // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
     if (!off && s.backend && s.backendChat === s.chatId) this.touchChat(s, { agent: s.backendId, resume: s.backend.resumeRef() ?? this.currentChat(s).resume })
     const outcome = task.aborted ? 'cancelled' : result.outcome
+    // The receipt: what this task did, kept in the chat and in History. Not for incognito tasks, nor a plain answer with no desktop request.
+    const receipt = finishReceipt(this.store, this.activity, { id: task.id, title: task.title, sessionId: s.id, chatId: s.chatId, startedAt: task.startedAt, plan: task.plan, offRecord: off, aborted: task.aborted, result: result.outcome }, Date.now())
+    if (receipt) this.addMessage(s, 'system', receiptHeadline(receipt), `receipt:${task.id}`, [], { receipt })
     // Habit memory: how a Routine or Scheduled run ended (a no-op for any other task).
     this.habits.endRun(task.id, outcome === 'ok' ? 'done' : outcome === 'cancelled' ? 'stopped' : 'failed')
     this.finishPractice(s.id, outcome)
@@ -1544,7 +1499,7 @@ export class Controller {
     }
     // A look that never got to read the screen still shows its answer in the chat.
     if (this.chatAfterLook.delete(s.id)) this.openPanel(s.id)
-    this.finishCrewWork(s, task, outcome)
+    this.crew.finish(s, task, outcome)
 
     this.store.set('completedTotal', this.store.get('completedTotal', 0) + (outcome === 'ok' ? 1 : 0))
     // The task used some of the limit: check again in a minute.
@@ -1737,7 +1692,7 @@ export class Controller {
     s.approvals.cancelAll()
     s.backend?.cancel()
     this.releaseDesktop(s.id)
-    this.notifyJobs()
+    this.crew.notify()
     this.dispatch(s, { type: 'aborted', reason })
     this.emit(true)
     // Stopping means the user took over: the next steps they queued don't run either.
@@ -1747,65 +1702,43 @@ export class Controller {
     if (reason !== 'quit') this.addMessage(s, 'system', (reason === 'user_key' ? 'You pressed Esc, so the agent let go.' : 'Stopped.') + skipped)
   }
 
+  // ---- agent settings (roster.ts) -------------------------------------------------
+
   renameGhost(sessionId: unknown, raw: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof raw !== 'string') return { ok: false, error: 'That agent is gone.' }
-    const result = validateName(raw, s.record.look, this.looks, s.record.primary === true)
-    if (!result.ok) return result
-    if (result.name !== s.record.name) {
-      s.renamedFrom = s.renamedFrom ?? s.record.name
-      s.record = { ...s.record, name: result.name }
-      this.saveSessions()
-      this.emit()
-    }
-    return { ok: true }
+    return this.roster.rename(sessionId, raw)
   }
-
-  /** A helper's color. It keeps its name and outfit; colors stay one per open helper. */
   setGhostLook(sessionId: unknown, look: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || !isLook(look)) return { ok: false, error: 'That agent is gone.' }
-    if (look === s.record.look) return { ok: true }
-    const holder = [...this.sessions.values()].find((o) => o.record.look === look)
-    if (holder) return { ok: false, error: `${holder.record.name} already has that color.` }
-    this.looks = changeLook(this.looks, s.record.look, look)
-    s.record = { ...s.record, look }
-    this.saveSessions()
-    this.emit()
-    return { ok: true }
+    return this.roster.setLook(sessionId, look)
   }
-
   setGhostHidden(sessionId: unknown, hidden: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof hidden !== 'boolean') return
-    s.record = { ...s.record, hidden }
-    this.saveSessions()
-    this.emit()
+    this.roster.setHidden(sessionId, hidden)
   }
-
-  /** A helper's own approval setting; null follows Settings. Takes effect from the next action. */
   setGhostAsk(sessionId: unknown, ask: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || (ask !== null && !isHelperAsk(ask))) return
-    s.record = { ...s.record, ask }
-    this.saveSessions()
-    this.emit()
+    this.roster.setAsk(sessionId, ask)
   }
-
   setGhostRole(sessionId: unknown, role: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof role !== 'string') return
-    s.record = { ...s.record, role: parseRole(role) }
-    this.saveSessions()
-    this.emit()
+    this.roster.setRole(sessionId, role)
   }
-
   setGhostLookOnly(sessionId: unknown, lookOnly: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof lookOnly !== 'boolean') return
-    s.record = { ...s.record, lookOnly }
-    this.saveSessions()
-    this.emit()
+    this.roster.setLookOnly(sessionId, lookOnly)
+  }
+  equip(sessionId: unknown, id: unknown): void {
+    this.roster.equipCostume(sessionId, id)
+  }
+  equipHair(sessionId: unknown, id: unknown): void {
+    this.roster.equipHair(sessionId, id)
+  }
+  setGhostBackend(sessionId: unknown, id: unknown): void {
+    this.roster.setBackend(sessionId, id)
+  }
+  setGhostLocal(sessionId: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
+    return this.roster.setLocal(sessionId, on)
+  }
+  setGhostModel(sessionId: unknown, raw: unknown): void {
+    this.roster.setModel(sessionId, raw)
+  }
+  setPersonality(sessionId: unknown, raw: unknown): void {
+    this.roster.setPersonality(sessionId, raw)
   }
 
   /** Stop every helper's task at once. Also ends a pause: stopping is final, pausing is not. */
@@ -1813,7 +1746,7 @@ export class Controller {
     this.clearPause()
     // A crew lead goes first, so it can't hand out new work while its crewmates are being stopped.
     const running = [...this.sessions.values()].filter((s) => s.task)
-    for (const s of running) if (this.jobs.size > 0 && [...this.jobs.values()].some((j) => j.leadId === s.id)) this.abort(s.id, reason)
+    for (const s of running) if (this.crew.leads(s.id)) this.abort(s.id, reason)
     for (const s of running) this.abort(s.id, reason)
   }
 
@@ -1840,7 +1773,7 @@ export class Controller {
       if (!this.anyTask()) return
       this.paused = { since: Date.now() }
       // Esc must still work while everything waits.
-      this.registerEscape()
+      this.lease.register(() => this.onEscape())
       this.pauseTimer = setTimeout(() => {
         for (const s of this.sessions.values()) if (s.task) this.addMessage(s, 'system', 'Paused for 30 minutes, so I stopped.')
         this.stopAll()
@@ -1860,10 +1793,7 @@ export class Controller {
     this.pauseTimer = null
     for (const s of this.sessions.values()) if (s.task) s.task.startedAt += away
     for (const release of [...this.pauseWaiters]) release()
-    if (!this.desktopHolderId && this.escapeRegistered && !this.hasPointerMarks()) {
-      globalShortcut.unregister('Escape')
-      this.escapeRegistered = false
-    }
+    this.lease.settle()
   }
 
   /** Holds a step while paused. Resolves when the pause ends, the task stops, or after PAUSE_HOLD_MS. */
@@ -1967,6 +1897,24 @@ export class Controller {
     this.emit()
   }
 
+  /** History, a page at a time. A filter that does not fit is refused whole. */
+  listHistory(filter: unknown): ReturnType<typeof historyPage> | null {
+    const f = parseHistoryFilter(filter ?? {})
+    if (!f) return null
+    return historyPage(this.store, f, (id) => {
+      const r = this.sessions.get(id)?.record
+      return r ? { name: r.name, look: r.look } : null
+    })
+  }
+
+  /** Delete every audit row, every finished-task row and every receipt, here and in the open chats. */
+  clearTaskHistory(): void {
+    this.store.clearTaskHistory()
+    this.gate.activity = []
+    for (const s of this.sessions.values()) s.messages = s.messages.filter((m) => !m.receipt)
+    this.emit(true)
+  }
+
   clearHistory(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     if (!s || s.task) return
@@ -1980,131 +1928,23 @@ export class Controller {
 
   // ---- crew ------------------------------------------------------------------
 
-  private async onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }> {
-    const fail = (error: string) => ({ ok: false, data: null, error })
-    const s = this.sessions.get(sessionId)
-    const task = s?.task
-    if (!s || !task || task.aborted) return fail('No task is running.')
-    const r = msg.request
-
-    if (r.op === 'delegate') {
-      if (task.glance) return fail('Glance only looks; it never hands out work.')
-      const running = [...this.jobs.values()].filter((j) => j.leadTaskId === task.id && j.status === 'running').length
-      const refusal = delegationRefusal({ crewMode: task.crew, isHelper: task.jobId !== null, running, delegated: task.delegated })
-      if (refusal) return fail(refusal)
-      const members = [...this.sessions.values()].map((m) => ({ id: m.id, name: m.name, busy: m.task !== null }))
-      const pick = pickHelper(s.id, members, r.helper, this.sessions.size < MAX_GHOSTS)
-      if (pick.kind === 'error') return fail(pick.message)
-      const helper = pick.kind === 'new' ? this.createGhost(false) : (this.sessions.get(pick.id) ?? null)
-      if (!helper) return fail('Klip could not open a helper ghost.')
-      const job: CrewJob = { id: `j${randomUUID().slice(0, 8)}`, leadId: s.id, helperId: helper.id, leadTaskId: task.id, taskId: '', task: r.task, status: 'running', result: '', startedAt: Date.now() }
-      this.jobs.set(job.id, job)
-      task.delegated += 1
-      const started = this.startTask(helper, `From ${s.name}: ${r.task}`, helperPrompt(s.name, r.task), { jobId: job.id })
-      if (!started) {
-        this.jobs.delete(job.id)
-        task.delegated -= 1
-        return fail(`${helper.name} could not start.`)
-      }
-      job.taskId = started.id
-      this.addMessage(s, 'system', `Handed to ${helper.name}: ${clip(r.task, 140)}`)
-      return { ok: true, data: { job_id: job.id, helper: helper.name }, error: null }
-    }
-
-    const mine = [...this.jobs.values()].filter((j) => j.leadTaskId === task.id && (r.jobs === null || r.jobs.includes(j.id)))
-    if (r.jobs && mine.length !== r.jobs.length) return fail('One of those job ids is not from this task.')
-    if (mine.length === 0) return fail('There are no jobs to wait for. Hand some out with crew_delegate first.')
-    // The lead lets go of the desktop while it waits, so its helpers can take turns on it.
-    this.releaseDesktop(s.id)
-    await this.waitForJobs(mine, r.timeoutS * 1000, task)
-    if (task.aborted) return fail('The user stopped the task.')
-    return {
-      ok: true,
-      data: {
-        all_done: mine.every((j) => j.status !== 'running'),
-        jobs: mine.map((j) => ({ job_id: j.id, helper: this.sessions.get(j.helperId)?.name ?? 'a closed ghost', status: j.status, result: j.status === 'running' ? null : j.result })),
-      },
-      error: null,
-    }
-  }
-
-  private waitForJobs(jobs: CrewJob[], ms: number, task: Task): Promise<void> {
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer)
-        this.jobListeners.delete(check)
-        resolve()
-      }
-      const check = () => {
-        if (task.aborted || jobs.every((j) => j.status !== 'running')) done()
-      }
-      const timer = setTimeout(done, ms)
-      this.jobListeners.add(check)
-      check()
-    })
-  }
-
-  private notifyJobs(): void {
-    for (const listener of [...this.jobListeners]) listener()
-  }
-
-  /** When a helper's task ends, report back to its lead; when a lead's ends, stop its helpers. */
-  private finishCrewWork(s: Session, task: Task, outcome: 'ok' | 'error' | 'cancelled'): void {
-    const job = task.jobId ? this.jobs.get(task.jobId) : undefined
-    if (job && job.status === 'running') {
-      job.status = outcome === 'ok' ? 'done' : 'failed'
-      job.result = jobResult(s.messages.filter((m) => m.role === 'ghost' && m.at >= job.startedAt).map((m) => m.text))
-      const lead = this.sessions.get(job.leadId)
-      if (lead) this.addMessage(lead, 'system', `${s.name} ${job.status === 'done' ? 'finished' : 'stopped'}: ${clip(job.result, 160)}`)
-    }
-    for (const j of this.jobs.values()) {
-      if (j.leadTaskId === task.id && j.status === 'running') this.abort(j.helperId, 'stop_button')
-    }
-    const ids = [...this.jobs.keys()]
-    for (const id of ids.slice(0, Math.max(0, ids.length - 30))) this.jobs.delete(id)
-    this.notifyJobs()
-  }
-
-  /** The lead of the crew this ghost works in right now, or null. */
-  private crewLeadOf(sessionId: string): string | null {
-    for (const j of this.jobs.values()) {
-      if (j.status !== 'running') continue
-      if (j.helperId === sessionId || j.leadId === sessionId) return j.leadId
-    }
-    return null
-  }
-
-  /** Crewmates take turns on the desktop instead of being turned away. */
-  private async waitForCrewDesktop(s: Session, task: Task): Promise<void> {
-    const crew = this.crewLeadOf(s.id)
-    if (!crew) return
-    const deadline = Date.now() + CREW_DESKTOP_WAIT_MS
-    while (this.desktopHolderId && this.desktopHolderId !== s.id && this.crewLeadOf(this.desktopHolderId) === crew && Date.now() < deadline) {
-      if (s.task !== task || task.aborted) return
-      await new Promise((r) => setTimeout(r, 200))
-    }
-  }
-
   // ---- desktop lease ---------------------------------------------------------
 
   private takeDesktop(s: Session): boolean {
-    if (this.desktopHolderId && this.desktopHolderId !== s.id) return false
-    if (this.desktopHolderId !== s.id) {
-      this.desktopHolderId = s.id
-      this.emit()
-    }
-    this.ensureEscape(s)
+    const r = this.lease.take(s.id, () => this.onEscape())
+    if (!r.ok) return false
+    if (r.changed) this.emit()
+    this.noteEscape(s, r.escapeOk)
     return true
   }
+
   /**
    * Esc is the kill switch for whichever ghost holds the desktop. If another app already owns
    * it, registering fails; then this task asks before every step (tenets 2 and 4) and the
    * user is told once which controls still stop it. Tried again on every request, so it
    * recovers if the other app lets go.
    */
-  private ensureEscape(s: Session): void {
-    if (this.escapeRegistered) return
-    const ok = this.registerEscape()
+  private noteEscape(s: Session, ok: boolean): void {
     const task = s.task
     if (!task) return
     task.escapeOk = ok
@@ -2115,37 +1955,21 @@ export class Controller {
   }
 
   /** Esc stops every agent, not just the one with the mouse: a crew lead or a second helper must not carry on. */
-  private registerEscape(): boolean {
-    if (this.escapeRegistered) return true
-    let ok = false
-    try {
-      ok = globalShortcut.register('Escape', () => {
-        const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
-        // The agent's own Esc press is not the user's.
-        if (holder?.task && isOwnEscape(Date.now(), holder.task.ownEscapeUntil)) return
-        if (!holder?.task && !this.paused) {
-          // Nothing is running: Esc only clears the marks Klip drew.
-          if (this.hasPointerMarks()) this.clearDoodles()
-          return
-        }
-        this.proactive.onKlipUse('stop', 'short')
-        this.stopAll('user_key')
-      })
-    } catch {
-      ok = false
+  private onEscape(): void {
+    const holder = this.lease.holder ? this.sessions.get(this.lease.holder) : undefined
+    // The agent's own Esc press is not the user's.
+    if (holder?.task && isOwnEscape(Date.now(), holder.task.ownEscapeUntil)) return
+    if (!holder?.task && !this.paused) {
+      // Nothing is running: Esc only clears the marks Klip drew.
+      if (this.hasPointerMarks()) this.clearDoodles()
+      return
     }
-    this.escapeRegistered = ok
-    return ok
+    this.proactive.onKlipUse('stop', 'short')
+    this.stopAll('user_key')
   }
 
   private releaseDesktop(sessionId: string): void {
-    if (this.desktopHolderId !== sessionId) return
-    this.desktopHolderId = null
-    if (this.escapeRegistered && !this.paused && !this.hasPointerMarks()) {
-      globalShortcut.unregister('Escape')
-      this.escapeRegistered = false
-    }
-    this.emit()
+    if (this.lease.release(sessionId)) this.emit()
   }
 
   // ---- wardrobe & ghost position ---------------------------------------------
@@ -2181,61 +2005,6 @@ export class Controller {
     this.emit()
   }
 
-  equip(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const c = costume(id)
-    if (!s || (id !== null && !(c && this.owned.includes(c.id)))) return
-    s.record = { ...s.record, costume: c?.id ?? null }
-    this.saveSessions()
-    this.emit()
-  }
-
-  equipHair(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const h = hairstyle(id)
-    if (!s || (id !== null && !(h && this.owned.includes(h.id)))) return
-    s.record = { ...s.record, hair: h?.id ?? null }
-    this.saveSessions()
-    this.emit()
-  }
-
-  /** A ghost's own agent CLI, or null to use the default from Settings. */
-  setGhostBackend(sessionId: unknown, id: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || s.task || (id !== null && id !== 'kiro' && id !== 'claude' && id !== 'codex')) return
-    s.record = { ...s.record, backend: id as BackendId | null, local: false }
-    this.saveSessions()
-    this.emit()
-  }
-
-  /** Local on: the agent runs through a CLI that can point at Ollama, and every task stays on this Mac (D71). */
-  setGhostLocal(sessionId: unknown, on: unknown): { ok: true } | { ok: false; error: string } {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s || typeof on !== 'boolean') return { ok: false, error: 'Unknown agent.' }
-    if (s.task) return { ok: false, error: `You can switch once ${s.name} finishes.` }
-    if (!on) {
-      s.record = { ...s.record, local: false }
-    } else {
-      const via = localAgentFor(this.setup.backends)
-      if (via !== 'claude' && via !== 'codex') return { ok: false, error: 'Local needs Claude Code or Codex installed. Klip uses it to talk to the model on this Mac.' }
-      s.record = { ...s.record, backend: via, local: true, model: null }
-    }
-    this.saveSessions()
-    this.emit()
-    return { ok: true }
-  }
-
-  /** A model from the CLI's own list, or null for the CLI's default. Applies from the next turn. */
-  setGhostModel(sessionId: unknown, raw: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s) return
-    const choice = raw === null ? null : parseModelChoice(raw)
-    if (raw !== null && !choice) return
-    s.record = { ...s.record, model: choice }
-    this.saveSessions()
-    this.emit()
-  }
-
   /** Check usage limits now: one agent CLI, or every installed one. */
   refreshUsage(agent: unknown): Promise<void> {
     const ids: BackendId[] = agent === 'kiro' || agent === 'claude' || agent === 'codex' ? [agent] : this.setup.backends.filter((b) => b.installed && !b.problem).map((b) => b.id)
@@ -2245,14 +2014,6 @@ export class Controller {
   refreshModels(agent: unknown, force: unknown): Promise<void> | undefined {
     if (agent !== 'kiro' && agent !== 'claude' && agent !== 'codex') return
     return this.models.refresh(agent, force === true)
-  }
-
-  setPersonality(sessionId: unknown, raw: unknown): void {
-    const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    if (!s) return
-    s.record = { ...s.record, personality: parsePersonality(raw) }
-    this.saveSessions()
-    this.emit()
   }
 
   /** A ghost was dropped: they all tuck into the screen edge nearest to it. */
@@ -2275,81 +2036,36 @@ export class Controller {
   // ---- local models (docs/22, D71) ---------------------------------------------------------
 
   private localView(): LocalView {
-    return { available: this.local, routes: this.localPrefs.routes, model: this.localPrefs.model, install: this.localInstall, checkedAt: this.localCheckedAt, isDefault: this.localDefault }
+    return this.localModels.view(this.localDefault)
   }
 
-  async refreshLocalModels(): Promise<void> {
-    this.local = await this.ollama.status()
-    this.localCheckedAt = Date.now()
-    this.emit()
+  refreshLocalModels(): Promise<void> {
+    return this.localModels.refresh()
   }
 
   setLocalRoute(kind: unknown, choice: unknown): void {
-    if (!isPrivacyKind(kind) || !isRouteChoice(choice)) return
-    this.localPrefs = { ...this.localPrefs, routes: { ...this.localPrefs.routes, [kind]: choice } }
-    this.store.set('localModels', this.localPrefs)
-    this.emit()
+    this.localModels.setRoute(kind, choice)
   }
 
   setLocalModel(name: unknown): void {
-    if (name !== null && !isModelName(name)) return
-    this.localPrefs = { ...this.localPrefs, model: name }
-    this.store.set('localModels', this.localPrefs)
-    this.emit()
+    this.localModels.setModel(name)
   }
 
   /** Download a model, then make Klip's copy of it. Only the user's Download click gets here (D71). */
-  async installLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
-    if (this.localInstall && (this.localInstall.step === 'downloading' || this.localInstall.step === 'preparing')) return { ok: false, error: 'A download is already running.' }
-    const ctrl = new AbortController()
-    this.installAbort = ctrl
-    const set = (v: LocalInstallView | null) => {
-      this.localInstall = v
-      this.emit()
-    }
-    set({ name, step: 'downloading', fraction: null, message: null })
-    let lastEmit = 0
-    const pulled = await this.ollama.pull(
-      name,
-      (p) => {
-        // Many progress lines a second: send the screen a few times a second.
-        if (Date.now() - lastEmit < 250) return
-        lastEmit = Date.now()
-        set({ name, step: 'downloading', fraction: p.fraction, message: p.status || null })
-      },
-      ctrl.signal,
-    )
-    this.installAbort = null
-    if (!pulled.ok) {
-      set({ name, step: 'error', fraction: null, message: pulled.error })
-      return pulled
-    }
-    set({ name, step: 'preparing', fraction: null, message: null })
-    const made = await this.ollama.prepare(name)
-    await this.refreshLocalModels()
-    if (!made.ok) {
-      set({ name, step: 'error', fraction: null, message: made.error })
-      return made
-    }
-    set({ name, step: 'done', fraction: 1, message: null })
-    return { ok: true }
+  installLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.localModels.installModel(name)
   }
 
   cancelLocalInstall(): void {
-    this.installAbort?.abort()
+    this.localModels.cancelInstall()
   }
 
-  async prepareLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!isModelName(name)) return { ok: false, error: 'That is not a model name.' }
-    const made = await this.ollama.prepare(name)
-    await this.refreshLocalModels()
-    return made.ok ? { ok: true } : made
+  prepareLocalModel(name: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    return this.localModels.prepare(name)
   }
 
   openOllama(what: unknown): void {
-    if (what === 'download') void shell.openExternal(OLLAMA_DOWNLOAD_URL)
-    else if (what === 'app') void shell.openPath('/Applications/Ollama.app')
+    this.localModels.openOllama(what)
   }
 
   setRemoteNoticeSeen(seen: unknown): void {
@@ -2383,7 +2099,7 @@ export class Controller {
     this.newChat(this.selectedId)
     this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
     // The user may have allowed Klip in System Settings since the last check.
-    if (!this.screenAllowed() && !this.setup.checking) void this.refreshPermissions()
+    if (!this.screenAllowed() && !this.setup.checking) void this.setupWatch.refreshPermissions()
   }
 
   /** Press to talk, press again to send: the quick bar sends when the transcript is final. */
@@ -2582,7 +2298,7 @@ export class Controller {
         else if (outcome === 'declined') task.declined += 1
         return outcome
       },
-      record: (item) => this.record(item),
+      record: (item) => this.gate.record(item),
     }
   }
 
@@ -2644,145 +2360,21 @@ export class Controller {
     this.windows.setInteractive(webContentsId, v === true)
   }
 
-  resolveApproval(id: unknown, approved: unknown): void {
-    if (typeof id !== 'string' || typeof approved !== 'boolean') return
-    // ghost-hands brings the target app back to the front itself before it acts, and
-    // waits for the user's hand to leave the mouse after clicking Approve.
-    for (const s of this.sessions.values()) if (s.approvals.current?.id === id) s.approvals.resolve(id, approved)
+  /** Open a note, or show it in Finder. The path is rebuilt here from ids and a name, never taken from a renderer. */
+  resolveApproval(id: unknown, approved: unknown, forTask?: unknown): void {
+    this.gate.resolveApproval(id, approved, forTask)
   }
 
-  // ---- bridge ----------------------------------------------------------------
+  /** "Ask again": drop one allowance of the running task at once. */
+  clearTaskAllowance(sessionId: unknown, key: unknown): void {
+    this.gate.clearTaskAllowance(sessionId, key)
+  }
 
+  /** Klip's own process ids: the ghost may never act on Klip itself. */
   private selfPids(): number[] {
     return [process.pid, ...app.getAppMetrics().map((m) => m.pid)]
   }
 
-  private record(item: ActivityItem): void {
-    const i = this.activity.findIndex((a) => a.id === item.id)
-    this.activity = i < 0 ? [...this.activity, item].slice(-300) : [...this.activity.slice(0, i), item, ...this.activity.slice(i + 1)]
-    // Off the record, looking isn't logged to disk; input actions still are, for the audit trail.
-    const offRecordLook = this.sessions.get(item.sessionId)?.task?.offRecord === true && item.action.kind === 'observe'
-    if (!offRecordLook) this.store.saveAction(item)
-    this.emit()
-  }
-
-  private async onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string; detail?: string }> {
-    const s = this.sessions.get(sessionId)
-    const task = s?.task ?? null
-    // Paused: hold the step. Nothing is decided, shown or done until the user resumes (or stops).
-    if (this.paused && s && task && !task.aborted) {
-      task.idle?.pause()
-      await this.holdWhilePaused()
-      task.idle?.resume()
-      if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
-      if (this.paused) return { decision: 'deny', reason: 'PAUSED: the user paused all agents. Wait a moment, then try the same step again. Do not look for another way.' }
-    }
-    // A note touches nothing on the desktop: it neither waits for the lease nor takes it.
-    const needsDesktop = msg.action.kind !== 'save'
-    if (s && task && !task.aborted && needsDesktop) await this.waitForCrewDesktop(s, task)
-    const active = Boolean(s && task && !task.aborted)
-    // Claim the desktop if it is free; the policy then judges with the lease known.
-    const holds = active && s && needsDesktop ? this.takeDesktop(s) : false
-    const holder = this.desktopHolderId ? this.sessions.get(this.desktopHolderId) : undefined
-    const verdict = evaluate(msg.action, DEFAULT_POLICY, {
-      taskActive: active,
-      actionsThisTask: task?.actions ?? 0,
-      taskStartedAt: task?.startedAt ?? 0,
-      now: Date.now(),
-      consecutiveErrors: task?.consecutiveErrors ?? 0,
-      selfPids: this.selfPids(),
-      mode: effectiveModeForTask(s ? s.mode(this.approvalMode) : this.approvalMode, task?.escapeOk ?? true),
-      sendsThisTask: task?.sends ?? 0,
-      desktopBusy: active && !holds,
-      desktopHolder: holder?.name,
-      observeOnly: task?.glance === true || s?.record.lookOnly === true,
-      // Only a look-only helper whose template says so, or a Break this down task the user started, may scroll (D42, D54); never a Glance, never on the agent's word.
-      lookOnlyScroll: task?.glance !== true && (task?.breakdown === true || template(s?.record.template)?.lookOnlyScroll === true),
-      scrollsThisTask: task?.scrolls ?? 0,
-      notesThisTask: task?.notesSaved ?? 0,
-      notesApproved: task?.notesApproved === true,
-      // A look the user started themselves already says yes to an image; otherwise the first image in a task asks (D70).
-      screenshotsOk: task?.screenshotsOk === true || task?.glance === true || task?.breakdown === true || task?.local === true,
-      offRecord: task?.offRecord === true,
-    })
-    const item = newActivityItem(msg, verdict, { sessionId, taskId: task?.id, taskTitle: task?.title }, Date.now())
-    if (!s || !task || task.aborted) {
-      this.record({ ...item, status: 'denied' })
-      return { decision: 'deny', reason: verdict.reason || 'No task is running.' }
-    }
-    task.actions += 1
-    task.requests.set(msg.id, item)
-    const detail = msg.action.kind === 'keys' ? formatKeys(msg.action.keys) : msg.action.kind === 'scroll' ? msg.action.direction : msg.action.kind === 'point' ? msg.action.caption || null : null
-    this.dispatch(s, { type: 'action.requested', id: msg.id, kind: msg.action.kind, detail })
-    this.dispatch(s, { type: 'action.decided', id: msg.id, decision: verdict.decision })
-
-    if (verdict.decision === 'deny') {
-      task.consecutiveErrors += 1
-      this.record({ ...item, status: 'denied' })
-      if (verdict.rule === 'observe_only' && !task.toldLookOnly) {
-        task.toldLookOnly = true
-        this.addMessage(s, 'system', task.glance ? `About my screen only looks. Turn it off to let ${s.name} click and type.` : `${s.name} can only look right now. Turn on Remote control next to the message box, then ask again.`)
-      }
-      return { decision: 'deny', reason: verdict.reason }
-    }
-    if (verdict.decision === 'ask') {
-      this.record(item)
-      task.idle?.pause()
-      this.notifyNeedsYou(s, msg.action)
-      const outcome = await s.approvals.request(msg.id, msg.action, verdict.reason, approvalPreview(msg.action, verdict, msg.preview), Date.now(), verdict.firm === true)
-      task.idle?.resume()
-      if (s.task !== task || task.aborted) return { decision: 'deny', reason: 'aborted' }
-      this.dispatch(s, { type: 'approval.resolved', id: msg.id, approved: outcome === 'approved' })
-      if (outcome === 'approved') task.approved += 1
-      if (outcome !== 'approved') {
-        task.declined += outcome === 'declined' ? 1 : 0
-        task.consecutiveErrors += 1
-        this.record({ ...item, status: 'declined', summary: outcome === 'expired' ? 'No answer within 60 seconds.' : 'You declined.' })
-        if (outcome === 'expired' || outcome === 'declined') {
-          const notice = declinedNotice(outcome)
-          this.addMessage(s, 'system', notice.text, randomUUID(), [], notice.retry ? { retry: true } : {})
-        }
-        return { decision: 'deny', reason: outcome === 'expired' ? 'The user did not answer within 60 seconds.' : 'The user declined this action.' }
-      }
-    }
-    // The user said yes to an image of the screen: later ones in this task do not ask again.
-    if (msg.action.kind === 'observe' && msg.action.screenshot) task.screenshotsOk = true
-    if (msg.action.kind === 'save') return this.saveNote(s, task, msg, item)
-    if (msg.action.kind === 'scroll') task.scrolls = (task.scrolls ?? 0) + 1
-    // The agent is about to press Esc itself: until the press is done, an Esc is not the user's.
-    if (msg.action.kind === 'keys' && pressesEscape(msg.action.keys)) task.ownEscapeUntil = Date.now() + OWN_ESCAPE_INFLIGHT_MS
-    // The quick bar takes keystrokes while it's open: put it away so the agent's typing lands in the user's app.
-    if (msg.action.kind === 'keys' || msg.action.kind === 'type') this.windows.hideQuickBar()
-    this.record({ ...item, status: 'running' })
-    // The hands are working now; the CLI is waiting on them, not gone quiet.
-    task.idle?.pause()
-    return { decision: 'allow', reason: '' }
-  }
-
-  /**
-   * Write an approved note. Main writes it, not the agent CLI and not ghost-hands: the policy
-   * has said yes, and the path is built from ids Klip made (D43). The decision carries the
-   * file name back as `detail`; the text goes nowhere but the file.
-   */
-  private saveNote(s: Session, task: Task, msg: Extract<InboundMessage, { type: 'action.request' }>, item: ActivityItem): { decision: 'allow' | 'deny'; reason: string; detail?: string } {
-    const action = msg.action
-    if (action.kind !== 'save') return { decision: 'deny', reason: 'Not a note.' }
-    const fail = (reason: string) => {
-      task.consecutiveErrors += 1
-      this.record({ ...item, status: 'failed', summary: reason })
-      return { decision: 'deny' as const, reason }
-    }
-    if (msg.preview === undefined) return fail('The note’s text didn’t arrive, so nothing was saved.')
-    const r = writeNote(this.workDir, s.id, task.id, action.name, action.format, msg.preview)
-    if (!r.ok) return fail(r.error)
-    task.notesSaved = (task.notesSaved ?? 0) + 1
-    task.notesApproved = true
-    this.record({ ...item, status: 'running' })
-    this.addMessage(s, 'system', `${s.name} saved a note: ${r.name}`, randomUUID(), [], { note: { taskId: task.id, name: r.name, bytes: r.bytes } })
-    return { decision: 'allow', reason: '', detail: r.name }
-  }
-
-  /** Open a note, or show it in Finder. The path is rebuilt here from ids and a name, never taken from a renderer. */
   openNote(sessionId: unknown, taskId: unknown, name: unknown, reveal: boolean): void {
     if (typeof sessionId !== 'string' || typeof taskId !== 'string' || typeof name !== 'string') return
     const s = this.sessions.get(sessionId)
@@ -2790,42 +2382,6 @@ export class Controller {
     if (!path) return
     if (reveal) shell.showItemInFolder(path)
     else void shell.openPath(path)
-  }
-
-  private onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void {
-    const s = this.sessions.get(sessionId)
-    if (!s?.task?.requests.has(msg.id)) return
-    this.dispatch(s, { type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs, ...(msg.scan ? { scan: msg.scan } : {}) })
-  }
-
-  private onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void {
-    const s = this.sessions.get(sessionId)
-    const task = s?.task
-    const item = task?.requests.get(msg.id) ?? this.activity.find((a) => a.id === msg.id && a.sessionId === sessionId)
-    // The interrupted action's result is the hands stopping: that is the takeover time.
-    const abortedAt = this.abortedAt.get(sessionId)
-    if (abortedAt !== undefined) {
-      this.abortedAt.delete(sessionId)
-      this.abortMs = [...this.abortMs, Math.round(performance.now() - abortedAt)].slice(-50)
-    }
-    if (!s || !item) return
-    if ((item.action.kind === 'observe' || item.action.kind === 'watch') && this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
-    if (task?.requests.has(msg.id)) task.idle?.resume()
-    // The agent's Esc has been sent: a short grace for the key event to reach the shortcut, then Esc is the user's again.
-    if (task && item.action.kind === 'keys' && pressesEscape(item.action.keys)) task.ownEscapeUntil = Date.now() + OWN_ESCAPE_MS
-    this.record({ ...item, status: msg.ok ? 'ok' : 'failed', summary: msg.ok ? msg.summary : `${msg.error ?? 'Failed'}: ${msg.summary}` })
-    if (task?.requests.has(msg.id)) {
-      if (msg.ok) {
-        task.consecutiveErrors = 0
-        if (item.action.kind === 'click' || item.action.kind === 'drag') task.clicks += 1
-        if (item.action.kind === 'type' || item.action.kind === 'keys') task.typed = true
-        if (INPUT_KINDS.has(item.action.kind) && item.action.app) task.apps.add(item.action.app.bundleId)
-        if (isSendLike(item.action, DEFAULT_POLICY)) task.sends += 1
-      } else {
-        task.consecutiveErrors += 1
-      }
-      this.dispatch(s, { type: 'action.finished', id: msg.id, ok: msg.ok })
-    }
   }
 }
 

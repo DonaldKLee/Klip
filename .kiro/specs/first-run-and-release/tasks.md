@@ -48,9 +48,9 @@ Tracks A, B and C ship separately. Track A needs nothing new; start there. Run `
   - [ ] 5.2 Change `locateUv` to the order bundled, PATH, problem, and test it with fakes
     - _Requirements: 3.1_
 - [ ] 6. Environment build
-  - [ ] 6.1 Run `uv sync` with `UV_PROJECT_ENVIRONMENT=<userData>/ghost-hands-env` before the probe, and stream progress into `Setup.ghostHandsProgress`
+  - [x] 6.1 (moved to `first-run-path` 2.1, built) Run `uv sync` with `UV_PROJECT_ENVIRONMENT=<userData>/ghost-hands-env` before the probe, and stream progress into `Setup.ghostHandsProgress`
     - _Requirements: 3.2, 3.4_
-  - [ ] 6.2 Map failures to `network`, `disk`, `blocked` and `other` with plain messages, **Try again**, and the log path; add a recorded-output test
+  - [x] 6.2 (moved to `first-run-path` 2.2, built) Map failures to `network`, `disk`, `blocked` and `other` with plain messages, **Try again**, and the log path; add a recorded-output test
     - _Requirements: 3.3_
   - [ ] 6.3 Show the pinned `uv` and Python versions in About
     - _Requirements: 3.5_

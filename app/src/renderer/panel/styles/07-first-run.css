@@ -1,0 +1,619 @@
+/* ---- First run: the practice task offer, in an empty chat ---- */
+
+.practice {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 420px;
+  padding: var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+  text-align: left;
+}
+
+.practice__title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+}
+
+.practice__text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.practice__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Settings → Agent: the skills each agent CLI has. */
+.skills {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3);
+}
+
+.skills__agent {
+  display: grid;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.skills__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skills__toggle:hover {
+  background: var(--surface-2);
+}
+
+.skills__toggle svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  transform: rotate(-90deg);
+}
+
+.skills__toggle[aria-expanded='true'] svg {
+  transform: none;
+}
+
+.skills__toggle .skills__who {
+  padding-top: 0;
+}
+
+.skills__count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.skills__agent > .skills__list {
+  padding-left: var(--space-5);
+}
+
+.skills__who {
+  padding-top: 3px;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.skills__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.skills__none {
+  padding-top: 3px;
+  color: var(--text-3);
+  font-size: var(--text-small);
+}
+
+.skills__note {
+  margin: 0 0 var(--space-3);
+}
+
+/* "About 2 tasks left, full again at 6 pm": shown beside the battery once the limit is low. */
+.who__chip-next {
+  margin-left: var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+
+/* First run: install page and sign-in command for each agent CLI. */
+
+
+
+
+
+.cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cmd__text {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-0);
+  color: var(--text-1);
+  font: 12px ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* The live step list under the working line: Looked at Safari → Clicked “Amount” → Waiting for you. */
+.steplist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0;
+  margin: 0 0 0 28px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.steplist__step + .steplist__step::before,
+.steplist__more + .steplist__step::before {
+  content: '→';
+  margin: 0 var(--space-2);
+  color: var(--text-3);
+}
+
+.steplist__step[data-state='waiting'] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.steplist__step[data-state='failed'] {
+  color: var(--danger-text);
+}
+
+/* The agent's plan: a checklist with what "done" means. Display only. */
+.plan {
+  margin: var(--space-2) 0 var(--space-2) 28px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+.plan__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  color: var(--text-1);
+  font-weight: 600;
+}
+.plan__count {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.plan__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan__step {
+  display: flex;
+  gap: var(--space-2);
+  padding: 1px 0;
+}
+.plan__mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  color: var(--text-3);
+}
+.plan__step[data-status='doing'] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.plan__step[data-status='doing'] .plan__mark {
+  color: var(--accent-text, var(--text-1));
+}
+.plan__step[data-status='done'] .plan__mark {
+  color: var(--success-text, var(--text-2));
+}
+.plan__step[data-status='skipped'] {
+  text-decoration: line-through;
+}
+.plan__step[data-status='blocked'] {
+  color: var(--danger-text);
+}
+.plan__done {
+  margin: var(--space-1) 0 0;
+  color: var(--text-3);
+}
+
+/* The composer's "+" menu: Remote control and Team up. */
+.composer__more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.composer__plus {
+  position: relative;
+}
+.composer__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
+}
+.composer__menu--pop {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  padding: var(--space-1);
+  border: 1px solid var(--line-float);
+  border-radius: var(--radius-m);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-2);
+}
+.composer__toggle--row {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+/* The + menu explains each tool in place: name on top, what it does underneath. */
+.composer__menu--pop {
+  width: 300px;
+}
+.composer__menu--pop .composer__toggle--row {
+  align-items: flex-start;
+  height: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-s);
+  gap: var(--space-2);
+  text-align: left;
+}
+.composer__menu--pop .composer__toggle--row > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.tool__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.tool__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-1);
+}
+.tool__state {
+  font-weight: var(--weight-medium);
+  color: var(--text-3);
+}
+.composer__toggle[aria-pressed='true'] .tool__state {
+  color: var(--accent-text);
+}
+.composer__toggle[data-needs] .tool__state {
+  color: var(--ask-text);
+}
+.tool__help {
+  color: var(--text-2);
+  font-weight: var(--weight-regular);
+  line-height: 1.35;
+  white-space: normal;
+}
+
+/* ---- Panel polish ---- */
+
+/* Full access is the one switch that removes a safety net: it reads as danger, not as a normal choice. */
+.irow--switch[data-danger] input[role='switch']:checked {
+  background: color-mix(in srgb, var(--danger-text) 40%, var(--surface-3));
+  box-shadow: inset 0 0 0 1px var(--danger-text);
+}
+.irow__help[data-danger] {
+  color: var(--danger-text);
+}
+/* Paused, not gone: the chosen option stays readable while Full access is on. */
+.ilist[data-paused]:disabled .irow {
+  opacity: 0.85;
+}
+.ilist[data-paused] .irow input[type='radio'] {
+  accent-color: var(--text-2);
+}
+
+.ihead--section {
+  margin-top: var(--space-5);
+}
+
+/* Settings → Tips: two tabs, Tips and Routines. */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.tabs__tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.tabs__tab:hover {
+  color: var(--text-1);
+}
+.tabs__tab[aria-selected='true'] {
+  border-bottom-color: var(--accent-text);
+  color: var(--text-1);
+}
+
+/* Approvals: the safety facts, folded away until wanted. */
+.rules {
+  margin-top: var(--space-3);
+}
+.rules > summary {
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+/* A routine in one line, with the full steps behind Details. */
+.routine__summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+.routine__details > summary {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.routine__details[open] > summary {
+  margin-bottom: var(--space-1);
+}
+
+/* At five agents: the list to close one from, instead of greyed template cards. */
+.gallery__current {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gallery__agent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+}
+.gallery__agent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gallery__agent .btn svg {
+  width: 14px;
+  height: 14px;
+}
+.gallery__agent .btn[data-confirm] {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+/* The sidebar's New agent at the limit still opens the list above, but reads as unavailable. */
+.switcher__add[data-full] {
+  border-style: dotted;
+  opacity: 0.5;
+}
+
+/* Style: every card the same height, so rows line up; the progress bar sits inside the card. */
+.wardrobe__grid {
+  grid-auto-rows: 1fr;
+}
+.wardrobe__grid > li {
+  display: flex;
+}
+.wardrobe__grid .item {
+  height: 100%;
+  align-content: start;
+  padding-bottom: var(--space-3);
+}
+.wardrobe__grid .item__price {
+  max-width: 100%;
+  text-align: center;
+}
+
+.switch__also {
+  color: var(--text-3);
+}
+
+/* Scope of a group of settings on the Agent page: one agent, or all of them. */
+.ihead--scope {
+  margin-bottom: 0;
+  color: var(--text-1);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+/* Sits right under its heading: the page's own gap is for between groups. */
+.scope-note {
+  margin: calc(var(--space-4) * -1 + var(--space-1)) 0 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* In Settings the profile lines up with the page's own headings and rows. */
+.prefs__page .profile {
+  padding: 0 0 var(--space-2);
+}
+
+/* The + menu's tools: one row each; Study this shows its length choices just under it. */
+.composer__tool {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.composer__seconds {
+  display: flex;
+  gap: var(--space-1);
+  padding-left: var(--space-5);
+}
+
+/* The mode in use, next to the +, with an x to turn it off. */
+.composer__chip svg:last-child {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+}
+
+/* ---- Routines, simplified: one row each, a title and a line ---- */
+
+.routines__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.routines__lede {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.routines__empty {
+  margin: 0;
+  padding: var(--space-5) 0;
+  color: var(--text-3);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+.routines__folder {
+  justify-self: start;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+}
+
+.rlist {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.rrow + .rrow {
+  border-top: 1px solid var(--line);
+}
+
+.rrow__text {
+  min-width: 0;
+}
+
+.rrow__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.rrow__title {
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rrow__when {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.rrow__desc {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rrow__desc[data-bad] {
+  color: var(--danger-text);
+}
+
+.rrow[data-status='new'] .rrow__desc,
+.rrow[data-status='changed'] .rrow__desc {
+  color: var(--ask-text);
+}
+
+.rrow[data-status='off'] .rrow__title,
+.rrow[data-status='off'] .rrow__desc {
+  opacity: 0.65;
+}
+
+.rrow__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rrow__ask {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.rrow__ask .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.rrow__error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--text-caption);
+}
+
+.rsuggest {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.rsuggest > summary {
+  margin-bottom: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.rsuggest > summary:hover {
+  color: var(--text-1);
+}
+

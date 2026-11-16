@@ -23,6 +23,8 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 | Pulsing purple dot, "Needs you" | Waiting for your approval (60 seconds, then it counts as declined) |
 | Green check | Done |
 
+**Receipts and History.** When a task that used your apps ends, its chat keeps a short receipt: how it ended, how long it took, how many steps, and how many you approved, declined or were blocked. Open it to see every step in order. Steps come from what Klip actually did, never from what the agent said it would do, and typed text shows only as a length. History in the sidebar lists past tasks for every agent, with filters for one agent or for tasks with skipped steps. Clear history deletes it all. Incognito runs leave no receipt.
+
 **Helpers from templates.** Each ghost is a helper. **New helper** (⌘⇧N) opens a gallery: Job Hunter, Inbox, Outreach, Design Critic, Site Detective, Reading Notes, Errands, or Blank. A template sets what the helper does (its role, editable in its profile), its Brain level (Fast, Smart, Smartest), its traits and a few starter tasks. Design Critic only looks at the screen: Klip blocks every click and keystroke for it. Site Detective also reads the open web page (its text and outline, not its source code) and may scroll up to six times; it is blocked from everything else.
 
 **Many ghosts, one desktop.** Up to five helpers. Any number can chat, but only one can use the screen, mouse and keyboard at a time. The others are told the desktop is busy and keep chatting. Visible helpers rest side by side along a bottom corner, one slot each. Drag one to the other side of the screen and they all move there. Drag helpers in the panel to reorder them, and hover one for the eye that shows or hides it.
@@ -36,6 +38,8 @@ Each helper's color is who it is; change it from the helper's profile and it kee
 | Important steps (default) | the actions listed under "Important steps" below |
 | Every step | every click, keystroke and scroll |
 | Run free (Settings → Advanced, after a confirmation) | nothing. Only helpers set to "Same as Settings" |
+
+**Don't ask again, for one task.** On a card for a plain step in an app that always asks (typing in Slack, say), tick "Don't ask again in Slack during this task" before you approve. The rest of that task skips the card for that kind of step in that app. It never covers sends, pressing Return in a messaging app (Return sends there), risky buttons, quitting an app, or anything blocked. A chip above the message box lists what you turned off, with Ask again, and it ends when the task does.
 
 Templates never run free. Blocked apps, terminals, password fields and the per-task limits apply in every setting.
 

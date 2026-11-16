@@ -238,12 +238,15 @@ describe('only the user reaches actions', () => {
     const controller = readFileSync(join(__dirname, 'controller.ts'), 'utf8')
     const bridge = controller.slice(controller.indexOf('this.bridge = new BridgeServer('), controller.indexOf('this.dictation = new DictationHost('))
     expect(bridge).not.toMatch(/action[A-Z]?[a-z]*File|actionFiles/)
-    for (const handler of ['private async onRequest(', 'private onProgress(', 'private onResult(', 'private async onRecipe(']) {
-      const start = controller.indexOf(handler)
+    // The handlers that answer the bridge (the gate's, and the controller's own) never touch action files either.
+    const gate = readFileSync(join(__dirname, 'action-gate.ts'), 'utf8')
+    for (const [source, handler] of [[gate, 'async onRequest('], [gate, 'onProgress('], [gate, 'onResult('], [controller, 'private async onRecipe(']] as const) {
+      const start = source.indexOf(handler)
       expect(start, handler).toBeGreaterThan(0)
-      const end = controller.indexOf('\n  }\n', start)
-      expect(controller.slice(start, end), handler).not.toContain('actionFiles')
+      const end = source.indexOf('\n  }\n', start)
+      expect(source.slice(start, end), handler).not.toContain('actionFiles')
     }
+    expect(gate).not.toMatch(/actionFiles/)
     const bridgeServer = readFileSync(join(__dirname, 'bridge-server.ts'), 'utf8')
     expect(bridgeServer).not.toMatch(/action-files|actionFiles/)
   })

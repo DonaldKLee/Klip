@@ -1,0 +1,793 @@
+/* ---- Empty chat: what this agent can do ---- */
+.cando {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+  text-align: left;
+}
+.cando__title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  text-transform: none;
+}
+.cando__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cando__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.cando__row:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.cando__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.cando__icon svg {
+  width: 16px;
+  height: 16px;
+}
+.cando__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.cando__name {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+.cando__line {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+.cando__go {
+  align-self: center;
+  flex: none;
+  color: var(--accent-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.cando__row:hover .cando__go,
+.cando__row:focus-visible .cando__go {
+  opacity: 1;
+}
+
+/* ---- The once-only quick bar tip ---- */
+.tipline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+.tipline kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+}
+.tipline__close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.tipline__close:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+.tipline__close svg {
+  width: 12px;
+  height: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cando__row,
+  .cando__go {
+    transition: none;
+  }
+}
+
+/* Out of its limit: idle, but it can't start anything, so not the "ready" green. */
+.who__status[data-status='out'] .who__dot {
+  background: var(--possess-text);
+}
+.who__status[data-status='out'] .who__status-text {
+  color: var(--possess-text);
+}
+/* A point whose title opens its detail (This Mac → Before you let an agent use your Mac). */
+.learnmore--title summary {
+  color: var(--text-1);
+  font-size: var(--text-small);
+}
+.fineprint__points li[data-warn] .learnmore--title summary {
+  color: var(--possess-text);
+}
+
+/* A group of switches that depends on one above it (Voice): dimmed while that one is off. */
+.ilist[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+/* ---- Schedule it, on a Routine row (D68): when to run the scheduled copy ---- */
+
+.rsched__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rsched__at {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.rrow__done {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* Local models (D71). */
+.linkbtn--underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.lprogress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.lwarn {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+.lwarn--quiet {
+  background: none;
+  padding: 0;
+}
+
+/* ---- Habit memory (D68): What Klip knows, the pact, Klip's draft, Last run ---- */
+
+/* "Last run Mon 9:04 from the quick bar, in Gmail.": one muted line under a row's own. */
+.rrow__last {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A noticed habit is a sentence, so it reads as one: body size, normal weight. */
+.hline__text {
+  color: var(--text-1);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.hempty {
+  margin: 0;
+  /* The heading above pulls its next sibling up by one gap (list rows have padding to spare; plain text doesn't). */
+  padding-top: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* habits.md doesn't parse: offers stop, and the way to fix it is right here. */
+.hwarn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--danger-soft);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.hwarn p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--danger-text);
+}
+
+.hwarn strong {
+  color: var(--text-1);
+}
+
+.hconfirm {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+}
+
+/* The section's heading and its scope line sit together; the page's own gap comes before them. */
+.hknows__head {
+  display: grid;
+  gap: 2px;
+}
+
+.hknows__head .ihead {
+  margin-bottom: 0;
+}
+
+.hknows__scope {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* The pact: two short lists, then where it lives. Over the panel, so it scrolls on a short window.
+   Solid, not glass: the page behind must not show through words people are asked to agree to. */
+.hpact {
+  width: min(480px, 100%);
+  background: var(--surface-float);
+  border-color: var(--line-float);
+  max-height: calc(100vh - var(--space-6, 32px));
+}
+
+.hpact:focus {
+  outline: none;
+}
+
+.hpact:focus-visible {
+  box-shadow: var(--shadow-2), 0 0 0 2px var(--focus-ring);
+}
+
+.hpact__lede,
+.hpact__note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.hpact__note strong {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+
+.hpact__part {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hpact__head {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.hpact__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 1.1em;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.hpact__list li::marker {
+  color: var(--accent-text);
+}
+
+.hpact__list--never li::marker {
+  content: '× ';
+  color: var(--text-3);
+}
+
+/* Above Klip's draft in the Routine editor: what it is, and Write it for me. */
+.hdraft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.hdraft__text {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--text-1);
+}
+
+.hdraft__error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger-text);
+}
+
+.hdraft__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.hdraft__cost {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+/* On a narrow panel the two buttons go under the words instead of squeezing them. */
+.hfile {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+.hfile .irow__text {
+  flex: 1 1 240px;
+}
+
+/* Local models: one quiet line above the status. */
+.lwarn {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+}
+
+/* ---- Settings home: sections as large rows ---- */
+.sindex {
+  display: grid;
+  gap: var(--space-2);
+}
+.sindex__label {
+  margin: 0 0 0 var(--space-1);
+}
+.sindex__row {
+  width: 100%;
+  min-height: 56px;
+  gap: var(--space-3);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+.sindex__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.sindex__icon svg {
+  width: 18px;
+  height: 18px;
+}
+.sindex__about {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sindex__row:hover .sindex__icon {
+  color: var(--text-1);
+}
+
+/* ---- Task receipt (in the chat) ---- */
+
+.receipt {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+}
+
+.receipt__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.receipt__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--done-text);
+}
+
+.receipt__mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+.receipt[data-skipped] .receipt__mark,
+.history__sum[data-skipped] .history__mark {
+  color: var(--possess-text);
+}
+
+.receipt[data-outcome='stopped'] .receipt__mark {
+  color: var(--text-3);
+}
+
+.receipt[data-outcome='failed'] .receipt__mark,
+.receipt[data-outcome='limit'] .receipt__mark {
+  color: var(--danger-text);
+}
+
+.receipt__line {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.receipt__toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.receipt__toggle svg {
+  width: 14px;
+  height: 14px;
+  rotate: -90deg;
+  transition: rotate var(--dur) var(--ease-out);
+}
+
+.receipt__toggle[data-open] svg {
+  rotate: 0deg;
+}
+
+.receipt__body {
+  padding: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.receipt__label {
+  margin: 0 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.receipt__plan {
+  margin-bottom: var(--space-3);
+}
+
+.receipt__goal,
+.receipt__done {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-small);
+}
+
+.receipt__done {
+  color: var(--text-2);
+}
+
+.receipt__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.receipt__steps[data-long] {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.receipt__step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--text-1);
+  font-size: var(--text-small);
+  counter-increment: step;
+}
+
+.receipt__step::before {
+  flex: none;
+  width: 20px;
+  color: var(--text-3);
+  content: counter(step);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.receipt__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.receipt__state {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.receipt__step[data-state='failed'] .receipt__state {
+  color: var(--danger-text);
+}
+
+.receipt__more {
+  padding: var(--space-1) 0 var(--space-1) 28px;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.receipt__foot {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt__toggle svg {
+    transition: none;
+  }
+}
+
+
+/* The practice task as the first starting point, with a small Skip beside it. */
+.practice-row {
+  position: relative;
+  max-width: 560px;
+  margin: var(--space-2) auto var(--space-3);
+}
+
+.practice-row__main {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  padding-right: calc(var(--space-3) + 44px);
+}
+
+.practice-row__tag {
+  margin-left: var(--space-1);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+}
+
+.practice-row__skip {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+/* One list of starting points: a row each, one line of description, so the empty chat fits above the composer. */
+.cando {
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.cando__list {
+  grid-template-columns: 1fr;
+  gap: var(--space-1);
+}
+
+.cando__row {
+  align-items: center;
+  padding: 6px var(--space-3);
+}
+
+.cando__icon {
+  width: 28px;
+  height: 28px;
+}
+
+.cando__line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cando {
+  margin-top: var(--space-1);
+}
+
+/* Tighter, so the mascot, the question and the whole list fit above the composer at 720 px high. */
+.empty {
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+
+/* ---- The chat header: one row on the canvas, not a card ---- */
+.who {
+  min-height: 44px;
+  margin: 0 var(--space-4) var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  background: none;
+  box-shadow: none;
+}
+
+.who:hover {
+  background: var(--surface-1);
+}
+
+.who__text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.who__line {
+  flex: none;
+}
+
+.who__name {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.who__status {
+  flex: 1;
+  font-size: var(--text-small);
+}
+
+.who__dot {
+  width: 8px;
+  height: 8px;
+}
+
+/* The dot and the words agree: under 10% left is amber and says so, never green. */
+.who__status[data-status='low'] .who__dot {
+  background: var(--possess-text);
+}
+
+.who__status[data-status='low'] .who__status-text {
+  color: var(--possess-text);
+}
+
+/* The percentage sits at the right; the sentence ("full again at 6 pm") is in its hover card. */
+.who__chip--energy {
+  margin-left: auto;
+}
+
+.who__chip-next {
+  display: none;
+}
+
+/* Narrow: the percentage text goes first, then the status words; the dot stays. */
+@media (max-width: 419px) {
+  .who__chip--energy > span[aria-hidden='true'] {
+    display: none;
+  }
+}
+
+/* ---- Messages: the only tinted fill in the conversation is yours ---- */
+.message[data-role='user'] {
+  margin-top: var(--space-5);
+}
+
+.message[data-role='user'] .message__bubble {
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--tint) 28%, transparent);
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--tint) 16%, transparent);
+  box-shadow: none;
+  color: var(--text-1);
+}
+
+.message__mine {
+  max-width: 72%;
+}
+
+.message[data-run-start] {
+  margin-top: var(--space-4);
+}
+
+.message__prose {
+  max-width: calc(68ch + 28px);
+}
+
+/* Notices mark events: small, quiet, centered. */
+.message__notice {
+  max-width: 420px;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+/* What the agent is doing sits on the replies' edge and reads as activity, not as a reply. */
+.working {
+  margin-left: 28px;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.steplist {
+  font-size: var(--text-small);
+}
+
+/* Copy and Read aloud stay in view under the newest reply. */
+.message__actions[data-latest] .message__copy {
+  opacity: 1;
+}

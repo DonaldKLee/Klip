@@ -18,6 +18,8 @@ import type { Attachment } from './attachments'
 import type { ProactiveMood, Proposal, Recipe } from './recipes'
 import type { TemplateId } from './templates'
 import type { UsageReport } from './usage'
+import type { TaskReceipt } from './receipt'
+import type { HistoryFilter, HistoryPage } from './history'
 import type { VoiceOption, VoiceSettings } from './voice'
 import type { HeyView } from './hey-klip'
 import type { Personality } from './traits'
@@ -47,6 +49,10 @@ export interface Setup {
   permissions: Permissions | null
   /** Problem starting ghost-hands (for example uv missing), if any. */
   ghostHandsProblem: string | null
+  /** Preparing ghost-hands on first launch. null when it is not being built. */
+  ghostHandsProgress: { phase: 'python' | 'install' | 'start'; done: number | null; total: number | null; startedAt: number } | null
+  /** Why preparing failed, when it did. The plain text is in `ghostHandsProblem`. */
+  ghostHandsCause: 'network' | 'disk' | 'blocked' | 'other' | null
   disclosureAccepted: boolean
   /** The first-run practice task: offered once setup is done, then skipped or done. null: not offered yet. */
   practice: 'offered' | 'skipped' | 'done' | null
@@ -89,6 +95,8 @@ export interface ChatMessage {
   files?: string[]
   /** A note the agent saved for the user: the chat shows it with Open and Reveal in Finder. */
   note?: NoteRef
+  /** A finished task's record (shared/receipt.ts). Only on a system message. */
+  receipt?: TaskReceipt
   /** True while the ghost's reply is still streaming in. */
   streaming?: boolean
   /** An agent stopped mid-task: the chat offers Try again on this message while it is the newest. Memory only. */
@@ -110,6 +118,8 @@ export interface ActivityItem {
   /** The task this step belongs to, and what the user asked for. Missing on old entries. */
   taskId?: string
   taskTitle?: string
+  /** A declined approval that nobody answered in 60 seconds (status stays 'declined'). */
+  outcome?: 'expired'
 }
 
 export interface ApprovalRequest {
@@ -121,6 +131,8 @@ export interface ApprovalRequest {
   preview?: string
   /** An ask Full access doesn't waive. Only a click answers it, never a spoken yes. */
   firm?: boolean
+  /** The "Don't ask again in {App} during this task" line, only when this ask may be allowed for the task (D81). Set by Klip. */
+  allowLabel?: string
 }
 
 /** Talking with Klip, for the overlay pill and Settings → Voice. */
@@ -211,6 +223,10 @@ export interface SessionView {
   /** In a crew task: leading it, or helping another ghost (named in crewLead). */
   crewRole: 'lead' | 'helper' | null
   crewLead: string | null
+  /** Panel only: `messages` holds just the chat from this index on; the earlier ones are what the panel already has (shared/message-tail.ts). */
+  messagesFrom?: number
+  /** Asks the user allowed for this task: a key and its chip text. Empty when idle (D81). */
+  taskAllowed: Array<{ key: string; label: string }>
 }
 
 /** One part of a crew task, handed from the lead ghost to a helper. */
@@ -273,6 +289,10 @@ export interface WardrobeState {
 }
 
 export interface AppSnapshot {
+  /** Panel only: which full snapshot the chat tails in this one build on (shared/message-tail.ts). */
+  tailBase?: number
+  /** Panel only: parts left out because they are the same as in the last send; the panel keeps its copy. */
+  unchanged?: string[]
   /** Marks Klip is drawing on the screen (doodle mode); null when there are none. Display only. */
   doodle: DoodleMessage | null
   /** Show sticky notes on screen even while a microphone or camera is on (maybe a screen share). Off by default. */
@@ -592,9 +612,14 @@ export interface KiroGoApi {
   startPractice(): Promise<void>
   skipPractice(): Promise<void>
   clearQueued(sessionId: string): Promise<void>
-  resolveApproval(approvalId: string, approved: boolean): Promise<void>
+  /** `forTask`: "don't ask again" for this kind of step in this app, for this task. Counts only on a yes to a card that offered it. */
+  resolveApproval(approvalId: string, approved: boolean, forTask?: boolean): Promise<void>
+  /** "Ask again": remove one allowance of the running task. */
+  clearTaskAllowance(sessionId: string, key: string): Promise<void>
   selectBackend(id: BackendId): Promise<void>
   recheckSetup(): Promise<void>
+  /** The last lines of a failed desktop-tools setup, redacted. */
+  getSetupLog(): Promise<string>
   /** Clears Klip's Accessibility and Screen Recording entries in macOS and asks again, for a switch that is on but not working. */
   resetPermissions(): Promise<void>
   openPermissionSettings(kind: keyof Permissions): Promise<void>
@@ -611,6 +636,10 @@ export interface KiroGoApi {
   /** Ask an agent CLI for its models again (stale lists refresh on their own). */
   refreshModels(agent: BackendId, force?: boolean): Promise<void>
   clearHistory(sessionId: string): Promise<void>
+  /** Finished tasks across all agents, newest first, a page at a time. Null when the filter is refused. */
+  listHistory(filter: HistoryFilter): Promise<HistoryPage | null>
+  /** Delete every audit row, finished-task row and receipt. */
+  clearTaskHistory(): Promise<void>
   /** null: follow the setting in Settings. Run free is not a per-helper setting. */
   setGhostAsk(sessionId: string, ask: HelperAsk | null): Promise<void>
   setGhostRole(sessionId: string, role: string): Promise<void>

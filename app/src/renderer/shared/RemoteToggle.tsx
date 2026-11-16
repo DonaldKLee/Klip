@@ -85,10 +85,14 @@ export function RemoteToggle({ snap, session, className, off = false, disabled =
         <span className="tool__text">
           <span className="tool__name">
             {toolInfo('remote').name}
-            <span className="tool__state">{needs.length > 0 && !session.lookOnly ? 'Needs permission' : on ? 'On' : 'Off'}</span>
+            {needs.length > 0 && !session.lookOnly && <span className="tool__state">Needs permission</span>}
           </span>
           <span className="tool__help">{title}</span>
         </span>
+      ) : null}
+      {withHelp ? (
+        // Its state as a switch at the right of the row, not a word after the name.
+        <span className="tool__switch" data-on={on || undefined} aria-hidden="true" />
       ) : (
         <> {toolInfo('remote').name}</>
       )}

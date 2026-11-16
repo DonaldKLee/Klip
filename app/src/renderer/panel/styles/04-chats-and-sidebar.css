@@ -1,0 +1,704 @@
+/* ---- Chat bar: this ghost's chats and New chat ---- */
+
+.chat {
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+}
+
+.chatbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.chatbar__current {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.chatbar__current:hover,
+.chatbar__current[aria-expanded='true'] {
+  background: var(--surface-2);
+}
+
+.chatbar__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatbar__count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.chatbar__current svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-2);
+  transition: rotate var(--dur) var(--ease-out);
+}
+
+.chatbar__current[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+
+.chatbar__new {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  height: 28px;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.chatbar__new:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.chatbar__new:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.chatbar__new:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chatbar__new svg {
+  width: 15px;
+  height: 15px;
+}
+
+.chatbar__menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: var(--space-4);
+  right: var(--space-4);
+  z-index: 10;
+  display: grid;
+  padding: var(--space-2);
+  border: 1px solid var(--line-float);
+  border-radius: var(--radius-m);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-2);
+  animation: chats-in var(--dur) var(--ease-out);
+  transform-origin: top left;
+}
+
+.chatbar__heading {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--text-1);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.chatbar__lock {
+  font-weight: var(--weight-regular);
+}
+
+.chatbar__list {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.chatbar__row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-s);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.chatbar__row:hover,
+.chatbar__row:focus-within {
+  background: var(--surface-float-hover);
+}
+
+/* The open chat: a solid tinted fill and a bolder title, not just a faint hover shade. */
+.chatbar__row[data-current] {
+  background: var(--surface-float-selected);
+}
+
+.chatbar__row[data-current] .chatbar__name {
+  font-weight: var(--weight-semibold);
+}
+
+.chatbar__open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chatbar__open:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chatbar__open:focus-visible {
+  outline-offset: -2px;
+}
+
+.chatbar__mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  flex: none;
+  color: var(--accent-text);
+}
+
+.chatbar__mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.25;
+}
+
+.chatbar__text {
+  display: grid;
+  min-width: 0;
+}
+
+.chatbar__name {
+  overflow: hidden;
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatbar__time {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+}
+
+.chatbar__delete {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.chatbar__row:hover .chatbar__delete,
+.chatbar__row:focus-within .chatbar__delete,
+.chatbar__delete[data-confirm] {
+  opacity: 1;
+}
+
+.chatbar__delete:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.chatbar__delete[data-confirm] {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.chatbar__delete:disabled {
+  visibility: hidden;
+}
+
+.chatbar__delete svg {
+  width: 15px;
+  height: 15px;
+}
+
+@keyframes chats-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chatbar__menu {
+    animation: none;
+  }
+}
+
+.chatbar__menu {
+  --text-2: color-mix(in srgb, var(--text-1) 78%, var(--surface-float));
+}
+
+.chatbar__menu .chatbar__delete[data-confirm],
+.chatbar__delete:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger-text) 8%, var(--surface-float));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 55%, transparent);
+}
+
+.sidebar__brand,
+.sidebar__title,
+.switcher__add-label,
+.sidenav {
+  display: none;
+}
+
+/* ---- Sidebar: ghosts and this ghost's chats ----
+ * Narrow panels (under 680 px) keep the single column: the sidebar dissolves into the
+ * grid, the ghost row stays on top and chats live in the chat bar's list. Wide panels
+ * (the default 860 px) put ghosts and chats in a sidebar beside the conversation.
+ */
+
+.sidebar {
+  display: contents;
+}
+
+.sidechats {
+  display: none;
+}
+
+@media (min-width: 680px) {
+  .panel {
+    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .panel__header {
+    grid-column: 1 / -1;
+  }
+
+  .sidebar__brand {
+    display: flex;
+    padding: 0 var(--space-2) var(--space-2);
+  }
+
+  .sidebar {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    padding: 0 var(--space-2) var(--space-4) var(--space-4);
+  }
+
+  .who {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+  }
+
+  .panel__body {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .panel[data-view='chat'] .panel__body {
+    grid-row: 3;
+  }
+
+  /* Without the identity strip (other views) the body takes its row too. */
+  .panel:not([data-view='chat']) .panel__body {
+    grid-row: 2 / 4;
+  }
+
+  /* The chat list lives in the sidebar here, so the dropdown bar is not needed. */
+  .chatbar {
+    display: none;
+  }
+
+  .chat {
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+  }
+
+  /* Ghosts as a vertical list. */
+  .sidebar .switcher {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    margin: 0;
+    min-height: 0;
+    padding: var(--space-1);
+  }
+
+  .sidebar .switcher__list {
+    flex-direction: column;
+    gap: 2px;
+    overflow: visible;
+  }
+
+  .sidebar .ghosttab__main {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    text-align: left;
+  }
+
+  .sidebar .ghosttab__name {
+    flex: 1;
+    font-size: var(--text-small);
+  }
+
+  .sidebar .ghosttab__flag {
+    position: static;
+    flex: none;
+  }
+
+  .sidebar .ghosttab__close {
+    top: 50%;
+    right: var(--space-2);
+    translate: 0 -50%;
+  }
+
+  .sidebar .ghosttab__eye {
+    top: 50%;
+    left: auto;
+    right: var(--space-2);
+    translate: 0 -50%;
+  }
+
+  .sidebar .ghosttab__eye[data-closable] {
+    right: calc(var(--space-2) + 24px);
+  }
+
+  .sidebar .switcher__add {
+    width: 100%;
+    height: 32px;
+    border-radius: var(--radius-s);
+  }
+
+  .sidechats {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-height: 0;
+    flex: 1;
+  }
+
+  .sidechats__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--space-1) 0 var(--space-2);
+  }
+
+  .sidechats__title {
+    color: var(--text-2);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+  }
+
+  .sidechats__new {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+
+  .sidechats__new:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .sidechats__new:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  .sidechats__new svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sidechats__list {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .sidechats__row {
+    display: flex;
+    align-items: center;
+    border-radius: var(--radius-s);
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .sidechats__row:hover,
+  .sidechats__row:focus-within {
+    background: var(--surface-2);
+  }
+
+  .sidechats__row[data-current] {
+    background: var(--surface-1);
+    box-shadow: var(--rim);
+  }
+
+  .sidechats__open {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--text-1);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sidechats__open:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .sidechats__open:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .sidechats__name {
+    overflow: hidden;
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidechats__row[data-current] .sidechats__name {
+    font-weight: var(--weight-semibold);
+  }
+
+  .sidechats__time {
+    color: var(--text-2);
+    font-size: var(--text-caption);
+  }
+
+  .sidechats__delete {
+    display: grid;
+    place-items: center;
+    flex: none;
+    min-width: 28px;
+    height: 28px;
+    margin-right: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .sidechats__row:hover .sidechats__delete,
+  .sidechats__row:focus-within .sidechats__delete,
+  .sidechats__delete[data-confirm] {
+    opacity: 1;
+  }
+
+  .sidechats__delete:hover:not(:disabled),
+  .sidechats__delete[data-confirm] {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 55%, transparent);
+  }
+
+  .sidechats__delete:disabled {
+    visibility: hidden;
+  }
+
+  .sidechats__delete svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  /* Views are labeled in the sidebar, so the header keeps only Back and the title. */
+  .panel__nav,
+  .panel__hide {
+    display: none;
+  }
+
+  .sidebar__title {
+    display: block;
+    padding: 0 var(--space-2);
+    color: var(--text-2);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+  }
+
+  .sidebar .switcher__add {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    border-style: solid;
+    border-color: transparent;
+    font: inherit;
+    font-size: var(--text-small);
+  }
+
+  .sidebar .switcher__add[aria-pressed='true'] {
+    background: var(--surface-1);
+    box-shadow: var(--rim);
+    color: var(--text-1);
+  }
+
+  .sidebar .switcher__add svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .switcher__add-label {
+    display: inline;
+  }
+
+  .sidenav {
+    display: grid;
+    gap: 2px;
+    /* Pinned to the bottom of the sidebar, so it stays put whether the agent has chats or not. */
+    margin-top: auto;
+    flex: none;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+  }
+
+  .sidenav__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 32px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+
+  .sidenav__item:hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
+
+  .sidenav__item[aria-current='page'] {
+    background: var(--surface-1);
+    box-shadow: var(--rim);
+    color: var(--text-1);
+    font-weight: var(--weight-semibold);
+  }
+
+  .sidenav__item svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .sidenav__label {
+    flex: 1;
+  }
+
+  .sidenav__badge {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* Chats grow with the window: replies fill the column, and your own messages stay at most about four fifths of it. */
+  .message__prose {
+    max-width: none;
+  }
+
+  .message[data-role='user'] .message__bubble {
+    max-width: 82%;
+  }
+}
+

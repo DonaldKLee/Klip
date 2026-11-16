@@ -121,6 +121,11 @@ export interface PolicyContext {
   notesApproved?: boolean
   /** An off-the-record task: it saves nothing. */
   offRecord?: boolean
+  /**
+   * Asks the user already allowed for this task, as `${rule}|${bundleId}` (D81). Set by Klip from the
+   * user's click on a card, never by the agent. It can only turn an eligible ask into an allow: never a deny.
+   */
+  taskAllowed?: readonly string[]
 }
 
 /**
@@ -251,9 +256,44 @@ const allow = (rule: string, reason = ''): Verdict => ({ decision: 'allow', reas
 const ask = (rule: string, reason: string): Verdict => ({ decision: 'ask', reason, rule })
 const deny = (rule: string, reason: string): Verdict => ({ decision: 'deny', reason, rule })
 
+/** The rules a task allowance may cover. Anything else always asks. */
+export const TASK_ALLOW_RULES: ReadonlySet<string> = new Set(['ask_app', 'type_newline', 'risky_keys', 'unknown_target'])
+
+/**
+ * The key an "allow for this task" covers for this ask, or null when it can never be allowed
+ * for a task (D81). The key is the rule that would apply without the app's always-ask setting,
+ * plus the app: so a plain click in Slack is covered, but a click on "Delete" or a Send never is,
+ * even though Slack's always-ask rule is the one that fired. Pure; built from structured fields only.
+ */
+export function taskAllowKey(action: Action, verdict: Verdict, config: PolicyConfig): string | null {
+  if (verdict.decision !== 'ask' || verdict.firm) return null
+  if (action.kind === 'drag' || action.kind === 'mcp' || action.kind === 'quit_app' || action.kind === 'save') return null
+  if (READ_ONLY_KINDS.has(action.kind)) return null
+  if (isSendLike(action, config)) return null
+  const app = 'app' in action ? action.app : null
+  if (!app) return null
+  let rule = verdict.rule
+  if (rule === 'ask_app') {
+    // Judge the action as if the app were not always-ask: what remains is the real risk.
+    const plain = evaluateRisk(action, { ...config, askApps: [] }, { taskActive: true, actionsThisTask: 0, taskStartedAt: 0, now: 0, consecutiveErrors: 0, sendsThisTask: 0, selfPids: [], mode: 'ask_risky', desktopBusy: false, screenshotsOk: true })
+    if (plain.decision === 'deny' || plain.firm) return null
+    rule = plain.decision === 'allow' ? 'ask_app' : plain.rule
+  }
+  if (!TASK_ALLOW_RULES.has(rule)) return null
+  if (rule === 'risky_keys' && !(action.kind === 'keys' && action.keys === 'return')) return null
+  // In Mail, Messages, Slack, Teams and Discord, Return or a typed newline sends the message, so it is never covered.
+  if ((rule === 'risky_keys' || rule === 'type_newline') && config.askApps.includes(app.bundleId)) return null
+  return `${rule}|${app.bundleId}`
+}
+
 export function evaluate(action: Action, config: PolicyConfig, ctx: PolicyContext): Verdict {
   const verdict = evaluateRisk(action, config, ctx)
   if (verdict.decision === 'deny' || READ_ONLY_KINDS.has(action.kind)) return verdict
+  // The user said "don't ask again" for this kind of step in this app, for this task. Every deny was returned above.
+  if (ctx.mode === 'ask_risky' && verdict.decision === 'ask' && ctx.taskAllowed && ctx.taskAllowed.length > 0) {
+    const key = taskAllowKey(action, verdict, config)
+    if (key && ctx.taskAllowed.includes(key)) return allow(`task_allow:${key.split('|')[0]}`)
+  }
   switch (ctx.mode) {
     case 'ask_risky':
       return verdict
