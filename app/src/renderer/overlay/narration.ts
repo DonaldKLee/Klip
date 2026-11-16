@@ -5,7 +5,8 @@
 
 import type { ChatMessage } from '@shared/ipc'
 
-export const MAX_NARRATION = 180
+/** About three lines of the 280 px bubble, so the cut lands on a word; the CSS clamp is only the backstop. */
+export const MAX_NARRATION = 110
 
 /** Markdown to plain text, enough for a short bubble: no marks, links as their text. */
 export function plainText(md: string): string {
@@ -16,7 +17,9 @@ export function plainText(md: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g, '$2')
-    .replace(/\$\$?([^$]*)\$\$?/g, '$1')
+    // Math marks go, but money stays: a closing $ is never followed by a digit, and math neither starts nor ends with a space.
+    .replace(/\$\$([\s\S]+?)\$\$/g, '$1')
+    .replace(/\$(?!\s)([^$\n]*?[^\s$])\$(?!\d)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()
 }

@@ -1544,14 +1544,18 @@
   font-weight: var(--weight-semibold);
 }
 
-/* Speech: at most 280 px and three lines. */
+/* Speech: at most 280 px and three lines, cut with "…". The limit is on the text inside, so the
+   bubble's padding never shows part of a fourth line, and its tail is not clipped. */
 .say {
   max-width: 280px;
+  font-size: var(--text-small);
+}
+
+.say__text {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-  font-size: var(--text-small);
 }
 
 /* Approval bubble: the panel card's order at a smaller size. */
