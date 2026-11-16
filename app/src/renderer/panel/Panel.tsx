@@ -465,7 +465,13 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
     refs.current[id]?.focus()
   })
   const full = snap.sessions.length >= snap.maxGhosts
-  const move = (id: string, to: number) => void window.kirogo.reorderGhosts(moveItem(ids, id, to))
+  // Klip, the first agent, stays first (D78): it can't be moved, and nothing goes in front of it.
+  const pinned = snap.sessions[0]?.primary ? 1 : 0
+  const movable = (id: string) => ids.indexOf(id) >= pinned
+  const move = (id: string, to: number) => {
+    if (!movable(id) || to < pinned || to >= ids.length) return
+    void window.kirogo.reorderGhosts(moveItem(ids, id, to))
+  }
   const onListKey = (e: KeyboardEvent) => {
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
@@ -499,13 +505,15 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
             agent={agentName(snap, s)}
             dragging={dragging === s.id}
             dropAt={over === s.id && dragging ? (ids.indexOf(dragging) > ids.indexOf(s.id) ? 'before' : 'after') : null}
+            movable={movable(s.id)}
             onDragStart={(e) => {
+              if (!movable(s.id)) return e.preventDefault()
               e.dataTransfer.effectAllowed = 'move'
               e.dataTransfer.setData('text/plain', s.name)
               setDragging(s.id)
             }}
             onDragOver={(e) => {
-              if (!dragging || dragging === s.id) return
+              if (!dragging || dragging === s.id || !movable(s.id)) return
               e.preventDefault()
               setOver(s.id)
             }}
@@ -566,11 +574,11 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
   )
 }
 
-function GhostTab({ session: s, selected, index, agent, mood, closable, confirming, dragging, dropAt, onDragStart, onDragOver, onDrop, onDragEnd, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; agent: string | null; mood: Mood; closable: boolean; confirming: boolean; dragging: boolean; dropAt: 'before' | 'after' | null; onDragStart: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onDragEnd: () => void; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
+function GhostTab({ session: s, selected, index, agent, mood, closable, confirming, dragging, dropAt, movable, onDragStart, onDragOver, onDrop, onDragEnd, refCb, onClose, onPick }: { session: SessionView; selected: boolean; index: number; agent: string | null; mood: Mood; closable: boolean; confirming: boolean; dragging: boolean; dropAt: 'before' | 'after' | null; movable: boolean; onDragStart: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onDragEnd: () => void; refCb: (el: HTMLButtonElement | null) => void; onClose: () => void; onPick: () => void }) {
   const working = WORKING.has(s.ghost.status)
   const state = s.approval ? 'Needs you' : working ? STATUS_LABELS[s.ghost.status] : s.unread ? 'New reply' : null
   return (
-    <div className="ghosttab" data-selected={selected || undefined} data-look={s.look} data-dragging={dragging || undefined} data-drop={dropAt ?? undefined} draggable onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}>
+    <div className="ghosttab" data-selected={selected || undefined} data-look={s.look} data-dragging={dragging || undefined} data-drop={dropAt ?? undefined} draggable={movable} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd}>
       <button
         ref={refCb}
         type="button"
@@ -583,7 +591,7 @@ function GhostTab({ session: s, selected, index, agent, mood, closable, confirmi
           onPick()
         }}
         aria-label={`${s.name}${agent ? `, on ${agent}` : ''}${state ? `, ${state}` : ''}`}
-        title={`${s.name}${agent ? ` on ${agent}` : ''} (⌘${index + 1})${index === 0 ? '. Your main agent' : ''}. Drag to reorder.`}
+        title={`${s.name}${agent ? ` on ${agent}` : ''} (⌘${index + 1})${index === 0 ? '. Your main agent' : ''}${movable ? '. Drag to reorder.' : ''}`}
       >
         <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} size={32} mood={mood} />
         <span className="ghosttab__name">{s.name}</span>

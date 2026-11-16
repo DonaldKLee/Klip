@@ -489,13 +489,15 @@
 
 /* Six 44 px colour tiles in one row, the name under each. */
 .looks {
-  grid-template-columns: repeat(6, 44px);
-  gap: var(--space-2);
+  /* Six across where they fit; on a narrow panel they wrap to a second row. */
+  grid-template-columns: repeat(auto-fill, 64px);
+  gap: var(--space-3);
 }
 
 .looks__opt {
-  width: 44px;
-  padding: var(--space-1) 0;
+  width: 64px;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
   border: 1.5px solid transparent;
   border-radius: var(--radius-s);
 }
@@ -598,4 +600,25 @@
   margin: var(--space-5) 0 var(--space-2);
   color: var(--text-3);
   font-size: var(--text-caption);
+}
+
+/* A segmented control gives each option the room its words need, so a long one ("Claude Code")
+   never runs into its neighbor. On a narrow panel the options tighten instead. */
+.segmented__opt {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .segmented__opt {
+    padding: 0 6px;
+    font-size: var(--text-small);
+  }
+  /* Options that still can't share one line ("Default (important steps)") go onto a second. */
+  .segmented {
+    flex-wrap: wrap;
+    border-radius: var(--radius-m);
+  }
+  .segmented__opt {
+    border-radius: var(--radius-s);
+  }
 }

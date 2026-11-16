@@ -131,6 +131,12 @@ describe('docs/21 round 3 (the rest)', () => {
 })
 
 describe('docs/21 round 3', () => {
+  it('Klip, the first agent, cannot be dragged; the others can', async () => {
+    const c = await mountPanel(snapshot({ sessions: [session(), session({ id: 'g2', name: 'Wisp', look: 'frost', primary: false })] }))
+    const tabs = [...c.querySelectorAll('.ghosttab')] as HTMLElement[]
+    expect(tabs[0]!.getAttribute('draggable')).toBe('false')
+    expect(tabs[1]!.getAttribute('draggable')).toBe('true')
+  })
   it('#2 the out-of-limit note never covers the setup screen', async () => {
     const c = await mountPanel(snapshot({ ...out, setup: { ...snapshot().setup, disclosureAccepted: false } }))
     expect(c.querySelector('.outnote')).toBeNull()
