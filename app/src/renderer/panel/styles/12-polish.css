@@ -584,3 +584,8 @@
 .sidechats__list {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* A routine picked from "/" that asks something first: its run box sits just above the message box. */
+.chat__runbox {
+  margin: 0 var(--space-4) var(--space-2);
+}

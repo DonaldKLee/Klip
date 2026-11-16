@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ApprovalRequest } from '@shared/ipc'
+import type { ActionFileView, ApprovalRequest } from '@shared/ipc'
 import { message, session, snapshot } from '../dev/fixture'
 import { click, installKirogo, press, render, type Mounted } from '../test/harness'
 import { Chat, sameRow, type MessageRowProps } from './Chat'
@@ -162,6 +162,48 @@ describe('composer and messages', () => {
     const steps = [{ id: 's1', text: 'Clicked “Amount”', state: 'done' as const }, { id: 's2', text: 'Typed 6 characters', state: 'doing' as const }]
     const c = await mount({ taskRunning: true, steps, messages: [message('user', 'go'), message('ghost', 'Working on', { streaming: true })] })
     expect(c.querySelector('.steplist')?.textContent).toContain('Typed 6 characters')
+  })
+})
+
+describe('the "/" menu', () => {
+  const routine = (over: Partial<ActionFileView> = {}): ActionFileView => ({ id: 'r1', fileName: 'r1.md', name: 'File receipts', line: 'Moves receipts into a folder', status: 'ready', error: null, desktop: 'look', lines: [], inputs: [], recipients: [], ...over })
+  const typeSlash = async (c: HTMLElement, text: string) => {
+    const box = c.querySelector('#task-input') as HTMLTextAreaElement
+    box.focus()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
+      box.setSelectionRange(text.length, text.length)
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    return box
+  }
+  const base = snapshot()
+  it('lists approved routines after the skills, and one that asks nothing runs at once', async () => {
+    k = installKirogo({ runActionFile: { ok: true } })
+    const snap = { actions: { ...base.actions, files: [routine(), routine({ id: 'r2', name: 'Draft', status: 'new' })] }, skills: { on: true, byAgent: { kiro: [{ name: 'pdf', description: 'Reads PDFs', source: 'user' }] } } }
+    const c = await mount({}, snap as never)
+    const box = await typeSlash(c, '/')
+    const rows = [...c.querySelectorAll('.skillmenu__list [role="option"]')].map((r) => r.textContent ?? '')
+    expect(rows.some((t) => t.includes('File receipts'))).toBe(true)
+    expect(rows.some((t) => t.includes('Draft'))).toBe(false)
+    const pick = [...c.querySelectorAll('.skillmenu__list [role="option"]')].find((r) => r.textContent?.includes('File receipts')) as HTMLElement
+    await act(async () => {
+      pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      pick.click()
+    })
+    expect(k.called('runActionFile')).toEqual([['r1', {}]])
+    expect(box.value).toBe('')
+    expect(k.called('sendPrompt')).toEqual([])
+  })
+  it('opens the run box for a routine that asks something first, and sends nothing until you run it', async () => {
+    const snap = { actions: { ...base.actions, files: [routine({ inputs: [{ name: 'month', question: 'Which month?', default: null }] })] } }
+    const c = await mount({}, snap as never)
+    await typeSlash(c, '/file')
+    await press(c.querySelector('#task-input')!, 'Enter')
+    expect(c.querySelector('.chat__runbox .arun')).not.toBeNull()
+    expect(c.querySelector('.chat__runbox')?.textContent).toContain('Which month?')
+    expect(k.called('runActionFile')).toEqual([])
+    expect(k.called('sendPrompt')).toEqual([])
   })
 })
 

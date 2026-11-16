@@ -63,7 +63,7 @@ Settings → Agent is **General**. It links to each agent's profile instead of r
 
 - **First-open tip:** a dismissible "Tip: ⌥Space opens Klip from any app", saved in the panel's local storage once dismissed.
 - **↑ in an empty quick bar** brings back the last 3 tasks of the target agent; ↓ goes forward; a footer hint "↑ last task" appears when there are any. Recall only fills the text box; sending is still the user's action.
-- **Saved actions in the quick bar "/" menu,** after skills, tagged "Run action". Picking one runs it or opens its question box (same rules as the **+** menu in `docs/17-actions.md`). The chat message box "/" menu still lists skills only.
+- **Saved actions in the quick bar "/" menu,** after skills, tagged "Run action". Picking one runs it or opens its question box (same rules as the **+** menu in `docs/17-actions.md`). The chat message box "/" menu lists them too (added in November 2026; see section 6).
 - **"What [agent] can do" card** in the empty chat: four rows (answer questions about your screen, do things in your apps, break down how something is built, watch and explain). Each switches to that tool or fills in an example; agents made from a template keep their own examples. No new power: it fills in or switches, it never sends.
 
 ## 4. Round 3: found on screen (10)
@@ -94,7 +94,7 @@ Closed in November 2026 (spec `ui-production-polish`, round 4 below):
 
 1. ~~The practice card still shows when out of limit.~~ It shows only while the agent has room (`Chat.test.tsx`).
 2. ~~Check the unchecked screens.~~ Every view was captured from the real app in dark and light at 860, 600 and 360 px, and the working, approval and setup states in the preview.
-3. **Chat "/" menu for actions:** still open. Decide whether it should list routines like the quick bar.
+3. ~~Chat "/" menu for actions.~~ The owner chose skills and routines. The chat's "/" menu now lists approved routines after the skills, as the quick bar does. A routine that asks something opens its run box above the message box (`Chat.test.tsx`).
 4. ~~Commit.~~ Done.
 
 ## 7. Round 4: spec 06, production polish
