@@ -259,6 +259,95 @@ describe('allow for this task', () => {
   })
 })
 
+describe('follow-up questions (D82)', () => {
+  type QA = { status: string; answer: string | null; choice: number | null }
+  const ask = (id: string, question = 'Which file should I use?', options = ['Receipt.pdf', 'Invoice.pdf']) =>
+    (c as unknown as { onQuestion(s: string, m: unknown): Promise<QA> }).onQuestion(sid, { type: 'question.ask', id, question, options })
+
+  it('shows the question in the chat with its options, and an option goes back into the task', async () => {
+    c.sendPrompt(sid, 'File the receipt')
+    const pending = ask('q1')
+    await flush()
+    expect(snap().question).toEqual({ id: 'q1', question: 'Which file should I use?', options: ['Receipt.pdf', 'Invoice.pdf'], late: false })
+    expect(snap().messages.at(-1)).toMatchObject({ role: 'ghost', text: 'Which file should I use?' })
+    c.answerQuestion(sid, 'q1', 1, null)
+    expect(await pending).toEqual({ status: 'answered', answer: 'Invoice.pdf', choice: 1 })
+    expect(snap().question).toBeNull()
+    expect(snap().messages.at(-1)).toMatchObject({ role: 'user', text: 'Invoice.pdf' })
+    expect(snap().taskRunning).toBe(true)
+    // Nothing was queued and no new turn started: the same task carries on.
+    expect(snap().queued).toEqual([])
+    expect(fake.turns).toHaveLength(1)
+  })
+
+  it('what the user types in the message box is their own answer', async () => {
+    c.sendPrompt(sid, 'File the receipt')
+    const pending = ask('q1')
+    await flush()
+    c.sendPrompt(sid, 'The one from Tuesday')
+    expect(await pending).toEqual({ status: 'answered', answer: 'The one from Tuesday', choice: null })
+    expect(snap().queued).toEqual([])
+  })
+
+  it('an option index out of range, a stray id or an empty answer does nothing', async () => {
+    c.sendPrompt(sid, 'File the receipt')
+    void ask('q1')
+    await flush()
+    c.answerQuestion(sid, 'q1', 5, null)
+    c.answerQuestion(sid, 'nope', 0, null)
+    c.answerQuestion(sid, 'q1', null, '   ')
+    expect(snap().question?.id).toBe('q1')
+    c.stop(sid)
+  })
+
+  it('Stop ends the question as stopped and takes it off the screen', async () => {
+    c.sendPrompt(sid, 'File the receipt')
+    const pending = ask('q1')
+    await flush()
+    c.stop(sid)
+    expect((await pending).status).toBe('stopped')
+    expect(snap().question).toBeNull()
+  })
+
+  it('outside a task the question is refused', async () => {
+    expect((await ask('q1')).status).toBe('stopped')
+    expect(snap().question).toBeNull()
+  })
+
+  it('a question the agent stopped waiting for stays, and its answer starts the next turn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      c.sendPrompt(sid, 'File the receipt')
+      const pending = ask('q1')
+      await vi.advanceTimersByTimeAsync(110_001)
+      expect((await pending).status).toBe('waiting')
+      fake.turn.h.onEnd({ outcome: 'ok' })
+      expect(snap().question?.late).toBe(true)
+      c.answerQuestion(sid, 'q1', 0, null)
+      expect(snap().question).toBeNull()
+      expect(fake.turns).toHaveLength(2)
+      expect(fake.turn.text).toContain('Receipt.pdf')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a new message instead of an answer clears a late question', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      c.sendPrompt(sid, 'File the receipt')
+      const pending = ask('q1')
+      await vi.advanceTimersByTimeAsync(110_001)
+      await pending
+      fake.turn.h.onEnd({ outcome: 'ok' })
+      c.sendPrompt(sid, 'Never mind, do something else')
+      expect(snap().question).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('stopping, queueing and pausing', () => {
   it('Stop ends the task and tells the CLI', () => {
     c.sendPrompt(sid, 'go')

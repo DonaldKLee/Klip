@@ -7,6 +7,7 @@ import type { LookId } from '@shared/ghosts'
 import type { ActivityItem, BackendId, ChatMessage, Point, SessionView } from '@shared/ipc'
 import { parsePersonality, type Personality } from '@shared/traits'
 import { Approvals } from './approvals'
+import { Questions } from './questions'
 import type { IdleWatch } from './idle'
 import { ClaudeBackend } from './backends/claude'
 import { CodexBackend } from './backends/codex'
@@ -138,12 +139,15 @@ export class Session {
   /** When the ghost last became idle; a fresh launch counts as becoming idle. */
   idleSince: number | null = Date.now()
   readonly approvals: Approvals
+  /** A follow-up question waiting for the user (D82). */
+  readonly questions: Questions
 
   constructor(
     public record: SessionRecord,
     onChange: () => void,
   ) {
     this.approvals = new Approvals(onChange)
+    this.questions = new Questions(onChange)
   }
 
   get id(): string {
@@ -200,6 +204,7 @@ export class Session {
       chatId: this.chatId,
       chats: this.chats.slice(0, LISTED_CHATS).map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt })),
       approval: this.approvals.current,
+      question: this.questions.current,
       taskRunning: this.task !== null,
       hasDesktop,
       unread: this.unread,
@@ -218,6 +223,7 @@ export class Session {
   dispose(): void {
     if (this.settleTimer) clearTimeout(this.settleTimer)
     this.approvals.cancelAll()
+    this.questions.cancel(true)
     this.backend?.dispose()
   }
 }

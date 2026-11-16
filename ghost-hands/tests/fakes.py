@@ -249,6 +249,14 @@ class FakeBridge:
         self.recipes = [*getattr(self, "recipes", []), recipe]
         return self.recipe_reply
 
+    question_reply: tuple = ("answered", "Yes", 0)
+
+    def question(self, question, options, timeout_s):
+        self.ensure_connected()
+        self.check_abort()
+        self.questions = [*getattr(self, "questions", []), (question, options)]
+        return self.question_reply
+
     permission_reply: tuple = (True, "")
 
     def mcp_permission(self, tool, tool_use_id, input_json, input_chars):

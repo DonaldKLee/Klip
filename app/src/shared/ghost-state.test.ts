@@ -27,6 +27,8 @@ const eventArb: fc.Arbitrary<GhostEvent> = fc.oneof(
   }),
   fc.record({ type: fc.constant('action.finished' as const), id: ids, ok: fc.boolean() }),
   fc.record({ type: fc.constant('approval.resolved' as const), id: ids, approved: fc.boolean() }),
+  fc.record({ type: fc.constant('question.asked' as const) }),
+  fc.record({ type: fc.constant('question.closed' as const), answered: fc.boolean() }),
   fc.constantFrom('user_key', 'user_mouse', 'stop_button').map((reason) => ({ type: 'aborted' as const, reason })),
   fc.constant({ type: 'settle' as const }),
 )
@@ -235,5 +237,18 @@ describe('a read made visible (D60)', () => {
         for (const st of run(events)) if (!st.taskActive) expect(st.scan).toBeNull()
       }),
     )
+  })
+})
+
+describe('follow-up questions (D82)', () => {
+  it('asks during a task, and thinks again once answered', () => {
+    let st = reduceGhost(reduceGhost(reduceGhost(INITIAL_GHOST, { type: 'backend.ready' }), { type: 'task.started' }), { type: 'question.asked' })
+    expect(st.status).toBe('asking')
+    st = reduceGhost(st, { type: 'question.closed', answered: true })
+    expect(st.status).toBe('thinking')
+  })
+  it('a question outside a task changes nothing', () => {
+    const idle = reduceGhost(INITIAL_GHOST, { type: 'backend.ready' })
+    expect(reduceGhost(idle, { type: 'question.asked' })).toEqual(idle)
   })
 })

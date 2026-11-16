@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
-import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage, type RecipeStatus } from '@shared/protocol'
+import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage, type QuestionStatus, type RecipeStatus } from '@shared/protocol'
 import type { BridgeEndpoint } from './ghost-hands'
 
 const HELLO_TIMEOUT_MS = 3000
@@ -29,6 +29,8 @@ export interface BridgeHandlers {
   onDoodle?(sessionId: string, doodle: Extract<InboundMessage, { type: 'doodle.update' }>['doodle']): void
   /** Claude Code's permission prompt for one of the user's MCP servers (D65). Absent: always denied. */
   onMcpPermission?(sessionId: string, msg: Extract<InboundMessage, { type: 'mcp.permission' }>): Promise<{ allow: boolean; reason: string }>
+  /** A follow-up question (D82); resolves when the user answers, the wait runs out, or the task stops. Absent: stopped. */
+  onQuestion?(sessionId: string, msg: Extract<InboundMessage, { type: 'question.ask' }>): Promise<{ status: QuestionStatus; answer: string | null; choice: number | null }>
   onInvalid(error: string): void
 }
 
@@ -215,6 +217,11 @@ export class BridgeServer {
           .then((r) => this.write(peer, { type: 'mcp.permission.decision', id: msg.id, allow: r.allow === true, reason: r.reason }))
           // Fail closed: any error while deciding is a denial.
           .catch(() => this.write(peer, { type: 'mcp.permission.decision', id: msg.id, allow: false, reason: 'Klip could not check this tool.' }))
+        return
+      case 'question.ask':
+        ;(this.handlers.onQuestion?.(sessionId, msg) ?? Promise.resolve({ status: 'stopped' as const, answer: null, choice: null }))
+          .then((r) => this.write(peer, { type: 'question.answer', id: msg.id, ...r }))
+          .catch(() => this.write(peer, { type: 'question.answer', id: msg.id, status: 'stopped', answer: null, choice: null }))
         return
     }
   }

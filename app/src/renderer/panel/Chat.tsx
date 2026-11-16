@@ -30,6 +30,7 @@ import { SetupSteps } from './SetupSteps'
 import { PlanCard } from './PlanCard'
 import { Receipt } from './Receipt'
 import { WaitingBanner } from '../shared/WaitingBanner'
+import { QuestionCard, answerPlaceholder } from '../shared/QuestionCard'
 import { waitingElsewhere } from '@shared/waiting'
 import { RemoteToggle, missingPermissions, remoteAndContinue, remoteOn } from '../shared/RemoteToggle'
 import { announcement } from '@shared/announce'
@@ -387,6 +388,7 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
       </div>
 
       {session.approval && <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} composerEmpty={shown.trim() === '' && att.files.length === 0} />}
+      {session.question && !session.approval && <QuestionCard sessionId={session.id} question={session.question} name={session.name} />}
       {waiting && <WaitingBanner waiting={waiting} onShow={(id) => void window.kirogo.selectGhost(id)} />}
       {snap.proactive.cards
         .filter((c) => c.helperId === session.id)
@@ -493,7 +495,7 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
           className="composer__input"
           rows={1}
           maxLength={4000}
-          placeholder={running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : mode === 'breakdown' ? `What should ${session.name} break down? Or just press Return for the whole screen` : mode === 'glance' ? `Ask ${session.name} about your screen` : mode === 'study' ? `What should ${session.name} learn from the next ${studySeconds} seconds?` : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
+          placeholder={session.question ? answerPlaceholder(session.name) : running ? `${session.name} is working. Add a next step` : dictation.listening ? 'Listening…' : mode === 'breakdown' ? `What should ${session.name} break down? Or just press Return for the whole screen` : mode === 'glance' ? `Ask ${session.name} about your screen` : mode === 'study' ? `What should ${session.name} learn from the next ${studySeconds} seconds?` : crew ? `Give ${session.name}’s team a task` : `Message ${session.name}`}
           value={shown}
           readOnly={dictation.listening}
           {...skillMenu.inputProps}

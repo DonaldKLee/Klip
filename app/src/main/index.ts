@@ -106,6 +106,7 @@ app.whenReady().then(async () => {
   handle('setRecipeEnabled', (_e, id, on) => c.proactive.setRecipeEnabled(id, on))
   handle('deleteRecipe', (_e, id) => c.proactive.deleteRecipe(id))
   handle('resolveRecipeCard', (_e, id, approved, auto) => c.resolveRecipeCard(id, approved, auto))
+  handle('answerQuestion', (_e, sessionId, id, choice, text) => c.answerQuestion(sessionId, id, choice, text))
   handle('installAgentHooks', (_e, agent) => c.prepareAgentHooks(agent))
   handle('confirmAgentHooks', (_e, id) => c.confirmAgentHooks(id))
   handle('removeAgentHooks', (_e, agent) => c.removeAgentHooks(agent))

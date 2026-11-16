@@ -180,6 +180,37 @@ describe('point requests (guide mode)', () => {
   })
 })
 
+describe('follow-up questions (D82)', () => {
+  const ask = (over: Record<string, unknown> = {}) => parseInbound({ type: 'question.ask', id: 'q1', question: 'Which file?', options: ['Receipt.pdf', 'Invoice.pdf'], ...over })
+  it('parses a question with two or three answers, trimmed', () => {
+    expect(ask()).toEqual({ ok: true, value: { type: 'question.ask', id: 'q1', question: 'Which file?', options: ['Receipt.pdf', 'Invoice.pdf'] } })
+    expect(ask({ question: '  Go on?  ', options: [' Yes ', 'No', 'Later'] })).toMatchObject({ ok: true, value: { question: 'Go on?', options: ['Yes', 'No', 'Later'] } })
+  })
+  it('rejects a question outside the limits, whole', () => {
+    for (const bad of [
+      { question: '' },
+      { question: '   ' },
+      { question: 'x'.repeat(301) },
+      { options: ['Only one'] },
+      { options: ['A', 'B', 'C', 'D'] },
+      { options: ['A', ''] },
+      { options: ['A', 'x'.repeat(81)] },
+      { options: ['Same', 'same'] },
+      { options: 'A, B' },
+      { options: ['A', 7] },
+    ]) expect(ask(bad).ok, JSON.stringify(bad)).toBe(false)
+  })
+  it('property: any options list that is not 2 or 3 distinct short strings is rejected', () => {
+    fc.assert(
+      fc.property(fc.array(fc.oneof(fc.string({ maxLength: 100 }), fc.integer(), fc.constant(null)), { maxLength: 6 }), (options) => {
+        const r = ask({ options })
+        const good = options.length >= 2 && options.length <= 3 && options.every((o) => typeof o === 'string' && o.trim() !== '' && o.length <= 80) && new Set(options.map((o) => String(o).trim().toLowerCase())).size === options.length
+        expect(r.ok).toBe(good)
+      }),
+    )
+  })
+})
+
 describe('bridge protocol examples', () => {
   it('parses a valid request line', () => {
     const r = parseLine(JSON.stringify(validRequest))

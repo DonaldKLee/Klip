@@ -114,6 +114,41 @@ def test_propose_recipe_checks_shape_and_reports_status():
     assert act.desktop.synthesized == []
 
 
+def test_ask_user_fails_closed_without_the_bridge():
+    act = Actuator(FakeDesktop(), FakeBridge(connected=False), sleep=lambda s: None, exclude_pids=set())
+    with pytest.raises(ToolError) as e:
+        act.ask_user("Which?", ["A", "B"])
+    assert e.value.code == ErrorCode.BRIDGE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    "question, options",
+    [("", ["A", "B"]), ("x" * 301, ["A", "B"]), ("Q?", ["A"]), ("Q?", ["A", "B", "C", "D"]), ("Q?", ["A", ""]), ("Q?", ["A", "a"]), ("Q?", ["A", "x" * 81]), ("Q?", "A,B"), (None, ["A", "B"])],
+)
+def test_ask_user_checks_its_arguments_before_asking(question, options):
+    bridge = FakeBridge()
+    act = Actuator(FakeDesktop(), bridge, sleep=lambda s: None, exclude_pids=set())
+    with pytest.raises(ToolError) as e:
+        act.ask_user(question, options)
+    assert e.value.code == ErrorCode.INVALID_ARGUMENT
+    assert getattr(bridge, "questions", []) == []
+
+
+def test_ask_user_reports_the_answer_waiting_or_stopped():
+    bridge = FakeBridge()
+    act = Actuator(FakeDesktop(), bridge, sleep=lambda s: None, exclude_pids=set())
+    assert json.loads(act.ask_user(" Which file? ", [" Receipt.pdf ", "Invoice.pdf"])) == {"status": "answered", "answer": "Yes", "choice": 0}
+    assert bridge.questions == [("Which file?", ["Receipt.pdf", "Invoice.pdf"])]
+    bridge.question_reply = ("waiting", None, None)
+    assert json.loads(act.ask_user("Which file?", ["A", "B"]))["status"] == "waiting"
+    bridge.question_reply = ("stopped", None, None)
+    with pytest.raises(ToolError) as e:
+        act.ask_user("Which file?", ["A", "B"])
+    assert e.value.code == ErrorCode.ABORTED
+    # Asking never synthesizes input.
+    assert act.desktop.synthesized == []
+
+
 # ---- phase D: meetings and calendar ------------------------------------------------
 
 

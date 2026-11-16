@@ -53,6 +53,19 @@ class FakeApp:
                     return
                 out = {"type": "recipe.response", "id": msg["id"], "ok": True, "status": "saved", "error": None}
                 conn.sendall((json.dumps(out) + "\n").encode())
+            elif msg["type"] == "question.ask":
+                if self.drop_after_request:
+                    conn.close()
+                    return
+                answers = {
+                    "pick": {"status": "answered", "answer": msg["options"][1], "choice": 1},
+                    "own": {"status": "answered", "answer": "my own words", "choice": None},
+                    "waiting": {"status": "waiting", "answer": None, "choice": None},
+                    # A sloppy app: an answer with a status that is not "answered" carries nothing.
+                    "sloppy": {"status": "maybe", "answer": "x", "choice": True},
+                }
+                out = {"type": "question.answer", "id": msg["id"], **answers[self.reply]}
+                conn.sendall((json.dumps(out) + "\n").encode())
             elif msg["type"] == "mcp.permission":
                 if self.drop_after_request:
                     conn.close()
@@ -145,6 +158,25 @@ def test_disconnect_during_recipe_card_fails_closed():
     app = FakeApp(drop_after_request=True)
     status, error = BridgeClient(app.path, TOKEN).recipe({"name": "x"}, 30)
     assert status != "saved"
+
+
+def test_question_round_trips_an_option_or_the_users_own_words():
+    app = FakeApp(reply="pick")
+    assert BridgeClient(app.path, TOKEN).question("Which one?", ["A", "B"], 5) == ("answered", "B", 1)
+    sent = [m for m in app.received if m["type"] == "question.ask"][0]
+    assert sent["question"] == "Which one?" and sent["options"] == ["A", "B"]
+    app = FakeApp(reply="own")
+    assert BridgeClient(app.path, TOKEN).question("Which one?", ["A", "B"], 5) == ("answered", "my own words", None)
+
+
+def test_question_waiting_and_a_bad_status_carry_no_answer():
+    assert BridgeClient(FakeApp(reply="waiting").path, TOKEN).question("Q?", ["A", "B"], 5) == ("waiting", None, None)
+    assert BridgeClient(FakeApp(reply="sloppy").path, TOKEN).question("Q?", ["A", "B"], 5) == ("stopped", None, None)
+
+
+def test_a_disconnect_while_asking_reads_as_stopped():
+    app = FakeApp(drop_after_request=True)
+    assert BridgeClient(app.path, TOKEN).question("Q?", ["A", "B"], 30)[0] == "stopped"
 
 
 def test_token_is_read_from_the_file_the_app_names(tmp_path):

@@ -207,6 +207,35 @@ describe('the "/" menu', () => {
   })
 })
 
+describe('a follow-up question (D82)', () => {
+  const q = { id: 'q1', question: 'Which file?', options: ['Receipt.pdf', 'Invoice.pdf', 'Both'], late: false }
+  it('shows the options as numbered buttons, and a click answers with that option once', async () => {
+    const c = await mount({ taskRunning: true, question: q, messages: [message('ghost', 'Which file?')] })
+    const buttons = [...c.querySelectorAll('.question__option')] as HTMLButtonElement[]
+    expect(buttons.map((b) => b.textContent)).toEqual(['1Receipt.pdf', '2Invoice.pdf', '3Both'])
+    await click(buttons[1]!)
+    expect(k.called('answerQuestion')).toEqual([['g1', 'q1', 1, null]])
+    expect(buttons.every((b) => b.disabled)).toBe(true)
+    await click(buttons[0]!)
+    expect(k.called('answerQuestion')).toHaveLength(1)
+  })
+  it('a number key picks an option while the card has focus', async () => {
+    const c = await mount({ taskRunning: true, question: q })
+    await press(c.querySelector('.question')!, '3')
+    expect(k.called('answerQuestion')).toEqual([['g1', 'q1', 2, null]])
+  })
+  it('the message box says it takes your own answer', async () => {
+    const c = await mount({ taskRunning: true, question: q })
+    expect((c.querySelector('#task-input') as HTMLTextAreaElement).placeholder).toContain('Answer Klip')
+    expect(c.querySelector('.question__other')?.textContent).toContain('type your own answer')
+  })
+  it('an approval card takes the place of the question while both wait', async () => {
+    const c = await mount({ taskRunning: true, question: q, approval: ask() })
+    expect(c.querySelector('.question')).toBeNull()
+    expect(c.querySelector('.approval')).not.toBeNull()
+  })
+})
+
 describe('message rows are memoized', () => {
   const fn = () => undefined
   const props = (m: ReturnType<typeof message>): MessageRowProps => ({ m, firstOfRun: false, sessionId: 'g1', name: 'Klip', look: 'mist', taskRunning: false, canRetry: false, isOffer: false, isLatestUser: false, isLatestReply: false, reading: false, onEdit: fn, onRemote: fn, onOpenHistory: fn })

@@ -55,6 +55,9 @@ export type GhostEvent =
   | { type: 'action.progress'; id: string; phase: 'moving' | 'acting' | 'scanning'; to: Point | null; durationMs: number | null; elapsedMs?: number; scan?: ScanState }
   | { type: 'action.finished'; id: string; ok: boolean }
   | { type: 'approval.resolved'; id: string; approved: boolean }
+  /** A follow-up question (D82) is on screen, and then answered or left for later. */
+  | { type: 'question.asked' }
+  | { type: 'question.closed'; answered: boolean }
   | { type: 'aborted'; reason: string }
   | { type: 'settle' }
 
@@ -164,6 +167,11 @@ export function reduceGhost(state: GhostState, event: GhostEvent): GhostState {
       return event.approved
         ? working(state, { status: 'thinking', message: 'Approved' })
         : working(state, { status: 'thinking', ...cleared, message: 'You declined. Rethinking.' })
+    case 'question.asked':
+      return working(state, { status: 'asking', ...cleared, message: 'Waiting for your answer' })
+    case 'question.closed':
+      if (state.status !== 'asking' || state.actionId !== null) return state
+      return working(state, { status: 'thinking', message: event.answered ? 'Got your answer' : 'Thinking' })
     case 'action.progress':
       if (event.id !== state.actionId) return state
       // A read in flight: the ghost sweeps the window being read. It keeps no cursor, so it never counts as possession.

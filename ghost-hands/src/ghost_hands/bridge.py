@@ -67,6 +67,7 @@ class Bridge(Protocol):
     def check_abort(self) -> None: ...
     def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]: ...
     def recipe(self, recipe: dict[str, Any], timeout_s: float) -> tuple[str, str]: ...
+    def question(self, question: str, options: list[str], timeout_s: float) -> tuple[str, str | None, int | None]: ...
     def mcp_permission(self, tool: str, tool_use_id: str | None, input_json: str, input_chars: int) -> tuple[bool, str]: ...
     @property
     def abort_event(self) -> threading.Event: ...
@@ -98,6 +99,7 @@ class BridgeClient:
         self._pending: dict[str, _Pending] = {}
         self._crew_pending: dict[str, _CrewPending] = {}
         self._recipe_pending: dict[str, _CrewPending] = {}
+        self._question_pending: dict[str, _CrewPending] = {}
         self._perm_pending: dict[str, _CrewPending] = {}
         self._abort = threading.Event()
         self._abort_reason = ""
@@ -147,9 +149,10 @@ class BridgeClient:
                 self._sock = None
             pending = list(self._pending.values())
             self._pending.clear()
-            crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values())
+            crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values()) + list(self._question_pending.values())
             self._crew_pending.clear()
             self._recipe_pending.clear()
+            self._question_pending.clear()
             self._perm_pending.clear()
         for c in crew:
             c.response = (False, None, "bridge disconnected")
@@ -203,7 +206,7 @@ class BridgeClient:
                 p.decision = Decision(False, "aborted")
                 p.event.set()
             with self._state_lock:
-                crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values())
+                crew = list(self._crew_pending.values()) + list(self._recipe_pending.values()) + list(self._perm_pending.values()) + list(self._question_pending.values())
             for c in crew:
                 c.response = (False, None, "the user stopped the task")
                 c.event.set()
@@ -223,6 +226,17 @@ class BridgeClient:
                 status, error = msg.get("status"), msg.get("error")
                 ok_status = status if status in ("saved", "declined", "expired", "refused", "invalid") else "refused"
                 waiting.response = (msg.get("ok") is True, ok_status, error if isinstance(error, str) else "")
+                waiting.event.set()
+        elif kind == "question.answer":
+            rid = msg.get("id")
+            with self._state_lock:
+                waiting = self._question_pending.get(rid) if isinstance(rid, str) else None
+            if waiting is not None:
+                status, answer, choice = msg.get("status"), msg.get("answer"), msg.get("choice")
+                ok_status = status if status in ("answered", "waiting", "stopped") else "stopped"
+                ok_answer = answer if isinstance(answer, str) and ok_status == "answered" else None
+                ok_choice = choice if isinstance(choice, int) and not isinstance(choice, bool) and ok_answer is not None else None
+                waiting.response = (ok_status == "answered", (ok_status, ok_answer, ok_choice), "")
                 waiting.event.set()
         elif kind == "mcp.permission.decision":
             rid = msg.get("id")
@@ -324,6 +338,29 @@ class BridgeClient:
         finally:
             with self._state_lock:
                 self._recipe_pending.pop(rid, None)
+
+    def question(self, question: str, options: list[str], timeout_s: float) -> tuple[str, str | None, int | None]:
+        """Ask the user a follow-up question in Klip's chat. Blocks until they answer, Klip says it
+        stopped waiting, or the task stops. Returns (status, answer, choice): answered, waiting or stopped."""
+        self._ensure_connected()
+        self.check_abort()
+        rid = uuid.uuid4().hex
+        waiting = _CrewPending()
+        with self._state_lock:
+            self._question_pending[rid] = waiting
+        try:
+            self._send({"type": "question.ask", "id": rid, "question": question, "options": options})
+            if not waiting.event.wait(timeout_s):
+                return "waiting", None, None
+            assert waiting.response is not None
+            _ok, data, _error = waiting.response
+            if isinstance(data, tuple) and len(data) == 3:
+                return data
+            # A disconnect or an abort answers with no data: the task is over.
+            return "stopped", None, None
+        finally:
+            with self._state_lock:
+                self._question_pending.pop(rid, None)
 
     def mcp_permission(self, tool: str, tool_use_id: str | None, input_json: str, input_chars: int) -> tuple[bool, str]:
         """Ask the app whether the agent may call one of the user's own MCP tools (Claude Code's
