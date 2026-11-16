@@ -292,6 +292,19 @@ export const CircleCheckIcon = () => (
   </svg>
 )
 
+export const ChatIcon = () => (
+  <svg {...base}>
+    <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V15h-.5A2.5 2.5 0 0 1 4 12.5z" transform="translate(.5 .5)" />
+  </svg>
+)
+
+export const ClockIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </svg>
+)
+
 export const WarnIcon = () => (
   <svg {...base}>
     <path d="M12 4.5l8.5 14.5h-17z" />

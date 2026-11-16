@@ -119,3 +119,34 @@ describe('the agent pressing Esc itself', () => {
     expect(isOwnEscape(done + OWN_ESCAPE_MS, done + OWN_ESCAPE_MS)).toBe(false)
   })
 })
+
+describe('Esc kept for another reason', () => {
+  it('stays registered after the lease is let go while it is wanted, and goes when it is not', () => {
+    const { state, key } = fakeEscape()
+    let keep = true
+    const lease = new DesktopLease(key, () => keep)
+    lease.take('a', () => {})
+    lease.release('a')
+    expect(state.registered).toBe(true)
+    keep = false
+    lease.settle()
+    expect(state.registered).toBe(false)
+    expect(lease.escapeRegistered).toBe(false)
+  })
+
+  it('settle never drops Esc while someone holds the lease', () => {
+    const { state, key } = fakeEscape()
+    const lease = new DesktopLease(key)
+    lease.take('a', () => {})
+    lease.settle()
+    expect(state.registered).toBe(true)
+  })
+
+  it('register works with no holder (paused, or marks on screen)', () => {
+    const { state, key } = fakeEscape()
+    const lease = new DesktopLease(key, () => true)
+    expect(lease.register(() => {})).toBe(true)
+    expect(lease.holder).toBeNull()
+    expect(state.registered).toBe(true)
+  })
+})

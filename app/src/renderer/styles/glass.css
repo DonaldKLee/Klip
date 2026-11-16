@@ -12,8 +12,6 @@
 :root {
   --tint: #c9b8fb;
 
-  --radius-s: 10px;
-  --radius-m: 20px;
 
   --surface-0: color-mix(in srgb, var(--tint) 7%, rgb(22 22 27 / 0.74));
   --surface-1: rgb(255 255 255 / 0.065);

@@ -1,0 +1,711 @@
+/* ---- The routine editor ---- */
+
+.reditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+.reditor__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.reditor__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.reditor__back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.reditor__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reditor__add {
+  flex: none;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-caption);
+}
+
+.reditor__loading {
+  flex: 1;
+}
+
+.reditor__status {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.reditor__status[data-bad] {
+  color: var(--danger-text);
+}
+
+.reditor__status .linkbtn {
+  margin-left: var(--space-2);
+}
+
+.reditor__what {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.reditor__what summary {
+  cursor: pointer;
+}
+
+.reditor__what ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.reditor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+/* Colors drawn on a copy of the text behind a see-through textarea: both wrap the same way. */
+.mded {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+  overflow: hidden;
+}
+
+.mded__behind,
+.mded__input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-3);
+  border: 0;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.mded__behind {
+  overflow: hidden;
+  color: var(--text-1);
+  pointer-events: none;
+}
+
+.mded__input {
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text-1);
+  outline: none;
+}
+
+.mded__input::selection {
+  background: var(--accent-soft);
+}
+
+.mded:focus-within {
+  box-shadow: var(--rim), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.mded__line {
+  min-height: 1.55em;
+}
+
+.mded__line[data-k='rule'],
+.mded__line[data-k='comment'],
+.mded__line[data-k='fence'] {
+  color: var(--text-3);
+}
+
+.mded__line[data-k='h2'] {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.mded__line[data-k='bullet'] {
+  color: var(--text-1);
+}
+
+.mded__key {
+  color: var(--accent-text);
+}
+
+.mded__line[data-bad] {
+  border-radius: var(--radius-s);
+  background: var(--danger-soft);
+  box-shadow: inset 2px 0 0 var(--danger-text);
+}
+
+/* ---- A routine's run, on a screen of its own ---- */
+
+.rrun {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+.rrun__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.rrun__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.rrun__back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rrun__who {
+  flex: 1;
+  min-width: 0;
+}
+
+.rrun__title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rrun__sub {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.rrun__body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3) 0;
+  overflow-y: auto;
+}
+
+.rrun__body .message__prose {
+  max-width: none;
+  padding-left: 0;
+}
+
+.rrun__wait,
+.rrun__note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.fineprint {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+.fineprint p {
+  margin: 0;
+}
+
+.message__offer {
+  margin-top: var(--space-2);
+}
+
+.rrow__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+.reditor__delete {
+  margin-left: auto;
+}
+
+/* ---- Actions: saved tasks you run with one click ---- */
+
+.actions {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-6);
+}
+
+.actions .routines__top .btn svg,
+.rrow__actions .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.astart {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.astart__lede {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.astart__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.astart__item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.astart__item:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.astart__title {
+  font-weight: var(--weight-semibold);
+}
+
+.astart__line {
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.rrow[data-status='ready'] .rrow__when {
+  color: var(--observe-text);
+}
+
+.rrow__run {
+  grid-column: 1 / -1;
+}
+
+.areview {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-size: var(--text-small);
+}
+
+.aeditor__delete {
+  margin-right: auto;
+}
+
+.rrun__controls {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.rrun__controls .btn svg,
+.rrun__wait svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rrun__steps {
+  margin-top: var(--space-3);
+}
+
+.rrun[data-paused] .rrun__wait {
+  color: var(--possess-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .astart__item {
+    transition: none;
+  }
+}
+
+/* The "/" skills menu floats just above the composer, as wide as it, and never taller than the room above it. */
+.composer {
+  position: relative;
+}
+
+.composer > .skillmenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 6;
+}
+
+.composer > .skillmenu .skillmenu__list {
+  max-height: min(calc(var(--skillmenu-row) * 8), calc(100vh - 220px));
+}
+
+/* ---- Settings → Connections (D65) ---- */
+
+.conn {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.conn__warn {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.conn__empty {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.conn__bar,
+.conn__links,
+.conn__toolhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.conn__row {
+  flex-wrap: wrap;
+}
+
+.conn__links {
+  flex-basis: 100%;
+  gap: var(--space-3);
+}
+
+.conn__toolhead {
+  justify-content: space-between;
+}
+
+.conn__cmd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+}
+
+.conn__form textarea {
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  resize: vertical;
+}
+
+.conn__form .field__row input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.conn__addenv {
+  justify-self: start;
+}
+
+.conn__tools {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conn__toollist {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn__tool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.conn__toolname {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.conn__imports {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conn__imports .linkbtn {
+  justify-self: start;
+}
+
+/* Settings that depend on a switch above them: dimmed while it is off, so On here never reads as live. */
+.dependent[data-off] > .ilist,
+.dependent[data-off] > .ihead {
+  opacity: 0.55;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.dependent[data-off] > .ilist:hover,
+.dependent[data-off] > .ilist:focus-within {
+  opacity: 0.85;
+}
+.dependent__note {
+  margin: var(--space-2) 0 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+/* ---- Action editor: the form ---- */
+.aform {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: var(--space-4);
+  min-height: 0;
+  margin: 0 calc(var(--space-2) * -1);
+  padding: var(--space-2) var(--space-2) var(--space-5);
+  overflow-y: auto;
+  /* Fields scroll under the footer softly, instead of stopping at a hard cut. */
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--space-5)), transparent);
+}
+.aform__field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.aform__label {
+  padding: 0;
+  color: var(--text-1);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+.aform__note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+.aform__input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+  resize: vertical;
+}
+.aform__input:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--tint) 60%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.aform__input::placeholder {
+  color: var(--text-3);
+}
+.aform__questions {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aform__question {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.aform__remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.aform__remove:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+.aform__remove svg {
+  width: 14px;
+  height: 14px;
+}
+.aform__add {
+  justify-self: start;
+  margin-top: var(--space-1);
+}
+.aform__add svg {
+  width: 14px;
+  height: 14px;
+}
+.aform__switch {
+  padding: var(--space-3);
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+  box-shadow: var(--rim);
+}
+.aform__more summary {
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.aform__more-body {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+.aeditor__mode {
+  flex: none;
+  font-size: var(--text-small);
+}
+
+/* ---- Identity strip + the out-of-limit note under it ---- */
+.whobox {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.whobox .who {
+  margin-bottom: 0;
+}
+.whobox:has(.outnote) .who {
+  margin-bottom: 0;
+}
+.whobox > :last-child {
+  margin-bottom: var(--space-2);
+}
+.outnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--possess-text) 14%, transparent);
+  color: var(--text-1);
+  font-size: var(--text-small);
+}
+.outnote__text {
+  flex: 1 1 240px;
+  margin: 0;
+}
+@media (min-width: 680px) {
+  .whobox {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  /* The strip's own wide-layout placement is for the panel grid, not this box. */
+  .whobox .who {
+    grid-column: auto;
+    grid-row: auto;
+    margin-top: 0;
+  }
+}
+
+/* ---- "Learn more": the details behind a one-line help ---- */
+.learnmore {
+  margin-top: var(--space-1);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+.learnmore summary {
+  width: fit-content;
+  color: var(--accent-text);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.learnmore p {
+  margin: var(--space-1) 0 0;
+  line-height: var(--leading-body);
+}
+.fineprint__points {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ilist > li > .learnmore {
+  padding: 0 0 var(--space-3);
+}
+

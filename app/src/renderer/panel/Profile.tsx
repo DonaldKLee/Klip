@@ -84,7 +84,7 @@ export function Profile({ snap, session, onOpenLocal }: { snap: AppSnapshot | nu
   return (
     <div className="profile">
       <section className="profile__hero" aria-label="Name">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={96} float badge={false} mood={moodOf(snap, session, now)} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={56} float badge={false} mood={moodOf(snap, session, now)} />
         <label className="profile__name">
           <span className="sr-only">Name</span>
           <input

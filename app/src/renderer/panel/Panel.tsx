@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { WORKING } from '@shared/ghost-state'
 import { closeConfirmText } from '@shared/chats'
+import { draftKey } from '@shared/drafts'
 import { moveItem } from '@shared/ghosts'
 import type { AppSnapshot, HabitDraft, SessionView } from '@shared/ipc'
 import { template } from '@shared/templates'
@@ -9,14 +10,16 @@ import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
 import { formatAccelerator } from '../shared/describe'
 import { KlipLogo } from '../shared/KlipLogo'
 import { RemoteNotice } from '../shared/RemoteNotice'
-import { ActionsIcon, BackIcon, ChevronIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
+import { ActionsIcon, BackIcon, ChatIcon, ChevronIcon, ClockIcon, CloseIcon, CrewIcon, CursorIcon, EyeIcon, EyeOffIcon, GearIcon, HangerIcon, PlusIcon } from '../shared/icons'
 import { useSnapshot } from '../shared/useSnapshot'
+import { usePruneDrafts } from '../shared/useDraft'
 import { moodOf, useNow, windowOf } from '../shared/useMood'
 import { describeUse, leftOf, liveUse, lowBatteryText, whenFull, type Mood, type UsageWindow } from '@shared/usage'
 import { useTint } from '../shared/useTint'
 import { isReady } from '../shared/setup'
 import { agentName, isOut, roomyAlternative } from '../shared/agent'
 import { Chat } from './Chat'
+import { History } from './History'
 import { SideChats } from './ChatBar'
 import { Profile } from './Profile'
 import { NewHelper } from './NewHelper'
@@ -33,6 +36,7 @@ import { Wardrobe } from './Wardrobe'
 /** Chat is home. The other views open from the sidebar (or the header when narrow) and come back with Back or Esc. */
 const VIEWS = [
   { id: 'actions', label: UI_NAMES.routines, Icon: ActionsIcon },
+  { id: 'history', label: 'History', Icon: ClockIcon },
   { id: 'style', label: 'Style', Icon: HangerIcon },
   { id: 'settings', label: 'Settings', Icon: GearIcon },
 ] as const
@@ -59,9 +63,36 @@ function useRovingKeys<T extends string>(ids: readonly T[], current: T, onMove: 
   }
 }
 
+/** The panel has a sidebar from this width up (the one breakpoint in the stylesheets). */
+function useWide(): boolean {
+  const query = '(min-width: 680px)'
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
 export function Panel() {
   const snap = useSnapshot()
+  // Saved drafts for chats that no longer exist are dropped.
+  const liveDraftKeys = useMemo(() => (snap ? new Set(snap.sessions.flatMap((x) => x.chats.map((c) => draftKey(x.id, c.id)))) : null), [snap])
+  usePruneDrafts(liveDraftKeys)
   const [view, setView] = useState<ViewId>('chat')
+  // The practice finale shows only in the run that went through setup, and until the user picks.
+  const [sawSetup, setSawSetup] = useState(false)
+  const [finaleSeen, setFinaleSeen] = useState(false)
+  useEffect(() => {
+    if (snap && !snap.setup.checking && !isReady(snap)) setSawSetup(true)
+  }, [snap])
+  // The task History opens expanded, when it was reached from a receipt.
+  const [historyTask, setHistoryTask] = useState<string | null>(null)
+  useEffect(() => {
+    if (view !== 'history') setHistoryTask(null)
+  }, [view])
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)
   // The routine being edited: a file's id, null for a new one. Only meaningful in the routine view.
   const [editing, setEditing] = useState<string | null>(null)
@@ -163,6 +194,7 @@ export function Panel() {
     return () => window.removeEventListener('keydown', onKey)
   }, [view, settingsPage, backTo])
 
+  const wide = useWide()
   const session = snap?.sessions.find((s) => s.id === snap.selectedId) ?? snap?.sessions[0] ?? null
   const current = view === 'ghost' && session ? { label: session.name } : view === 'new' || view === 'shortcuts' || EDITORS.has(view) ? { label: OTHER_TITLES[view as keyof typeof OTHER_TITLES] } : VIEWS.find((v) => v.id === view)
   const fresh = Boolean(snap?.wardrobe.fresh)
@@ -175,6 +207,8 @@ export function Panel() {
   // Out of its limit: a task can't start, so the strip says so instead of "Ready", and offers an agent app with room.
   // Only once setup is done: during setup the steps are what matters.
   const out = snap && session && isReady(snap) ? isOut(snap, agentNow, now) : false
+  // How much of the limit is left, whole percent; null when the agent app does not say.
+  const leftPct = shown ? Math.max(0, Math.round(100 - liveUse(shown, now))) : null
   const outWhen = out && shown ? whenFull(shown, now) : null
   const outAgent = out && snap && session ? agentName(snap, session) : null
   const alternative = out && snap ? roomyAlternative(snap, agentNow, now) : null
@@ -183,7 +217,7 @@ export function Panel() {
   return (
     <div className="panel" data-view={view}>
       <header className="panel__header">
-        {EDITORS.has(view) ? (
+        {EDITORS.has(view) || (wide && current && VIEWS.some((v) => v.id === view) && !(view === 'settings' && settingsPage)) ? (
           // The editors have their own Back, which asks before throwing away unsaved text. A second
           // one up here skipped that question.
           <span className="panel__view-title">{current?.label}</span>
@@ -245,6 +279,10 @@ export function Panel() {
         {session && view === 'chat' && <SideChats session={session} onOpen={() => setView('chat')} />}
         {snap && (
           <nav className="sidenav" aria-label="Klip views">
+            <button type="button" className="sidenav__item" aria-current={view === 'chat' ? 'page' : undefined} onClick={() => { setSettingsPage(null); setView('chat') }}>
+              <ChatIcon />
+              <span className="sidenav__label">Chat</span>
+            </button>
             {VIEWS.map(({ id, label, Icon }) => (
               <button key={id} type="button" className="sidenav__item" aria-current={view === id ? 'page' : undefined} onClick={() => {
                 setSettingsPage(null)
@@ -252,33 +290,29 @@ export function Panel() {
               }}>
                 <Icon />
                 <span className="sidenav__label">{label}</span>
-                {id === 'style' && fresh && <span className="sidenav__badge">New</span>}
+                {id === 'style' && fresh && <span className="sidenav__dot" role="img" aria-label="New style unlocked" />}
               </button>
             ))}
-            <button type="button" className="sidenav__item" aria-pressed={snap.allHidden} title={hideTitle(snap)} onClick={() => void window.kirogo.setAllHidden(!snap.allHidden)}>
-              {snap.allHidden ? <EyeOffIcon /> : <EyeIcon />}
-              <span className="sidenav__label">{snap.allHidden ? 'Show on desktop' : 'Hide from desktop'}</span>
-            </button>
           </nav>
         )}
       </aside>
 
-      {session && view === 'chat' && (
+      {session && view === 'chat' && (!snap || isReady(snap) || session.taskRunning) && (
         <div className="whobox">
         <button type="button" className="who" onClick={() => setView('ghost')} title={whoLine(session, snap ? agentName(snap, session) : null) || undefined} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${shown ? ` ${describeUse(shown, now)}` : ''} Edit ${session.name}`}>
+          <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={28} badge={false} />
           <span className="who__text">
             <span className="who__line">
               <span className="who__name">{session.name}</span>
             </span>
-            <span className="who__status" data-status={out && session.ghost.status === 'idle' ? 'out' : session.ghost.status} aria-live="polite">
+            <span className="who__status" data-status={out && session.ghost.status === 'idle' ? 'out' : leftPct !== null && leftPct < 10 && !session.taskRunning && session.ghost.status === 'idle' ? 'low' : session.ghost.status} aria-live="polite">
               <span className="who__dot" aria-hidden="true" />
               {/* Plain facts only. The mood (bored, napping) lives on the mascot's face, not in words that read like an error. */}
-              <span className="who__status-text">{session.taskRunning ? session.ghost.message : out && session.ghost.status === 'idle' ? `Out of ${outAgent ?? 'agent'} limit` : STATUS_LABELS[session.ghost.status]}</span>
+              <span className="who__status-text">{session.taskRunning ? session.ghost.message : out && session.ghost.status === 'idle' ? `Out of ${outAgent ?? 'agent'} limit` : leftPct !== null && leftPct < 10 && session.ghost.status === 'idle' ? 'Running low' : STATUS_LABELS[session.ghost.status]}</span>
               {shown && !out && (
                 <span className="who__chip who__chip--energy" data-mood={mood ?? undefined}>
                   <span className="energy" style={{ '--left': `${Math.max(0, 100 - liveUse(shown, now))}%` } as React.CSSProperties} aria-hidden="true" />
-                  {Math.max(0, Math.round(100 - liveUse(shown, now)))}% of limit left
-                  {low && <span className="who__chip-next">{low}</span>}
+                  <span aria-hidden="true">{Math.max(0, Math.round(100 - liveUse(shown, now)))}%</span>
                   <UsageTip shown={shown} others={others} now={now} low={low} />
                 </span>
               )}
@@ -312,7 +346,8 @@ export function Panel() {
       )}
 
       <main ref={bodyRef} className="panel__body" aria-label={current?.label ?? 'Chat'}>
-        {view === 'chat' && <Chat snap={snap} session={session} onOpenSettings={() => setView('settings')} />}
+        {view === 'chat' && <Chat snap={snap} session={session} seen={{ sawSetup, finaleSeen }} onFinaleDone={() => setFinaleSeen(true)} onOpenHistory={(taskId) => { setHistoryTask(taskId); setView('history') }} />}
+        {view === 'history' && <History snap={snap} focusTask={historyTask} onGoChat={() => setView('chat')} />}
         {view === 'ghost' && <Profile snap={snap} session={session} onOpenLocal={() => { setSettingsPage('local'); setView('settings') }} />}
         {view === 'style' && <Wardrobe snap={snap} session={session} />}
         {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
@@ -440,11 +475,15 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
     setOver(null)
   }
 
+  // The confirm stays until answered. Picking another agent cancels it.
   useEffect(() => {
-    if (!confirmClose) return
-    const t = setTimeout(() => setConfirmClose(null), 3000)
-    return () => clearTimeout(t)
-  }, [confirmClose])
+    setConfirmClose((id) => (id && id === snap.selectedId ? id : null))
+  }, [snap.selectedId])
+  const closing = snap.sessions.find((x) => x.id === confirmClose) ?? null
+  const cancelBtn = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (closing) cancelBtn.current?.focus()
+  }, [closing?.id])
 
   return (
     <div className="switcher">
@@ -481,15 +520,34 @@ function GhostSwitcher({ snap, now, adding, onNew, onPick }: { snap: AppSnapshot
             refCb={(el) => {
               refs.current[s.id] = el
             }}
-            onClose={() => {
-              if (confirmClose === s.id) {
-                setConfirmClose(null)
-                void window.kirogo.closeGhost(s.id)
-              } else setConfirmClose(s.id)
-            }}
+            onClose={() => setConfirmClose(s.id)}
           />
         ))}
       </div>
+      {closing && (
+        <div
+          className="switcher__confirm"
+          role="alertdialog"
+          aria-labelledby="close-q"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return
+            e.preventDefault()
+            e.stopPropagation()
+            setConfirmClose(null)
+            refs.current[closing.id]?.focus()
+          }}
+        >
+          <p id="close-q" className="switcher__confirm-text">{closeConfirmText(closing.chats)}</p>
+          <div className="switcher__confirm-actions">
+            <button ref={cancelBtn} type="button" className="btn btn--secondary btn--small" onClick={() => { setConfirmClose(null); refs.current[closing.id]?.focus() }}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn--danger btn--small" onClick={() => { setConfirmClose(null); void window.kirogo.closeGhost(closing.id) }}>
+              Close agent
+            </button>
+          </div>
+        </div>
+      )}
       <button
         type="button"
         className="switcher__add"
@@ -541,8 +599,8 @@ function GhostTab({ session: s, selected, index, agent, mood, closable, confirmi
         {s.hidden ? <EyeOffIcon /> : <EyeIcon />}
       </button>
       {selected && closable && (
-        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={confirming ? closeConfirmText(s.chats) : `Close ${s.name}`}>
-          {confirming ? closeConfirmText(s.chats) : <CloseIcon />}
+        <button type="button" className="ghosttab__close" data-confirm={confirming || undefined} onClick={onClose} aria-label={`Close ${s.name}`} aria-haspopup="dialog">
+          <CloseIcon />
         </button>
       )}
     </div>

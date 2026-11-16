@@ -1,6 +1,6 @@
 /** Locating and launching the ghost-hands MCP server. */
 
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -70,6 +70,46 @@ export function probe(uv: string, prompt: keyof Permissions | boolean = false): 
       } catch {
         reject(new Error('ghost-hands returned an unreadable status.'))
       }
+    })
+  })
+}
+
+/**
+ * Build ghost-hands' Python environment with `uv sync`, one line of its output at a time, so the
+ * first launch can show progress. An environment that is up to date prints little and returns at once.
+ * Resolves with the last lines of output on failure (the caller redacts them before anyone sees them).
+ */
+export function prepareEnvironment(uv: string, onLine: (line: string) => void, timeoutMs = 300_000): Promise<{ ok: true } | { ok: false; output: string }> {
+  return new Promise((resolvePromise) => {
+    const tail: string[] = []
+    let rest = ''
+    const take = (line: string) => {
+      tail.push(line)
+      if (tail.length > 40) tail.shift()
+      onLine(line)
+    }
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(uv, ['sync', '--directory', ghostHandsDir()], { env: childEnv(pythonEnv()), stdio: ['ignore', 'ignore', 'pipe'] })
+    } catch (err) {
+      resolvePromise({ ok: false, output: err instanceof Error ? err.message : String(err) })
+      return
+    }
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
+    child.stderr?.on('data', (chunk: Buffer) => {
+      rest += chunk.toString('utf8')
+      const lines = rest.split(/\r?\n/)
+      rest = lines.pop() ?? ''
+      for (const l of lines) if (l.trim()) take(l)
+    })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      resolvePromise({ ok: false, output: err.message })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (rest.trim()) take(rest)
+      resolvePromise(code === 0 ? { ok: true } : { ok: false, output: tail.join('\n') })
     })
   })
 }

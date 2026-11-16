@@ -1,7 +1,7 @@
 /**
  * The desktop overlay: one actor per ghost on the desktop, each with its status caption,
- * approval bubble, and the effects that show its actions. Only the main ghost is out by
- * default, resting in a bottom corner, unlabeled, so it stays out of the way.
+ * approval bubble, and the effects that show its actions. Every visible agent rests in its
+ * own slot in a bottom corner, unlabeled, so it stays out of the way.
  *
  * The window is click-through. Forwarded mouse moves tell us when the pointer is over
  * something we drew ([data-hit]); only then does the window accept clicks.
@@ -253,10 +253,11 @@ export function Overlay() {
   // and the agents only blink now and then, so a resting overlay costs almost no frames.
   const [over, setOver] = useState(false)
   const shown = snap ? snap.sessions.filter((s) => onDesktop(s, snap.allHidden, snap.proactive.nudge?.helperId)) : []
-  const busy = Boolean(snap) && (snap!.paused || Boolean(snap!.proactive.nudge) || Boolean(snap!.proactive.cue) || shown.some((s) => s.taskRunning || s.approval || (s.ghost.status !== 'idle' && s.ghost.status !== 'offline') || s.ghost.scan))
+  // Marks on screen count as activity: the calm overlay pauses animations, and a stroke paused at its first frame is invisible.
+  const busy = Boolean(snap) && (snap!.paused || Boolean(snap!.doodle) || Boolean(snap!.proactive.nudge) || Boolean(snap!.proactive.cue) || shown.some((s) => s.taskRunning || s.approval || (s.ghost.status !== 'idle' && s.ghost.status !== 'offline') || s.ghost.scan))
   const voice = Boolean(snap?.voice && snap.voice.state !== 'idle')
   const lastTouch = Math.max(0, ...Object.values(touched))
-  const activity = `${shown.map((s) => `${s.id}:${s.ghost.status}:${s.home.x},${s.home.y}:${s.hidden}`).join('|')}|${snap?.allHidden}|${snap?.peekEdge}|${lastTouch}`
+  const activity = `${shown.map((s) => `${s.id}:${s.ghost.status}:${s.home.x},${s.home.y}:${s.hidden}`).join('|')}|${snap?.allHidden}|${snap?.peekEdge}|${snap?.doodle?.windowId ?? ""}|${lastTouch}`
   const lastActive = useRef(Date.now())
   const [calm, setCalm] = useState(false)
   useEffect(() => {
@@ -456,6 +457,7 @@ function ControlTint({ session, quickKey }: { session: SessionView; quickKey: st
             <kbd>{formatAccelerator(quickKey)}</kbd> to add a next step
           </p>
         ) : null}
+        {session.taskAllowed.length > 0 && <p className="control__sub">{session.taskAllowed[0]!.label}{session.taskAllowed.length > 1 ? ` (+${session.taskAllowed.length - 1})` : ''}</p>}
       </div>
     </div>
   )

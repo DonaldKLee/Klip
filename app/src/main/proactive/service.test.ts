@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SensorSample } from '@shared/activity'
 import type { WipeReason } from '@shared/privacy'
 import { BUILTIN_RECIPES } from '@shared/builtin-recipes'
@@ -12,6 +12,9 @@ import type { SensorConfig, SensorSource } from './sensor-host'
 import { DETAILS_MS, ProactiveService, type ProactiveStore } from './service'
 import { RoutineFiles, type RoutineFs } from '../routine-files'
 import { formatRoutineFile, templateFile } from '@shared/routine-file'
+
+// These tests drive a whole service through hours of fake time. Under a full parallel run they take about the default limit, so give them room.
+vi.setConfig({ testTimeout: 30_000 })
 
 // 10:00 on a weekday, local time: outside the default quiet hours (22:00 to 08:00).
 const T0 = new Date(2026, 10, 2, 10, 0, 0).getTime()
@@ -580,7 +583,8 @@ describe('proactive service', () => {
       }),
       { numRuns: 40 },
     )
-  })
+    // 40 runs of a full service take about 5 s on a busy machine, which is this test's default limit.
+  }, 30_000)
 })
 
 function dummyDeps(store: ProactiveStore, now: () => number) {

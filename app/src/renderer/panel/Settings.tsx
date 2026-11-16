@@ -23,6 +23,7 @@ import { localAgentFor, pickModel, suitability } from '@shared/local-models'
 import { Connections } from './Connections'
 import { BoltIcon, ChevronIcon, ChipIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
 import { KlipLogo } from '../shared/KlipLogo'
+import { DISCLOSURE } from '@shared/privacy'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
@@ -751,17 +752,17 @@ function DataPage({ session, snap, onOpenLocal }: { session: SessionView | null;
       <ul className="ilist">
         <li className="irow irow--fact">
           <span className="irow__label">Stays on this Mac</span>
-          <span className="irow__help">Chats and a log of agents’ actions. Typed text is logged only as a character count.</span>
+          <span className="irow__help">{DISCLOSURE.staysHere}</span>
         </li>
         <li className="irow irow--fact">
           <span className="irow__label">Sent to your AI app</span>
-          <span className="irow__help">What an agent reads when it looks: the text and controls on your screen, and pages and documents it reads. An image of your screen goes only after you say yes, once per task. Your AI app sends it on to its company.{' '}
+          <span className="irow__help">{DISCLOSURE.sent} Pages and documents an agent reads go too. {DISCLOSURE.sentAfterYes} Your AI app sends it on to its company.{' '}
             {usable.length > 0 ? `Private work runs on ${usable[0]!.name}, on this Mac, and never leaves it.` : <GetLocalModelLink onOpen={onOpenLocal}>Get a local model, so it never leaves your Mac</GetLocalModelLink>}
           </span>
         </li>
         <li className="irow irow--fact">
-          <span className="irow__label">Never saved</span>
-          <span className="irow__help">Screenshots, and anything proactive mode notices.</span>
+          <span className="irow__label">Never read or saved</span>
+          <span className="irow__help">{DISCLOSURE.neverRead} Screenshots, and anything proactive mode notices, are never saved.</span>
         </li>
       </ul>
       <ul className="ilist">

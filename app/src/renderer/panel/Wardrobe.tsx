@@ -51,7 +51,7 @@ export function Wardrobe({ snap, session }: { snap: AppSnapshot | null; session:
   return (
     <div className="wardrobe">
       <section className="wardrobe__stage" aria-label="Current look">
-        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={104} float badge={false} />
+        <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={56} float badge={false} />
         <div className="bank">
           <p className="bank__balance">
             <span>

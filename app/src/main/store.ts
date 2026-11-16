@@ -8,7 +8,9 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ActivityItem, BackendId, ChatMessage, NoteRef } from '@shared/ipc'
+import { HISTORY_KEEP_DAYS, HISTORY_KEEP_ROWS, type HistoryFilter } from '@shared/history'
 import { isNoteFileName, isSafeId } from '@shared/notes'
+import { parseReceipt, type TaskReceipt } from '@shared/receipt'
 
 const KEEP = 300
 
@@ -25,6 +27,20 @@ export interface ChatRecord {
   /** The agent CLI that holds this chat's context, and its id for the conversation. */
   agent: BackendId | null
   resume: string | null
+}
+
+/** A finished task, for History. The receipt holds the steps; nothing typed is ever in it. */
+export interface TaskRow {
+  id: string
+  sessionId: string
+  chatId: string | null
+  title: string
+  startedAt: number
+  endedAt: number
+  outcome: string
+  /** Declined, expired and blocked steps, so History can filter on them. */
+  skipped: number
+  receipt: TaskReceipt
 }
 
 export class Store {
@@ -97,6 +113,23 @@ export class Store {
         BEGIN;
         ALTER TABLE messages ADD COLUMN note TEXT;
         UPDATE meta SET value = '6' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
+    // v7: a finished task's receipt on its chat message, and a table of finished tasks for History.
+    // Only receipts (summaries, counts, step text built from audit rows): never typed text.
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 7) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages ADD COLUMN receipt TEXT;
+        CREATE TABLE IF NOT EXISTS tasks (
+          id TEXT PRIMARY KEY, session_id TEXT NOT NULL, chat_id TEXT, title TEXT NOT NULL,
+          started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, outcome TEXT NOT NULL,
+          skipped INTEGER NOT NULL DEFAULT 0, receipt TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS tasks_started ON tasks (started_at);
+        CREATE INDEX IF NOT EXISTS actions_at ON actions (at);
+        UPDATE meta SET value = '7' WHERE key = 'schema_version';
         COMMIT;
       `)
     }
@@ -173,15 +206,15 @@ export class Store {
 
   messages(chatId: string): ChatMessage[] {
     const rows = this.db
-      .prepare(`SELECT id, role, text, at, files, note FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
-      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null; note: string | null }>
-    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files), ...noteOf(r.note) }))
+      .prepare(`SELECT id, role, text, at, files, note, receipt FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null; note: string | null; receipt: string | null }>
+    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files), ...noteOf(r.note), ...receiptOf(r.receipt) }))
   }
 
   saveMessage(chatId: string, m: ChatMessage): void {
     this.db
-      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files, note) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
-      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null, m.note ? JSON.stringify(m.note) : null)
+      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files, note, receipt) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null, m.note ? JSON.stringify(m.note) : null, m.receipt ? JSON.stringify(m.receipt) : null)
   }
 
   clearMessages(chatId: string): void {
@@ -218,6 +251,72 @@ export class Store {
     this.db.prepare(`INSERT INTO actions (id, at, item) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET item = excluded.item`).run(a.id, a.at, JSON.stringify(a))
   }
 
+  // ---- History ---------------------------------------------------------------
+
+  saveTask(t: TaskRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO tasks (id, session_id, chat_id, title, started_at, ended_at, outcome, skipped, receipt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET ended_at = excluded.ended_at, outcome = excluded.outcome, skipped = excluded.skipped, receipt = excluded.receipt`,
+      )
+      .run(t.id, t.sessionId, t.chatId, t.title, t.startedAt, t.endedAt, t.outcome, t.skipped, JSON.stringify(t.receipt))
+  }
+
+  /** Finished tasks, newest first. A row whose receipt no longer parses is skipped. */
+  tasks(f: HistoryFilter & { limit: number }): Array<TaskRow & { chatExists: boolean }> {
+    const where: string[] = []
+    const args: Array<string | number> = []
+    if (f.sessionId) {
+      where.push('t.session_id = ?')
+      args.push(f.sessionId)
+    }
+    if (f.before) {
+      where.push('t.started_at < ?')
+      args.push(f.before)
+    }
+    if (f.skippedOnly) where.push('t.skipped > 0')
+    const rows = this.db
+      .prepare(`SELECT t.*, (SELECT COUNT(*) FROM chats c WHERE c.id = t.chat_id) AS chat_exists FROM tasks t ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.started_at DESC LIMIT ?`)
+      .all(...args, f.limit) as Array<Record<string, unknown>>
+    return rows.flatMap((r) => {
+      let receipt: TaskReceipt | null = null
+      try {
+        receipt = parseReceipt(JSON.parse(String(r.receipt)))
+      } catch {
+        receipt = null
+      }
+      if (!receipt) return []
+      return [
+        {
+          id: String(r.id),
+          sessionId: String(r.session_id),
+          chatId: typeof r.chat_id === 'string' ? r.chat_id : null,
+          title: String(r.title),
+          startedAt: Number(r.started_at),
+          endedAt: Number(r.ended_at),
+          outcome: String(r.outcome),
+          skipped: Number(r.skipped),
+          receipt,
+          chatExists: Number(r.chat_exists) > 0,
+        },
+      ]
+    })
+  }
+
+  /** Keep the newest 90 days and at most 5,000 audit rows. */
+  pruneHistory(now: number): void {
+    const cutoff = now - HISTORY_KEEP_DAYS * 86_400_000
+    this.db.prepare(`DELETE FROM actions WHERE at < ?`).run(cutoff)
+    this.db.prepare(`DELETE FROM tasks WHERE started_at < ?`).run(cutoff)
+    this.db.prepare(`DELETE FROM actions WHERE id NOT IN (SELECT id FROM actions ORDER BY at DESC LIMIT ?)`).run(HISTORY_KEEP_ROWS)
+  }
+
+  /** Delete every audit row, every finished-task row and every stored receipt. */
+  clearTaskHistory(): void {
+    // A receipt message has no other content: it goes with its receipt.
+    this.db.exec(`DELETE FROM actions; DELETE FROM tasks; DELETE FROM messages WHERE id LIKE 'receipt:%';`)
+  }
+
   get<T>(key: string, fallback: T): T {
     const row = this.db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined
     if (!row) return fallback
@@ -246,6 +345,17 @@ function noteOf(raw: string | null): { note?: NoteRef } {
       return { note: { taskId: v.taskId, name: v.name, bytes: v.bytes } }
     }
     return {}
+  } catch {
+    return {}
+  }
+}
+
+/** A receipt from the database, or nothing when it does not parse. */
+function receiptOf(raw: string | null): { receipt?: TaskReceipt } {
+  if (!raw) return {}
+  try {
+    const r = parseReceipt(JSON.parse(raw))
+    return r ? { receipt: r } : {}
   } catch {
     return {}
   }

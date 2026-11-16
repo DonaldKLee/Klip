@@ -1,0 +1,86 @@
+/* ---- The shell, wide panel: one top bar, rows in the sidebar ---- */
+@media (min-width: 680px) {
+  /* The bar is the same height in every view, so the logo and the first row never move. The title starts at the content column. */
+  .panel__header {
+    height: 52px;
+    min-height: 52px;
+    padding: 0 var(--space-4) 0 calc(232px + var(--space-4));
+  }
+
+  .panel__view-title {
+    font-size: var(--text-title);
+  }
+
+  /* The eye ("Hide from desktop") is an action, not a place: it sits at the right of the bar. */
+  .panel__hide {
+    display: grid;
+  }
+
+  /* A hairline between the sidebar and the content, full height. */
+  .sidebar {
+    border-right: 1px solid var(--line);
+  }
+
+  /* No box around the agent list: rows on the canvas, the selected one filled. */
+  .sidebar .switcher {
+    background: none;
+    box-shadow: none;
+  }
+
+  .sidebar .ghosttab__main {
+    min-height: 36px;
+  }
+
+  .sidebar .switcher__add {
+    min-height: 36px;
+    color: var(--text-2);
+  }
+
+  /* Chats: the title and, at the right, when it was last used, on one line. */
+  .sidechats__open {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    padding-block: 0;
+  }
+
+  .sidechats__name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sidechats__time {
+    flex: none;
+    color: var(--text-3);
+  }
+
+  .sidechats__row[data-current] {
+    background: var(--surface-3);
+    box-shadow: none;
+  }
+
+  .sidebar .ghosttab[data-selected] .ghosttab__main {
+    background: var(--surface-3);
+    box-shadow: none;
+  }
+
+  /* Navigation rows: 32 px, an 18 px icon; the current place is filled the same way as the current agent. */
+  .sidenav__item svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .sidenav__item[aria-current='page'] {
+    background: var(--surface-3);
+    box-shadow: none;
+  }
+
+  /* "New" on Style: a small dot, not a pill. */
+  .sidenav__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--accent-text);
+  }
+}

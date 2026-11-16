@@ -1,0 +1,125 @@
+/* ---- Production polish (spec 06): lists are rows, headers are compact, tiles line up ---- */
+
+/* Settings home: rows on the canvas, bare icons, one line of description in the wide panel, no second "Settings" heading. */
+.prefs__title {
+  display: none;
+}
+
+.sindex__label {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-caption);
+}
+
+.sindex__icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  background: none;
+}
+
+.sindex__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (min-width: 680px) {
+  .sindex__about {
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* Profile and Style: a compact header row, not a hero card, so the first choice is on screen. */
+.profile__hero {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  background: none;
+  box-shadow: none;
+}
+
+.profile__name input {
+  width: 16ch;
+  font-size: var(--text-title);
+}
+
+.wardrobe__stage {
+  padding: var(--space-2) 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* New agent: a title, one line, then the grid. */
+.gallery__intro {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* Tiles in a row are the same height, with the meta line on the bottom edge. */
+.tpl {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
+.tpl__meta {
+  margin-top: auto;
+  padding-top: var(--space-1);
+}
+
+.tpl[data-template='blank'] {
+  border: 1px dashed var(--line-strong);
+  box-shadow: none;
+}
+
+.profile__name input {
+  padding-left: var(--space-2);
+  text-align: left;
+}
+
+/* The approval card reads in one second: the action is its largest text, the countdown is a 2 px line along its top edge, the buttons are 32 px. */
+.approval {
+  position: relative;
+  overflow: hidden;
+}
+
+.approval .countdown {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  border-radius: 0;
+}
+
+.approval__title {
+  font-size: var(--text-title);
+}
+
+.approval__actions .btn {
+  min-width: 88px;
+  height: 32px;
+}
+
+/* Notices mark events: a quiet hairline on each side. */
+.message[data-role='system'] .message__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.message[data-role='system'] .message__notice::before,
+.message[data-role='system'] .message__notice::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: '';
+}
+
+/* The shortcut tip is a hint line under the message box, not part of the empty state. */
+.composer .tipline {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+}

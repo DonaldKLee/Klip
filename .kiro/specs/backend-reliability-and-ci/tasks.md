@@ -65,7 +65,7 @@ Checked against the repository by the `spec-auditor` custom agent (`.kiro/agents
 ## Phase 4: Lease and approvals
 
 - [ ] 8. Extract the lease
-  - [ ] 8.1 Add `app/src/main/lease.ts` with `DesktopLease` and `isOwnEscape`, and use it from `controller.ts`
+  - [x] 8.1 (built in `panel-architecture` D3) Add `app/src/main/lease.ts` with `DesktopLease` and `isOwnEscape`, and use it from `controller.ts`
     - _Requirements: 5.1_
   - [ ] 8.2 Tests: refuse others, release on abort and on end, refused Esc registration, own-Esc window
     - _Requirements: 5.2, 5.3, 5.6_

@@ -40,3 +40,20 @@ export const WIPE_WORDS: Record<WipeReason, string> = {
   off: 'proactive mode turned off',
   user: 'you wiped it',
 }
+
+/**
+ * What leaves this Mac and what does not. One set of sentences for the first-run step and
+ * Settings → Privacy, so they cannot drift apart. Each says only what the code does: text-first
+ * (D70) sends a picture of the screen only after a yes, once per task.
+ */
+export const DISCLOSURE = {
+  sent: 'Your messages, and the text and controls of the app in front.',
+  sentAfterYes: 'A picture of your screen, only after you say yes, once per task.',
+  staysHere: 'Your chats and history stay on this Mac. Typed text is logged only as a character count, and screenshots are never saved.',
+  neverRead: 'Password fields are never read or typed into.',
+} as const
+
+/** "It goes to Kiro CLI, and from there to the company that runs its model." */
+export function disclosureTo(aiAppName: string): string {
+  return `It goes to ${aiAppName}, and from there to the company that runs its model.`
+}

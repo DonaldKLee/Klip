@@ -58,6 +58,8 @@ export interface Task {
   delegated: number
   /** What the user asked for, as shown in the chat (for the action log). */
   title: string
+  /** Asks the user allowed for this task (D81): key to chip text. In memory only; gone with the task. */
+  allowed: Map<string, string>
   /** Steps the user approved, and whether the helper typed (for milestones). */
   approved: number
   typed: boolean
@@ -209,6 +211,7 @@ export class Session {
       hidden: this.record.hidden === true,
       crewRole,
       crewLead,
+      taskAllowed: [],
     }
   }
 

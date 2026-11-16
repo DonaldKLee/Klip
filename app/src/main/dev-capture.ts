@@ -11,6 +11,15 @@ export async function runCapture(c: Controller): Promise<void> {
   // Development aid: KIROGO_CAPTURE_DIR=/some/dir saves screenshots of Klip's own
   // windows (not the desktop) a few seconds after launch, for UI review.
   const captureDir = process.env.KIROGO_CAPTURE_DIR
+  // KIROGO_CAPTURE_BRIDGE=<file> writes the first ghost's bridge endpoint there, so a real ghost-hands client
+  // (scripts/live_doodle_check.py) can connect and draw marks through the real pipeline.
+  const bridgeFile = process.env.KIROGO_CAPTURE_BRIDGE
+  if (bridgeFile && !app.isPackaged) {
+    const { writeFileSync } = await import('node:fs')
+    const first = c.snapshot().sessions[0] ?? c.createGhost(false)
+    const id = first && 'id' in first ? first.id : null
+    if (id) writeFileSync(bridgeFile, JSON.stringify({ sessionId: id, ...(c as unknown as { bridge: { endpointFor(id: string): object } }).bridge.endpointFor(id) }))
+  }
   if (captureDir && !app.isPackaged) {
     const { writeFileSync } = await import('node:fs')
     const { join } = await import('node:path')

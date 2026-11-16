@@ -36,10 +36,42 @@ export class DesktopLease {
   private holderId: string | null = null
   private escapeOn = false
 
-  constructor(private readonly esc: EscapeKey) {}
+  /**
+   * `keepEscape` says whether Esc is wanted for another reason (agents are paused, or marks Klip
+   * drew are on screen). Then letting go of the lease leaves Esc registered.
+   */
+  constructor(
+    private readonly esc: EscapeKey,
+    private readonly keepEscape: () => boolean = () => false,
+  ) {}
 
   get holder(): string | null {
     return this.holderId
+  }
+
+  /** Esc is registered right now. */
+  get escapeRegistered(): boolean {
+    return this.escapeOn
+  }
+
+  /** Register Esc if it is not yet, and say whether it is. A refusal is tried again on the next call. */
+  register(onEscape: () => void): boolean {
+    if (!this.escapeOn) {
+      try {
+        this.escapeOn = this.esc.register(onEscape)
+      } catch {
+        this.escapeOn = false
+      }
+    }
+    return this.escapeOn
+  }
+
+  /** Drop Esc when nothing wants it: no holder, and no other reason to keep it. */
+  settle(): void {
+    if (this.holderId === null && this.escapeOn && !this.keepEscape()) {
+      this.esc.unregister()
+      this.escapeOn = false
+    }
   }
 
   /**
@@ -51,13 +83,7 @@ export class DesktopLease {
     if (this.holderId !== null && this.holderId !== id) return { ok: false, heldBy: this.holderId }
     const changed = this.holderId !== id
     this.holderId = id
-    if (!this.escapeOn) {
-      try {
-        this.escapeOn = this.esc.register(onEscape)
-      } catch {
-        this.escapeOn = false
-      }
-    }
+    this.register(onEscape)
     return { ok: true, escapeOk: this.escapeOn, changed }
   }
 
@@ -65,10 +91,7 @@ export class DesktopLease {
   release(id: string): boolean {
     if (this.holderId !== id) return false
     this.holderId = null
-    if (this.escapeOn) {
-      this.esc.unregister()
-      this.escapeOn = false
-    }
+    this.settle()
     return true
   }
 }

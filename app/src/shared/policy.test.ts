@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_POLICY, READ_ONLY_KINDS, effectiveModeForTask, evaluate, isSendLike, matchRiskyWord, type ApprovalMode, type PolicyContext } from './policy'
+import { DEFAULT_POLICY, READ_ONLY_KINDS, effectiveModeForTask, evaluate, isSendLike, matchRiskyWord, taskAllowKey, TASK_ALLOW_RULES, type ApprovalMode, type PolicyContext } from './policy'
 import type { Action, AppRef, TargetRef } from './protocol'
 
 const SAFE_APPS: AppRef[] = [
@@ -729,5 +729,120 @@ describe('untrusted text cannot steer the policy engine (security rules 3 and 6)
       }),
       { numRuns: 500 },
     )
+  })
+})
+
+describe('allow for this task (D81)', () => {
+  const modeArb = fc.constantFrom<ApprovalMode>('ask_every', 'ask_risky', 'run_free')
+  const ctxArb = fc.record({
+    mode: modeArb,
+    actionsThisTask: fc.constantFrom(0, 1000),
+    sendsThisTask: fc.constantFrom(0, 50),
+    consecutiveErrors: fc.constantFrom(0, 50),
+    desktopBusy: fc.boolean(),
+    taskActive: fc.boolean(),
+  })
+  /** Every key this action could be covered by, so the allowance is as generous as it can be. */
+  const generous = (a: Action, ctx: PolicyContext): string[] => {
+    const base = evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: [] })
+    const own = taskAllowKey(a, base, DEFAULT_POLICY)
+    const bundle = 'app' in a && a.app ? a.app.bundleId : 'x'
+    return [...(own ? [own] : []), ...[...TASK_ALLOW_RULES].map((r) => `${r}|${bundle}`)]
+  }
+
+  it('never changes a deny', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const base = evaluate(a, DEFAULT_POLICY, ctx)
+      if (base.decision === 'deny') expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: generous(a, ctx) })).toEqual(base)
+    }), { numRuns: 500 })
+  })
+  it('never changes a firm ask', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const base = evaluate(a, DEFAULT_POLICY, ctx)
+      if (base.firm) expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: generous(a, ctx) })).toEqual(base)
+    }), { numRuns: 500 })
+  })
+  it('never allows a send-like action, a drag, or quitting an app', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const base = evaluate(a, DEFAULT_POLICY, ctx)
+      if (base.decision === 'ask' && (isSendLike(a, DEFAULT_POLICY) || a.kind === 'drag' || a.kind === 'quit_app')) {
+        expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: generous(a, ctx) })).toEqual(base)
+      }
+    }), { numRuns: 500 })
+  })
+  it('changes nothing in ask_every mode, or with no allowance', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const every = { ...ctx, mode: 'ask_every' as const }
+      expect(evaluate(a, DEFAULT_POLICY, { ...every, taskAllowed: generous(a, every) })).toEqual(evaluate(a, DEFAULT_POLICY, every))
+      expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: [] })).toEqual(evaluate(a, DEFAULT_POLICY, ctx))
+      const { taskAllowed: _omit, ...plain } = ctx as PolicyContext
+      expect(evaluate(a, DEFAULT_POLICY, plain)).toEqual(evaluate(a, DEFAULT_POLICY, ctx))
+    }), { numRuns: 500 })
+  })
+  it('an allowance for one app never covers another', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const other = [...TASK_ALLOW_RULES].map((r) => `${r}|some.other.app`)
+      expect(evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: other })).toEqual(evaluate(a, DEFAULT_POLICY, ctx))
+    }), { numRuns: 300 })
+  })
+  it('only turns an ask into an allow, and says so in the rule', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const ctx = okCtx(c)
+      const base = evaluate(a, DEFAULT_POLICY, ctx)
+      const withAllow = evaluate(a, DEFAULT_POLICY, { ...ctx, taskAllowed: generous(a, ctx) })
+      if (JSON.stringify(withAllow) !== JSON.stringify(base)) {
+        expect(base.decision).toBe('ask')
+        expect(withAllow.decision).toBe('allow')
+        expect(withAllow.rule.startsWith('task_allow:')).toBe(true)
+      }
+    }), { numRuns: 500 })
+  })
+  it('taskAllowKey is null for every rule outside the list and every non-ask', () => {
+    fc.assert(fc.property(actionArb, ctxArb, (a, c) => {
+      const base = evaluate(a, DEFAULT_POLICY, okCtx(c))
+      const key = taskAllowKey(a, base, DEFAULT_POLICY)
+      if (base.decision !== 'ask') expect(key).toBeNull()
+      if (key) expect(TASK_ALLOW_RULES.has(key.split('|')[0]!)).toBe(true)
+    }), { numRuns: 500 })
+  })
+
+  // Named cases for the ones that matter most.
+  const slack = { name: 'Slack', bundleId: DEFAULT_POLICY.askApps[0]!, pid: 700 }
+  const click = (label: string, app: AppRef = slack): Action => ({ kind: 'click', app, target: { role: 'AXButton', label, secure: false }, point: { x: 1, y: 1 }, button: 'left', count: 1 })
+  const typing = (hasNewline: boolean): Action => ({ kind: 'type', app: slack, target: { role: 'AXTextArea', label: 'Message', secure: false }, textLength: 5, hasNewline })
+
+  it('covers a plain click in an always-ask app, and the rest of the task stops asking', () => {
+    const a = click('Channels')
+    const ask1 = evaluate(a, DEFAULT_POLICY, okCtx())
+    expect(ask1).toMatchObject({ decision: 'ask', rule: 'ask_app' })
+    const key = taskAllowKey(a, ask1, DEFAULT_POLICY)!
+    expect(key).toBe(`ask_app|${slack.bundleId}`)
+    expect(evaluate(click('Threads'), DEFAULT_POLICY, okCtx({ taskAllowed: [key] }))).toMatchObject({ decision: 'allow', rule: 'task_allow:ask_app' })
+  })
+  it('does not let an always-ask allowance cover a risky label or a send in that app', () => {
+    const key = `ask_app|${slack.bundleId}`
+    for (const label of ['Delete', 'Send', 'Submit order', 'Buy now']) {
+      const r = evaluate(click(label), DEFAULT_POLICY, okCtx({ taskAllowed: [key] }))
+      expect(r.decision, label).toBe('ask')
+    }
+  })
+  it('keeps typing a line that ends in Return separate from plain typing', () => {
+    const plainKey = `ask_app|${slack.bundleId}`
+    expect(evaluate(typing(true), DEFAULT_POLICY, okCtx({ taskAllowed: [plainKey] })).decision).toBe('ask')
+    const nlKey = taskAllowKey(typing(true), evaluate(typing(true), DEFAULT_POLICY, okCtx()), DEFAULT_POLICY)
+    expect(nlKey).toBe(`type_newline|${slack.bundleId}`)
+    expect(evaluate(typing(true), DEFAULT_POLICY, okCtx({ taskAllowed: [nlKey!] })).decision).toBe('allow')
+    expect(evaluate(typing(false), DEFAULT_POLICY, okCtx({ taskAllowed: [nlKey!] })).decision).toBe('ask')
+  })
+  it('still denies a blocked app and still stops at a limit with an allowance', () => {
+    const blocked: AppRef = { name: 'Keychain', bundleId: DEFAULT_POLICY.blockedApps[0]!, pid: 1 }
+    const keys = [...TASK_ALLOW_RULES].flatMap((r) => [`${r}|${blocked.bundleId}`, `${r}|${slack.bundleId}`])
+    expect(evaluate(click('Open', blocked), DEFAULT_POLICY, okCtx({ taskAllowed: keys })).decision).toBe('deny')
+    expect(evaluate(click('Channels'), DEFAULT_POLICY, okCtx({ taskAllowed: keys, actionsThisTask: 1000 })).decision).toBe('deny')
   })
 })

@@ -35,6 +35,8 @@ import { useAttachments } from '../shared/useAttachments'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useTint } from '../shared/useTint'
 import { useCountdown, useSnapshot } from '../shared/useSnapshot'
+import { WaitingBanner } from '../shared/WaitingBanner'
+import { waitingElsewhere } from '@shared/waiting'
 import { moodOf, moodText } from '../shared/useMood'
 import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
 
@@ -111,13 +113,19 @@ export function QuickBar() {
     try {
       const at = Date.now() - 50
       const looking = mode === 'glance' || mode === 'study'
-      const attachments = att.files.length && !looking ? await att.payload() : undefined
+      let attachments: Awaited<ReturnType<typeof att.payload>> | undefined
+      try {
+        attachments = att.files.length && !looking ? await att.payload() : undefined
+      } catch {
+        att.setError('Couldn’t read one of the files. Remove it and try again.')
+        return
+      }
       await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', breakdown: mode === 'breakdown', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}) })
       setSent({ id: target.id, at })
       setDraft('')
       att.clear()
     } catch {
-      att.setError('Couldn’t read one of the files. Remove it and try again.')
+      att.setError('Couldn’t send that. Try again.')
     } finally {
       setSending(false)
     }
@@ -280,7 +288,7 @@ export function QuickBar() {
             : `Ask ${name}, or give it a task`
   const paused = snap.proactive.settings.pausedUntil
   const quiet = paused !== null && paused > moodNow
-  const otherAsking = sessions.find((s) => s.approval && s.id !== watched?.id)
+  const waiting = waitingElsewhere(sessions, watched?.id ?? null)
   const holder = snap.desktopHolderId ? sessions.find((s) => s.id === snap.desktopHolderId) : undefined
   // A question about "this" or "here" is probably about the screen: offer that mode.
   const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
@@ -522,12 +530,7 @@ export function QuickBar() {
           {att.error ?? actionError ?? dictation.event.error}
         </p>
       )}
-      {otherAsking && (
-        <button type="button" className="qb__nudge" onClick={() => pick(otherAsking.id)}>
-          <span className="qb__ghost-dot" data-ask aria-hidden="true" />
-          {otherAsking.name} needs your OK
-        </button>
-      )}
+      {waiting && <WaitingBanner waiting={waiting} onShow={pick} />}
       {watched && <Feed session={watched} since={sent?.id === watched.id ? sent.at : null} />}
 
       <p className="qb__hint">
@@ -637,10 +640,14 @@ function Queued({ session: s }: { session: SessionView }) {
 function QuickApproval({ approval }: { approval: ApprovalRequest }) {
   const seconds = useCountdown(approval.expiresAt)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setBusy(false), [approval.id])
+  const [forTask, setForTask] = useState(false)
+  useEffect(() => {
+    setBusy(false)
+    setForTask(false)
+  }, [approval.id])
   const answer = (approved: boolean) => {
     setBusy(true)
-    void window.kirogo.resolveApproval(approval.id, approved)
+    void window.kirogo.resolveApproval(approval.id, approved, approved && forTask && approval.allowLabel !== undefined ? true : undefined)
   }
   return (
     <div className="qb__approval" role="alertdialog" aria-labelledby="qb-approval-title" aria-describedby="qb-approval-reason">
@@ -652,12 +659,18 @@ function QuickApproval({ approval }: { approval: ApprovalRequest }) {
           {approval.reason} Declines in {seconds} s.
         </p>
         {approval.preview !== undefined && <ApprovalPreview kind={previewKind(approval.action)} text={approval.preview} compact />}
+        {approval.allowLabel && (
+          <label className="approval__allow">
+            <input type="checkbox" checked={forTask} disabled={busy} onChange={(e) => setForTask(e.target.checked)} />
+            {approval.allowLabel}
+          </label>
+        )}
       </div>
       <button type="button" className="btn btn--secondary btn--small" disabled={busy} onClick={() => answer(false)}>
         Decline
       </button>
       <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => answer(true)}>
-        Approve
+        {forTask && approval.allowLabel ? 'Approve, don’t ask again' : 'Approve'}
       </button>
     </div>
   )

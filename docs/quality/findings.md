@@ -16,7 +16,7 @@ Spec: `code-quality-spec.md`. Raw reports: `baseline/madge.txt`, `baseline/knip.
 - 43 sync file reads/writes, 30 `JSON.parse`, 10 `setInterval`, 3 `any` in non-test code.
 
 ## Not done yet
-1. Split `src/main/controller.ts` (2,350 lines, one class, about 148 methods, no test file). Do not split blind. Order: (a) characterization tests through the public methods the IPC layer calls, (b) extract by responsibility: task lifecycle, crew jobs, approvals, routine/action files, setup and permissions, usage polling, (c) one extraction per commit.
+1. Split `src/main/controller.ts` (2,546 lines after pulling out the lease, snapshot, setup, crew jobs and action gate; 22 characterization tests in `controller.test.ts`). Still to move: the roster (create, close, reorder, dock) and the task runner. Do not split blind. Order: (a) characterization tests through the public methods the IPC layer calls, (b) extract by responsibility: task lifecycle, crew jobs, approvals, routine/action files, setup and permissions, usage polling, (c) one extraction per commit.
 2. Pre-process real prompts with `fitTokens`: find where the prompt `full` is built in `startTask` and the proactive prompts, set a per-feature token budget, and add a test per feature.
 3. Read the ledger: add a small Settings or debug view, then pick the top feature to cut.
 4. Replace the 43 sync file calls on shared state with one atomic-write helper (write temp, rename).
