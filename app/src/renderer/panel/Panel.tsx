@@ -299,11 +299,11 @@ export function Panel() {
 
       {session && view === 'chat' && (!snap || isReady(snap) || session.taskRunning) && (
         <div className="whobox">
-        <button type="button" className="who" onClick={() => setView('ghost')} title={whoLine(session, snap ? agentName(snap, session) : null) || undefined} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${shown ? ` ${describeUse(shown, now)}` : ''} Edit ${session.name}`}>
+        <button type="button" className="who" onClick={() => setView('ghost')} aria-label={`${session.name}: ${whoLine(session, snap ? agentName(snap, session) : null)}.${shown ? ` ${describeUse(shown, now)}` : ''} Edit ${session.name}`}>
           <Ghost look={session.look} status="idle" costume={session.costume} hair={session.hair} size={28} badge={false} />
           <span className="who__text">
             <span className="who__line">
-              <span className="who__name">{session.name}</span>
+              <span className="who__name" title={whoLine(session, snap ? agentName(snap, session) : null) || undefined}>{session.name}</span>
             </span>
             <span className="who__status" data-status={out && session.ghost.status === 'idle' ? 'out' : leftPct !== null && leftPct < 10 && !session.taskRunning && session.ghost.status === 'idle' ? 'low' : session.ghost.status} aria-live="polite">
               <span className="who__dot" aria-hidden="true" />

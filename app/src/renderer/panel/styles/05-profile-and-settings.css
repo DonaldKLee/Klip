@@ -450,7 +450,9 @@
 .usagetip {
   position: absolute;
   top: calc(100% + 8px);
-  left: -8px;
+  /* The battery sits at the right end of the header, so the card opens leftward and stays in the window. */
+  right: -8px;
+  left: auto;
   z-index: 30;
   display: none;
   gap: 2px;

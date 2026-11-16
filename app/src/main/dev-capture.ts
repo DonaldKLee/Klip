@@ -21,7 +21,7 @@ export async function runCapture(c: Controller): Promise<void> {
     if (id) writeFileSync(bridgeFile, JSON.stringify({ sessionId: id, ...(c as unknown as { bridge: { endpointFor(id: string): object } }).bridge.endpointFor(id) }))
   }
   if (captureDir && !app.isPackaged) {
-    const { writeFileSync } = await import('node:fs')
+    const { appendFileSync, writeFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const { BrowserWindow, nativeTheme } = await import('electron')
     // KIROGO_CAPTURE_THEME=light|dark captures in that appearance.
@@ -143,6 +143,12 @@ export async function runCapture(c: Controller): Promise<void> {
         await panel.webContents.executeJavaScript(js)
         await new Promise((r) => setTimeout(r, 600))
         writeFileSync(join(captureDir, `panel-${i + 1}.png`), (await panel.webContents.capturePage()).toPNG())
+        // KIROGO_CAPTURE_AUDIT=1: list overlapping and clipped text after each step (dev-overlap-audit.ts).
+        if (process.env.KIROGO_CAPTURE_AUDIT) {
+          const { OVERLAP_AUDIT_JS } = await import('./dev-overlap-audit')
+          const found = (await panel.webContents.executeJavaScript(OVERLAP_AUDIT_JS)) as string
+          appendFileSync(join(captureDir, 'audit.txt'), `## step ${i + 1}: ${sel.slice(0, 80)}\n${found || '(nothing)'}\n\n`)
+        }
       }
     }, Number(process.env.KIROGO_CAPTURE_DELAY ?? 5000))
   }

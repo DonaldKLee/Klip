@@ -589,3 +589,13 @@
 .chat__runbox {
   margin: 0 var(--space-4) var(--space-2);
 }
+
+/* The Settings footer: the logo, then the version, with room between them. */
+.prefs__about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
