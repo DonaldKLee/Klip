@@ -8,7 +8,7 @@ import { EMPTY_PREFS, recordReaction } from './prefs-memory'
 import { showsBubble, type Recipe, type SignalClass } from './recipes'
 import { templateFile, toRecipe } from './routine-file'
 
-const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, clipboard: true, focus: true, health: true, shortcuts: true } }
+const settings: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1', perDay: 3, groups: { hand: true, productivity: true, messages: true, study: true, clipboard: true, focus: true, health: true, shortcuts: true } }
 // Only routines that show a bubble: silent ones (a mood) may run in quiet hours.
 const bubbleRecipes = BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true, cooldownMin: 5 })).filter((r) => showsBubble(r) && attentionOf(r) === 'bubble')
 const guesses = bubbleRecipes.filter((r) => signalOf(r) !== 'fact')
@@ -278,7 +278,7 @@ describe('built-in routines', () => {
     for (const r of BUILTIN_RECIPES) {
       for (const s of says(r)) {
         expect(s.text.split(/\s+/).length).toBeLessThanOrEqual(12)
-        expect(s.text).not.toMatch(/\{(?!agent\}|nextEventIn\}|from\}|to\}|rounds\}|minutes\}|shortcut\}|app\}|working\})/)
+        expect(s.text).not.toMatch(/\{(?!agent\}|nextEventIn\}|from\}|to\}|rounds\}|minutes\}|shortcut\}|app\}|working\}|count\}|site\})/)
       }
     }
   })
@@ -369,11 +369,13 @@ describe('study mode', () => {
   const on: ProactiveSettings = { ...DEFAULT_PROACTIVE, on: true, helperId: 'h1' }
   const anyRecipe = fc.constantFrom(...BUILTIN_RECIPES.map((r) => ({ ...r, enabled: true })))
 
-  it('with study mode on, allowNudge never allows anything, in any context', () => {
+  it('with study mode on, allowNudge allows nothing but help with the coursework itself (D84), in any context', () => {
     fc.assert(
       fc.property(anyRecipe, ctxArb, fc.integer({ min: 1, max: 10 ** 9 }), (r, ctx, ahead) => {
         const s = { ...on, studyUntil: ctx.now + ahead }
-        expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, s, ctx)).toEqual({ ok: false, why: 'study' })
+        const v = allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, s, ctx)
+        if (r.when.on === 'assignment') expect(v).not.toEqual({ ok: false, why: 'study' })
+        else expect(v).toEqual({ ok: false, why: 'study' })
       }),
     )
   })
@@ -418,7 +420,7 @@ describe('routine files in allowNudge', () => {
   it('is not held back by the tip budget, quiet hours or tip groups', () => {
     const full: DurableCounters = { date: '2026-11-02', shown: 99 }
     expect(allowNudge(file, [], full, EMPTY_PREFS, settings, free).ok).toBe(true)
-    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, groups: { hand: false, productivity: false, clipboard: false, focus: false, health: false, shortcuts: false } }, { ...free, localMinutes: 23 * 60 }).ok).toBe(true)
+    expect(allowNudge(file, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, groups: { hand: false, productivity: false, messages: false, study: false, clipboard: false, focus: false, health: false, shortcuts: false } }, { ...free, localMinutes: 23 * 60 }).ok).toBe(true)
   })
 
   it('still waits whenever the Mac is not free, in every state', () => {

@@ -64,6 +64,10 @@ export type Trigger =
   | { on: 'feed' }
   /** A long read: the same article-looking tab for 2+ minutes, scrolling, almost no typing. Once per page (shared/reading.ts, D76). */
   | { on: 'reading' }
+  /** A messaging app or site with at least this many unread: a count from a tab title or a Dock badge, never what they say (D83). */
+  | { on: 'unread'; atLeast: number }
+  /** A coursework site (Canvas, Google Classroom…) in front this many minutes with little typing (D84). Works during study mode. */
+  | { on: 'assignment'; forMin: number }
 
 export type Condition =
   | { if: 'state'; is: ActivityState[] }
@@ -182,7 +186,7 @@ const states = (v: unknown, key: string) => [...new Set(list(v, key, ACTIVITY_ST
 
 function trigger(v: unknown): Trigger {
   const o = obj(v, 'when')
-  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'dialog', 'form', 'clip', 'klip', 'break_due', 'returned', 'feed', 'reading'] as const)) {
+  switch (oneOf(o.on, 'when.on', ['state', 'app', 'title', 'agent', 'time', 'calendar', 'meeting', 'copyLoop', 'dialog', 'form', 'clip', 'klip', 'break_due', 'returned', 'feed', 'reading', 'unread', 'assignment'] as const)) {
     case 'state': {
       const t: Trigger = { on: 'state', state: oneOf(o.state, 'state', ACTIVITY_STATES.filter((s) => s !== 'unknown') as Exclude<ActivityState, 'unknown'>[]) }
       if (o.forMin !== undefined) t.forMin = int(o, 'forMin', 1, 240)
@@ -227,6 +231,10 @@ function trigger(v: unknown): Trigger {
       return { on: 'feed' }
     case 'reading':
       return { on: 'reading' }
+    case 'unread':
+      return { on: 'unread', atLeast: int(o, 'atLeast', 3, 500) }
+    case 'assignment':
+      return { on: 'assignment', forMin: int(o, 'forMin', 2, 60) }
   }
 }
 
@@ -418,6 +426,10 @@ export type TriggerEvent =
   | { type: 'feed'; app: string | null; bundleId: string | null }
   /** `page` keys "once per page" (domain and title, memory only); never shown or logged. */
   | { type: 'reading'; page: string }
+  /** `app` is the source's display name ("Gmail"); `count` is the only thing read from it. `bundleId` is set for a desktop app. */
+  | { type: 'unread'; app: string; count: number; bundleId: string | null }
+  /** `site` is the coursework site's display name ("Canvas"); `forMin`: whole minutes in front with little typing. */
+  | { type: 'assignment'; site: string; forMin: number }
 
 export interface MatchContext {
   state: ActivityState
@@ -464,6 +476,10 @@ function triggerMatches(t: Trigger, e: TriggerEvent, id: string): boolean {
       return e.type === 'feed'
     case 'reading':
       return e.type === 'reading'
+    case 'unread':
+      return e.type === 'unread' && e.count >= t.atLeast
+    case 'assignment':
+      return e.type === 'assignment' && e.forMin >= t.forMin
   }
 }
 
@@ -576,6 +592,10 @@ export function describeTrigger(t: Trigger): string {
       return 'When you’ve scrolled a feed or a distracting site for 5 minutes'
     case 'reading':
       return 'When you’re reading a long article in your browser'
+    case 'unread':
+      return `When a messaging app shows ${t.atLeast} or more unread messages`
+    case 'assignment':
+      return `When you’ve been on a coursework site like Canvas for ${t.forMin} minutes without typing much`
   }
 }
 
@@ -684,10 +704,14 @@ export interface SayVars {
   app?: string
   /** Welcome back: ", with an agent working", or "". */
   working?: string
+  /** Catch up: "23 unread messages". Only the number was read (D83). */
+  count?: string
+  /** Study help: the coursework site's name, like "Canvas" (D84). */
+  site?: string
 }
 
 export function renderSay(text: string, vars: SayVars): string {
-  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut|app|working)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
+  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut|app|working|count|site)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
 }
 
 export const AGENT_DISPLAY: Record<'claude' | 'codex' | 'helper', NonNullable<SayVars['agent']>> = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' }

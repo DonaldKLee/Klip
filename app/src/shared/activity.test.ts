@@ -132,6 +132,11 @@ describe('sensor lines', () => {
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'a\nb' })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, title: 'x'.repeat(257) })).ok).toBe(false)
     expect(parseSensorLine(JSON.stringify({ ...good, keyIdleS: -1 })).ok).toBe(false)
+    // Dock badges (D83): only the messaging apps' names, each with a short badge; anything else rejects the line.
+    const dock = (v: unknown) => parseSensorLine(JSON.stringify({ ...good, dock: v }))
+    expect(dock({ Slack: '12', Messages: '99+' })).toMatchObject({ ok: true, value: { dock: { Slack: '12', Messages: '99+' } } })
+    expect(parseSensorLine(JSON.stringify(good))).toMatchObject({ ok: true, value: { dock: null } })
+    for (const bad of [{ Finder: '3' }, { Slack: 12 }, { Slack: 'a very long badge' }, ['Slack'], 'Slack', { Slack: 'a\nb' }]) expect(dock(bad).ok, JSON.stringify(bad)).toBe(false)
   })
 })
 

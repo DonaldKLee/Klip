@@ -1,12 +1,12 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_RECIPES } from './builtin-recipes'
-import { DEFAULT_GROUPS, GROUPS, GROUP_IDS, GROUP_OF, STARTER_TIPS, groupAllows, groupOf, groupsFromEnabled, parseGroups, type GroupSwitches } from './groups'
+import { ADDED_LATER, DEFAULT_GROUPS, GROUPS, GROUP_IDS, GROUP_OF, STARTER_TIPS, groupAllows, groupOf, groupsFromEnabled, parseGroups, type GroupSwitches } from './groups'
 import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, allowNudge, parseProactiveSettings, type NudgeContext } from './nudge'
 import { EMPTY_PREFS } from './prefs-memory'
 
 const builtinIds = BUILTIN_RECIPES.map((r) => r.id)
-const switches: fc.Arbitrary<GroupSwitches> = fc.record({ hand: fc.boolean(), productivity: fc.boolean(), clipboard: fc.boolean(), focus: fc.boolean(), health: fc.boolean(), shortcuts: fc.boolean() })
+const switches: fc.Arbitrary<GroupSwitches> = fc.record({ hand: fc.boolean(), productivity: fc.boolean(), messages: fc.boolean(), study: fc.boolean(), clipboard: fc.boolean(), focus: fc.boolean(), health: fc.boolean(), shortcuts: fc.boolean() })
 
 const ctx: NudgeContext = { now: 1_000_000, localDate: '2026-11-09', localMinutes: 12 * 60, state: 'active', fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: false, inCall: false, graceUntil: 0 }
 
@@ -51,7 +51,8 @@ describe('groups', () => {
 describe('settings saved before groups existed', () => {
   it('keep exactly the tips they had: nothing turns on, nothing turns off', () => {
     fc.assert(
-      fc.property(fc.subarray(builtinIds), (enabled) => {
+      // Those settings came before the tips in groups added later existed, so they can't have them.
+      fc.property(fc.subarray(builtinIds.filter((id) => !ADDED_LATER.includes(groupOf(id)!))), (enabled) => {
         const groups = groupsFromEnabled(enabled)
         for (const id of builtinIds) expect(groupAllows(id, groups) && enabled.includes(id)).toBe(enabled.includes(id))
         // A group is on only because one of its tips was on.
@@ -63,7 +64,8 @@ describe('settings saved before groups existed', () => {
 
 describe('parsing', () => {
   it('keeps known switches and drops the rest', () => {
-    expect(parseGroups({ hand: false, focus: 'yes', nope: true })).toEqual({ ...DEFAULT_GROUPS, hand: false })
+    // Saved switches never gain a group added since, already on.
+    expect(parseGroups({ hand: false, focus: 'yes', nope: true })).toEqual({ ...DEFAULT_GROUPS, hand: false, messages: false, study: false })
     expect(parseGroups(null)).toEqual(DEFAULT_GROUPS)
     expect(parseGroups('x')).toEqual(DEFAULT_GROUPS)
   })

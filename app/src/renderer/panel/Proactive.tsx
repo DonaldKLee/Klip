@@ -11,10 +11,10 @@ import { assistantStatus } from '@shared/assistant-status'
 import { relativeTime } from '@shared/chats'
 import { GROUPS, groupOf, type GroupId, type GroupSwitches } from '@shared/groups'
 import type { AppSnapshot, RoutineView } from '@shared/ipc'
-import { HEALTH_PER_DAY, PACT_VERSION, WEB_FACTS, WEB_FACTS_KEPT, type ProactiveSettings } from '@shared/nudge'
+import { HEALTH_PER_DAY, PACT_VERSION, UNREAD_FACTS, WEB_FACTS, WEB_FACTS_KEPT, factsSince, type ProactiveSettings } from '@shared/nudge'
 import { normaliseHost } from '@shared/domains'
 import { WIPE_WORDS } from '@shared/privacy'
-import { ChevronIcon, CircleCheckIcon, ClipboardIcon, HandIcon, HeartIcon, KeyIcon, TargetIcon } from '../shared/icons'
+import { ChatIcon, ChevronIcon, CircleCheckIcon, ClipboardIcon, HandIcon, HeartIcon, KeyIcon, PencilIcon, TargetIcon } from '../shared/icons'
 import { UI_NAMES } from '@shared/ui-names'
 import { suitability } from '@shared/local-models'
 import { GetLocalModelLink } from './LocalModelsPage'
@@ -35,7 +35,7 @@ const STATE_WORDS: Record<string, string> = {
 
 const DEFAULT_SITES = ['YouTube', 'Reddit', 'Instagram', 'TikTok', 'X', 'Facebook', 'Threads']
 
-const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, clipboard: ClipboardIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
+const GROUP_ICONS: Record<GroupId, () => ReactNode> = { hand: HandIcon, productivity: CircleCheckIcon, messages: ChatIcon, study: PencilIcon, clipboard: ClipboardIcon, focus: TargetIcon, health: HeartIcon, shortcuts: KeyIcon }
 
 /** How often, in the words people use. `perDay` stays the stored number. */
 const FREQUENCY: { label: string; perDay: number }[] = [
@@ -112,7 +112,7 @@ export function Proactive({ snap, onOpenRoutines, onOpenLocal, onEditHabits }: {
         {/* An accepted pact that predates the site's name and scroll timing keeps working without them (D76). */}
         {s.on && s.pactAcceptedAt !== null && s.pactVersion < PACT_VERSION && update && (
           <li>
-            <PactUpdate onCancel={() => setUpdate(false)} onAccept={() => void window.kirogo.acceptPact().then(() => setUpdate(false))} />
+            <PactUpdate since={s.pactVersion} onCancel={() => setUpdate(false)} onAccept={() => void window.kirogo.acceptPact().then(() => setUpdate(false))} />
           </li>
         )}
         {s.on && s.pactAcceptedAt !== null && s.pactVersion < PACT_VERSION && !update && (
@@ -522,6 +522,12 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
           </dd>
         </div>
         <div>
+          <dt>Unread messages</dt>
+          <dd>
+            {UNREAD_FACTS.join(' ')} {WEB_FACTS_KEPT}
+          </dd>
+        </div>
+        <div>
           <dt>I forget</dt>
           <dd>What you were doing, when you close the lid, lock, sleep or quit. None of it is saved to disk.</dd>
         </div>
@@ -546,27 +552,29 @@ function PactSheet({ picks, onPicks, onCancel, onAccept }: { picks: GroupSwitche
   )
 }
 
-/** The pact grew (D76): the two new facts, asked once. Proactive mode keeps working without them until Allow. */
-function PactUpdate({ onCancel, onAccept }: { onCancel: () => void; onAccept: () => void }) {
+/** The pact grew (D76, D83): the facts added since the version the user accepted, asked once. Proactive mode keeps working without them until Allow. */
+function PactUpdate({ since, onCancel, onAccept }: { since: number; onCancel: () => void; onAccept: () => void }) {
+  const added = factsSince(since)
+  const uses = [...new Set(added.map((a) => a.forWhat))]
   return (
     <div className="pact" role="group" aria-labelledby="pact-update-title">
       <h3 id="pact-update-title" className="pact__title">
-        Let Klip notice two more things?
+        Let Klip notice {added.length === 1 ? 'one more thing' : `${added.length === 2 ? 'two' : added.length} more things`}?
       </h3>
       <dl className="pact__list">
         <div>
           <dt>Now also</dt>
           <dd>
-            {WEB_FACTS.map((f) => (
-              <span key={f} className="pact__fact">
-                {f}
+            {added.map((a) => (
+              <span key={a.fact} className="pact__fact">
+                {a.fact}
               </span>
             ))}
           </dd>
         </div>
         <div>
           <dt>For</dt>
-          <dd>Doomscroll and TL;DR. {WEB_FACTS_KEPT}</dd>
+          <dd>{uses.join(', ')}. {WEB_FACTS_KEPT}</dd>
         </div>
       </dl>
       <div className="pact__actions">

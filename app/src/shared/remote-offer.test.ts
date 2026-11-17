@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { REMOTE_MARKER, extractRemoteOffer, offerMessageId, remoteOfferInstruction } from './remote-offer'
+import { REMOTE_MARKER, extractRemoteOffer, offerLabel, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from './remote-offer'
 
 describe('extractRemoteOffer', () => {
   it('removes the marker and says it was there', () => {
@@ -42,5 +42,18 @@ describe('the instruction', () => {
     expect(t).toMatch(/sensible default/)
     expect(t).toMatch(/Remote control is off/)
     expect(t).not.toMatch(/\b(ghost|helper)s?\b/i)
+  })
+})
+
+describe('asking for the screen instead of failing', () => {
+  it('tells the agent to ask with the same button, not just say it cannot see', () => {
+    const t = screenOfferInstruction()
+    expect(t).toContain(REMOTE_MARKER)
+    expect(t).toMatch(/do not just say you can.t see it/i)
+  })
+  it('the button says what the click turns on', () => {
+    expect(offerLabel(true, true)).toBe('Turn on Remote control and do it')
+    expect(offerLabel(true, false)).toBe('Turn on Remote control and do it')
+    expect(offerLabel(false, true)).toBe('Let Klip see your screen and do it')
   })
 })

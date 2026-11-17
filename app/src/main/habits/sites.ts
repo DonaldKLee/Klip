@@ -22,6 +22,14 @@ export const SITE_WATCH: ReadonlyArray<{ label: string; contains: string }> = [
   { label: 'Slack', contains: 'slack' },
   { label: 'LinkedIn', contains: 'linkedin' },
   { label: 'Canvas', contains: 'canvas' },
+  // Coursework (D84), so habit memory can learn when and where homework happens.
+  { label: 'Google Classroom', contains: 'google classroom' },
+  { label: 'Blackboard', contains: 'blackboard' },
+  { label: 'Moodle', contains: 'moodle' },
+  { label: 'Brightspace', contains: 'brightspace' },
+  { label: 'Gradescope', contains: 'gradescope' },
+  { label: 'PrairieLearn', contains: 'prairielearn' },
+  { label: 'Schoology', contains: 'schoology' },
 ]
 
 export const SITE_LABELS: readonly string[] = SITE_WATCH.map((s) => s.label).filter(isSiteLabel)

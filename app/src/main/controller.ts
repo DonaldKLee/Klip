@@ -25,7 +25,7 @@ import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Labs, Permissio
 import { parseModelChoice, resolveModel } from '@shared/models'
 import { effectiveModeForTask, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import { retryMessageId } from '@shared/retry'
-import { extractRemoteOffer, offerMessageId, remoteOfferInstruction } from '@shared/remote-offer'
+import { extractRemoteOffer, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from '@shared/remote-offer'
 import { buildSnapshot } from './snapshot-builder'
 import { withTails, withoutUnchanged, type SentChats, type SentParts } from '@shared/message-tail'
 import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
@@ -1417,7 +1417,8 @@ export class Controller {
     // The personality goes with every turn, so a change applies from the next message.
     const personality = parsePersonality(s.record.personality)
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
-    const noScreen = this.screenAllowed() ? '' : '(macOS hasn’t allowed Klip to see or use the screen yet, so the desktop tools will fail. Do what you can without them. If this needs the screen, tell the user to turn on Remote control next to the message box.)\n'
+    // The Remote control offer covers the screen too: when only the permission is missing, the agent asks for it the same way.
+    const noScreen = this.screenAllowed() ? '' : screenOfferInstruction()
     const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance && !task.breakdown ? `(Remote control is off: you can look with observe_screen and read_page, and use point_at to show the user a control with a short caption so they can click it themselves. Klip blocks every click, keystroke, scroll and app launch for you.)\n${remoteOfferInstruction()}` : ''}${noScreen}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     // A plain task may use the user's skills. "/name …" at the start calls one: the call goes

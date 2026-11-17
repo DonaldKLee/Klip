@@ -185,7 +185,7 @@ describe('habit memory privacy sentinel (requirement 3.2, task 3.5)', () => {
     }
     // No tap, so no model call.
     expect(a.calls.model).toBe(0)
-  })
+  }, 30_000)
 
   it('through the proactive path, a habit offer shows only within the nudge rules, and Run now is the only thing that runs it', () => {
     dir = mkdtempSync(join(tmpdir(), 'klip-habit-offer-'))

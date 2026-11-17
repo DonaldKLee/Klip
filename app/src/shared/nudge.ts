@@ -69,8 +69,9 @@ export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null,
  * is a dialog, and pausing in a form-like web page after typing,
  * and (only with the Clipboard group on) a copied tracking number, date, address or error line.
  * 5 (D76): the site's name in a browser tab and how long since the last scroll (`WEB_FACTS`).
+ * 6 (D83): how many unread messages a messaging site's tab title or a messaging app's Dock icon shows (`UNREAD_FACTS`).
  */
-export const PACT_VERSION = 5
+export const PACT_VERSION = 6
 
 /**
  * The oldest accepted pact that keeps proactive mode on after an update. An acceptance from 4 on
@@ -85,6 +86,25 @@ export const WEB_FACTS_VERSION = 5
 /** The two facts pact 5 adds, in the pact's own words. Memory only, wiped like titles. */
 export const WEB_FACTS: readonly string[] = ['The site’s name, like medium.com. Never the address or the page.', 'How long since you last scrolled.']
 export const WEB_FACTS_KEPT = 'Kept in memory only, and forgotten with the rest.'
+
+/** The pact version that names `UNREAD_FACTS`. Before it is accepted, no count is read from a title or the Dock. */
+export const UNREAD_FACTS_VERSION = 6
+
+/** What pact 6 adds, in the pact's own words. */
+export const UNREAD_FACTS: readonly string[] = ['How many unread messages Gmail, Instagram, Messenger or LinkedIn shows in its tab, and the number on a messaging app’s Dock icon (Slack, Messages, Mail, Discord, WhatsApp, Teams). Only the number, never who wrote or what they said.']
+
+/** The accepted pact names unread counts. */
+export function unreadFactsAllowed(s: Pick<ProactiveSettings, 'pactAcceptedAt' | 'pactVersion'>): boolean {
+  return s.pactAcceptedAt !== null && s.pactVersion >= UNREAD_FACTS_VERSION
+}
+
+/** The facts an update adds since the accepted version, and what they are for, for the "Now also" sheet. */
+export function factsSince(version: number): Array<{ fact: string; forWhat: string }> {
+  return [
+    ...(version < WEB_FACTS_VERSION ? WEB_FACTS.map((fact) => ({ fact, forWhat: 'Doomscroll and TL;DR' })) : []),
+    ...(version < UNREAD_FACTS_VERSION ? UNREAD_FACTS.map((fact) => ({ fact, forWhat: 'Catch up on messages' })) : []),
+  ]
+}
 
 /** The accepted pact names the site's name and scroll timing. */
 export function webFactsAllowed(s: Pick<ProactiveSettings, 'pactAcceptedAt' | 'pactVersion'>): boolean {
@@ -250,7 +270,8 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   if (!s.on || s.helperId === null) return { ok: false, why: 'off' }
   if (s.pausedUntil !== null && s.pausedUntil > ctx.now) return { ok: false, why: 'paused' }
   // Study mode wins over everything after off and paused, ambient cues included (requirement 4.5).
-  if ((s.studyUntil !== null && s.studyUntil > ctx.now) || ctx.studyTitle) return { ok: false, why: 'study' }
+  // The one exception: help with the coursework itself (D84), which is what study time is for.
+  if (((s.studyUntil !== null && s.studyUntil > ctx.now) || ctx.studyTitle) && r.when.on !== 'assignment') return { ok: false, why: 'study' }
   // A focus session holds every bubble but its own; the drift comment exists only during one.
   if (r.id === FOCUS_DRIFT_ID ? !ctx.focusActive : ctx.focusActive && bubble && groupOf(r.id) !== 'focus') return { ok: false, why: ctx.focusActive ? 'focus_session' : 'no_session' }
   if (r.id !== FOCUS_DRIFT_ID && !mine && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }

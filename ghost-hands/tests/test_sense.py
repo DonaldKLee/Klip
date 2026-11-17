@@ -11,6 +11,7 @@ from ghost_hands.core.errors import ErrorCode, ToolError
 from ghost_hands.core.sensing import MAX_TITLE, build_sample, clean_title
 from ghost_hands.core.snapshot import AppInfo
 from ghost_hands.sense import SenseLoop
+from ghost_hands.core.sensing import clean_dock
 
 from .fakes import BROWSER, FakeBridge, FakeDesktop, FakeSensors
 
@@ -330,3 +331,52 @@ def test_wait_returns_at_once_when_stopped():
     lp, _ = loop(FakeSensors())
     lp.stopped.set()
     lp.wait_next()  # would hang for 15 s if it ignored the stop
+
+
+# ---- D83: messaging apps' Dock badges ----------------------------------------------
+
+
+def test_the_dock_is_never_asked_until_main_names_apps():
+    sensors = FakeSensors()
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: 1000.0)
+    assert loop.tick()["dock"] is None
+    assert sensors.dock_asks == []
+
+
+def test_only_the_named_apps_and_only_a_numeric_badge_go_out():
+    sensors = FakeSensors()
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: 1000.0)
+    loop.configure({"dock": ["Slack", "Messages", "Notes"]})
+    s = loop.tick()
+    assert s["dock"] == {"Slack": "12", "Messages": "3"}
+    assert sensors.dock_asks == [{"Slack", "Messages", "Notes"}]
+    # Turned off again: nothing is asked or sent.
+    loop.configure({"dock": []})
+    assert loop.tick()["dock"] is None
+    assert len(sensors.dock_asks) == 1
+
+
+def test_the_dock_is_asked_at_most_every_few_seconds():
+    t = [1000.0]
+    sensors = FakeSensors()
+    loop = SenseLoop(sensors, io.StringIO(), clock=lambda: t[0])
+    loop.configure({"dock": ["Slack"]})
+    for _ in range(5):
+        loop.tick()
+        t[0] += 2
+    assert len(sensors.dock_asks) == 1
+    t[0] += 10
+    loop.tick()
+    assert len(sensors.dock_asks) == 2
+
+
+@given(st.dictionaries(st.text(max_size=20), st.one_of(st.text(max_size=12), st.integers(), st.none())), st.sets(st.text(max_size=20), max_size=5))
+def test_clean_dock_keeps_only_allowed_names_with_numeric_badges(badges, allowed):
+    out = clean_dock(badges, allowed)
+    if out is None:
+        return
+    assert set(out) <= allowed
+    assert len(out) <= 12
+    for v in out.values():
+        assert v.rstrip("+").isdigit() and len(v) <= 5
+

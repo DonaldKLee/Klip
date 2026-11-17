@@ -7,6 +7,7 @@ import type { SensorSample } from '@shared/activity'
 import type { WipeReason } from '@shared/privacy'
 import { BUILTIN_RECIPES } from '@shared/builtin-recipes'
 import { EMPTY_PREFS } from '@shared/prefs-memory'
+import { PACT_VERSION } from '@shared/nudge'
 import { Store } from '../store'
 import type { SensorConfig, SensorSource } from './sensor-host'
 import { DETAILS_MS, ProactiveService, type ProactiveStore } from './service'
@@ -211,12 +212,12 @@ describe('proactive service', () => {
     const h = harness(store)
     const groups = h.service.view().settings.groups
     // Shipped on: copy loop, stuck, agent finished, and since D74 Break and Doomscroll (tips nobody touched get the new default).
-    expect(groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: true, health: true, shortcuts: false })
+    expect(groups).toEqual({ hand: true, productivity: true, messages: false, study: false, clipboard: false, focus: true, health: true, shortcuts: false })
     expect(store.get<{ groups?: unknown } | null>('proactive', null)?.groups).toEqual(groups)
   })
-  it('a fresh install starts with Helping hand, Productivity, Focus and Health on (D74), Clipboard and Shortcut tips off', () => {
+  it('a fresh install starts with Helping hand, Productivity, Messages, Study help, Focus and Health on (D74, D83, D84), Clipboard and Shortcut tips off', () => {
     const h = harness()
-    expect(h.service.view().settings.groups).toEqual({ hand: true, productivity: true, clipboard: false, focus: true, health: true, shortcuts: false })
+    expect(h.service.view().settings.groups).toEqual({ hand: true, productivity: true, messages: true, study: true, clipboard: false, focus: true, health: true, shortcuts: false })
   })
   it('saved settings keep the group switches they have: new defaults never flip them', () => {
     const store = new MemoryStore()
@@ -224,7 +225,8 @@ describe('proactive service', () => {
     store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 4, groups: saved })
     store.bodies = [{ ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-doomscroll')!, enabled: false }]
     const h = harness(store)
-    expect(h.service.view().settings.groups).toEqual(saved)
+    // Groups added since (Messages, Study help) start off for them: nothing new is noticed unasked.
+    expect(h.service.view().settings.groups).toEqual({ ...saved, messages: false, study: false })
     const enabled = (id: string) => h.service.view().recipes.find((r) => r.recipe.id === id)!.recipe.enabled
     // A tip the user switched keeps its switch; one never touched gets the new default.
     expect(enabled('builtin-doomscroll')).toBe(false)
@@ -1513,7 +1515,7 @@ describe('feeds and long reads (D76)', () => {
     run(h, 1, { keyIdleS: 2 })
     expect(run(h, 5, READ)).not.toContain(TLDR)
     h.service.acceptPact()
-    expect(h.service.view().settings).toMatchObject({ on: true, pactVersion: 5 })
+    expect(h.service.view().settings).toMatchObject({ on: true, pactVersion: PACT_VERSION })
     expect(h.sensors.config).toMatchObject({ scroll: true, domain: true })
     expect(run(h, 3, { ...READ, title: 'Why Postgres – Medium' })).toContain(TLDR)
   })
@@ -1592,5 +1594,83 @@ describe('feeds and long reads (D76)', () => {
     h.service.wipe('user')
     h.advance(31 * 60_000)
     expect(run(h, 3, READ)).toContain(TLDR)
+  })
+})
+
+describe('catch up on messages (D83) and study help (D84)', () => {
+  const offRecord = () => ({ available: true, started: [] as { display: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
+  /** Samples every 2 s for `minutes`; returns each bubble text that came up, closing it as "Not now". */
+  const run = (h: ReturnType<typeof harness>, minutes: number, o: Partial<SensorSample>) => {
+    const seen: string[] = []
+    for (let i = 0; i < (minutes * 60) / 2; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample(o))
+      const n = h.service.view().nudge
+      if (n) {
+        seen.push(n.text)
+        h.service.dismiss(n.id)
+      }
+    }
+    return seen
+  }
+  const GMAIL = { app: CHROME, title: 'Inbox (23) - katie@gmail.com - Gmail', domain: 'mail.google.com', keyIdleS: 40 }
+  const CANVAS = { app: CHROME, title: 'Week 3 Problem Set: Calculus I', domain: 'myschool.instructure.com', keyIdleS: 60 }
+
+  it('reads Dock badges only after the pact that names them, with the Messages group on', () => {
+    const store = new MemoryStore()
+    store.set('proactive', { on: true, helperId: HELPER, pactAcceptedAt: T0 - 1000, pactVersion: 5, groups: { hand: true, productivity: true, messages: true, study: true, clipboard: false, focus: true, health: true, shortcuts: false } })
+    const h = harness(store, { offRecord: offRecord() })
+    h.service.start()
+    expect(h.sensors.config?.dock ?? []).toEqual([])
+    // Counts sent anyway are dropped unread: no offer.
+    expect(run(h, 1, { ...GMAIL, dock: { Slack: '40' } })).toEqual([])
+    h.service.acceptPact()
+    expect(h.sensors.config?.dock).toEqual(expect.arrayContaining(['Slack', 'Messages']))
+    h.service.setSettings({ groups: { ...h.service.view().settings.groups, messages: false } })
+    expect(h.sensors.config?.dock ?? []).toEqual([])
+  })
+
+  it('a pile of unread in Gmail brings one offer at a pause, naming only the count and the app', () => {
+    const o = offRecord()
+    const h = harness(new MemoryStore(), { offRecord: o, idleS: { value: 200 } })
+    h.turnOn()
+    const seen = run(h, 2, GMAIL)
+    expect(seen).toEqual(['23 unread messages in Gmail. Want help catching up?'])
+  })
+
+  it('a Slack Dock badge counts too, and the tap asks the agent to read, not reply', () => {
+    const o = offRecord()
+    const h = harness(new MemoryStore(), { offRecord: o, idleS: { value: 200 } })
+    h.turnOn()
+    let n = null as ReturnType<typeof h.service.view>['nudge']
+    for (let i = 0; i < 60 && !n; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample({ app: CHROME, title: 'Notes', keyIdleS: 40, dock: { Slack: '31' } }))
+      n = h.service.view().nudge
+    }
+    expect(n?.text).toBe('31 unread messages in Slack. Want help catching up?')
+    h.service.choose(n!.id, 0)
+    expect(o.started).toHaveLength(1)
+    expect(o.started[0]!.display).toContain('unread messages in Slack')
+    expect(o.started[0]!.display).toMatch(/Do not reply, send/)
+  })
+
+  it('in study mode, only help with the coursework comes through, and it explains rather than answers', () => {
+    const o = offRecord()
+    const h = harness(new MemoryStore(), { offRecord: o, idleS: { value: 200 } })
+    h.turnOn()
+    h.service.setSettings({ studyUntil: Number.MAX_SAFE_INTEGER })
+    // Gmail's pile waits: study mode wins over it.
+    expect(run(h, 3, GMAIL)).toEqual([])
+    let n = null as ReturnType<typeof h.service.view>['nudge']
+    for (let i = 0; i < (10 * 60) / 2 && !n; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample(CANVAS))
+      n = h.service.view().nudge
+    }
+    expect(n?.text).toBe('Stuck on this Canvas assignment? I can explain what it’s asking.')
+    h.service.choose(n!.id, 0)
+    expect(o.started[0]).toMatchObject({ glance: true })
+    expect(o.started[0]!.display).toMatch(/do not write the answers/i)
   })
 })

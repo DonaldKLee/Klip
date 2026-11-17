@@ -13,6 +13,20 @@ export function remoteOfferInstruction(): string {
   return `(If the task needs you to click, type, scroll or open an app, do not give the user a list of steps to do themselves. Say in one short sentence that Remote control is off, and end your reply with the exact line ${REMOTE_MARKER} so Klip can offer a button that turns Remote control on and runs the task. If a detail is missing and a sensible default exists, use it and say what you assumed.)\n`
 }
 
+/**
+ * The sentence added while macOS hasn't let Klip see the screen. The agent doesn't just say it can't
+ * see: it asks, and Klip's button takes the user to the permission and then runs the task.
+ */
+export function screenOfferInstruction(): string {
+  return `(macOS hasn’t let Klip see or use the screen yet, so the desktop tools will fail. Answer what you can without them. If the request needs the screen, do not just say you can’t see it: say in one short sentence that Klip needs permission to see the screen, and end your reply with the exact line ${REMOTE_MARKER} so Klip can offer a button that asks macOS and then runs the task.)\n`
+}
+
+/** The offer button's words: what the user's one click turns on. */
+export function offerLabel(remoteOff: boolean, screenMissing: boolean): string {
+  if (remoteOff) return 'Turn on Remote control and do it'
+  return screenMissing ? 'Let Klip see your screen and do it' : 'Turn on Remote control and do it'
+}
+
 /** The reply without the marker, and whether it carried one. */
 export function extractRemoteOffer(text: string): { text: string; offer: boolean } {
   if (!text.includes(REMOTE_MARKER)) return { text, offer: false }

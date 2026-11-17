@@ -9,7 +9,8 @@
 import type { HabitsPactView } from '@shared/ipc'
 import { SITE_LABELS } from './sites'
 
-export const HABITS_PACT_VERSION = 2
+// 3 (D84): coursework sites joined the site list.
+export const HABITS_PACT_VERSION = 3
 
 export const HABITS_PACT: HabitsPactView = {
   version: HABITS_PACT_VERSION,
