@@ -3,12 +3,32 @@
 > **Category:** Resurrection
 > **The dead technology:** the Office Assistant (Clippy, 1997 to 2003). It noticed what you were doing, then could only point at a help article. It interrupted, never learned from a "no", and was switched off by default in 2001.
 > **One line:** Klip brings the paperclip back with hands. Little agents live at the edge of your Mac's screen, notice what you're doing, offer once, and then click and type in your real apps while you watch. Anything risky waits for your OK, and Esc takes control back within a second.
-> **Built with:** Kiro IDE (specs, steering, hooks, the design documents), Kiro Crew (parallel build and review agents, memory across sessions), and Kiro CLI (the agent Klip drives, and the runner for our custom test agents).
+> **Built with:** Kiro IDE (specs, steering, hooks, the design documents), Kiro Crew (parallel build and review agents, memory across sessions, checks in the real app), and Kiro CLI (the agent Klip drives, and the runner for our custom agents).
 > **Site:** https://donaldlee.xyz/Klip/ · **Repo:** https://github.com/DonaldKLee/Klip
 
 ---
 
-## 🕯️ The idea in one sentence
+## 🧭 For the judges
+
+| Criterion | Where to look |
+|---|---|
+| **Potential Impact** | Moving information between apps that don't talk to each other is most of office work. Klip does it in the apps you already use, with no integration to set up: the hero task copies a PDF receipt into a web expense form and files the PDF. See *Who it's for* below. |
+| **Technological Implementation** | Three Kiro products, each where it fits best. The build followed a document chain (PR/FAQ, design, 21 Kiro specs). 4 steering files and 3 hooks enforce the safety rules. 3 custom agents can't edit what they review. 1,972 tests with property tests on every safety rule. See *How we used Kiro*. |
+| **Design** | A finished Mac app, not a demo: a setup checklist, a practice task, approval cards, receipts and History, light and dark themes, and checks at every window size down to 360 px. The ghosts move only when real work happens. |
+| **Innovation / Idea** | Clippy, back with hands. The agent proposes and a policy engine in a separate process decides, over an authenticated socket the model can't reach. It notices from facts (a copy loop, a pile of unread messages, an assignment open with no typing) and never reads content to do it. |
+| **Presentation** | The video shows the hero task from start to finish on a real Mac: the ghost glides between Preview, the browser and Finder, an approval card appears before Submit, and Esc takes control back. |
+
+**Submission checklist:**
+
+- [x] **Public repo with a license.** [github.com/DonaldKLee/Klip](https://github.com/DonaldKLee/Klip), MIT.
+- [x] **`/.kiro` at the root, not git-ignored.** It holds 21 specs, 4 steering files, 3 hooks and 3 agents. `.gitignore` says `!.kiro/`.
+- [x] **Installable as described.** A one-line installer, or one sentence pasted into Kiro.
+- [x] **Built during the submission period.** First commit October 30, 2026. Frameworks and libraries only; no earlier code.
+- [x] **Category:** Resurrection.
+
+---
+
+## 🕯 The idea in one sentence
 
 **Your apps never got an API for each other, so Klip uses them the way you do.** You don't learn a new tool, write an integration or move your work into a chatbot. The assistant comes to the apps you already have open, on the screen you already use, and does the boring part while you watch.
 
@@ -85,6 +105,14 @@ Up to five Klips live at the edge of your screen. Each has its own Halloween nam
 
 **Hero task:** *"Copy the totals from receipt.pdf into the expense form, then file the PDF in Receipts."* Preview, the browser and Finder, none with an API to the others.
 
+**Approvals you can live with.**
+- A card shows the action, the reason and a 60-second countdown. ⌘J jumps to it from anywhere, and a banner says when another Klip is waiting.
+- In an app that always asks, like Slack, you can tick "Don't ask again in Slack during this task" for plain steps. Sends, risky buttons and Return in a messaging app always ask.
+
+**Asks instead of guessing.** When a Klip needs a choice only you can make, it asks one short question with two or three answers to tap, or you type your own. Then the same task carries on.
+
+**A receipt for every task.** When a task that used your apps ends, the chat keeps a short receipt: how it ended, how long it took, every step, and what you approved, declined or blocked. Typed text shows only as a length. **History** lists every task, for every Klip.
+
 **Tools in the + menu and the quick bar:**
 
 | Tool | What it does |
@@ -100,6 +128,8 @@ Up to five Klips live at the edge of your screen. Each has its own Halloween nam
 - **Help at the right moment:** a stuck dialog, a half-filled form, a copied tracking number or error, a copy-paste loop, an agent that finished or needs you.
 - **Wellbeing:** after 50 minutes of continuous use, a stretch with an eye rest folded in ("look 20 feet away for 20 seconds"); "Welcome back, pick up where you left off?" after you step away mid-task; a no-blame 5-minute timer offer after steady scrolling on a feed. Health tips have their own small daily limit.
 - **TL;DR:** after a couple of minutes reading a long article, "Want a 3-line TL;DR?". The page is read only after you tap.
+- **Catch up on messages:** with 10 or more unread in Gmail, Instagram, Messenger or LinkedIn, or on Slack's or Messages' Dock icon: "23 unread messages in Gmail. Want help catching up?" A tap gets you one line per conversation, and the Klip never replies or marks anything. It reads only the number.
+- **Study help:** when Canvas, Google Classroom or PrairieLearn has been open a while and you've stopped typing: "Stuck on this assignment? I can explain what it's asking." It explains, never does the work, and is the one tip allowed in study mode.
 
 **Routines and habits.** Save a task you repeat as a **Routine** (a Markdown file, run with one click, approved by its exact text), or **Schedule it**. Opt-in **habit memory** keeps a small log of facts (when, why, where, never content) and writes what it noticed as plain sentences in `habits.md`, which you can edit; deleting a line makes Klip forget it.
 
@@ -211,17 +241,19 @@ Klip was built with **three Kiro products, each for what it's best at**:
 | | Used for | What it changed |
 |---|---|---|
 | **Kiro IDE** | The document chain (PR/FAQ, HLDs, LLDs), all 14 specs, the 4 steering files, the 3 hooks, and the first build of every feature, task by task | Every session knew *why* a rule existed, and every feature had a checkable list |
-| **Kiro Crew** | Long build sessions with memory across days; parallel Opus agents with separate file ownership; read-only review agents; on-screen checks; the PR and release workflow | Large features built in parallel waves without agents overwriting each other, and real bugs found by agents that couldn't edit what they reviewed |
+| **Kiro Crew** | Long build sessions with memory across days; parallel agents with separate file ownership; read-only review agents; checks in the real app; the PR and release workflow; changing direction mid-task with live messages | Large features built in parallel waves without agents overwriting each other, and real bugs found by agents that couldn't edit what they reviewed |
 | **Kiro CLI** | The agent Klip drives while we test it (Klip's first backend, over ACP), and the headless runner for our three custom agents | Kiro is both how Klip was built and the engine inside it |
 
-We did not use Kiro Web or Powers, and we added no dev-time MCP servers. ghost-hands *is* an MCP server, but it's the product, not a dev tool.
+**How they differ in practice.** Kiro IDE was best for starting a feature: writing the spec, arguing with the design, and building the first version task by task. Kiro Crew was best for long and wide work: a day-long session that remembered earlier decisions, sub-agents working in parallel, and checks in the running app. Kiro CLI is what runs inside Klip. A Kiro Crew user can also install Klip by pasting one sentence into a chat (see the README).
+
+**MCP.** ghost-hands is an MCP server, and it's the product: it gives any agent app eyes and hands on macOS, and it asks Klip's policy engine before every action. That's what makes Klip possible: no agent app can drive the Mac safely without it. In Kiro Crew we also used its built-in browser and design skill (*impeccable*) for UI reviews. We did not use Kiro Web or Powers.
 
 ### The document chain: idea → PR/FAQ → HLD → LLD → spec → code
 
 ```mermaid
 flowchart LR
     A["💬 Vibe session<br/>pick the idea · list the risks"] --> B["📰 PR/FAQ<br/>docs/01"]
-    B --> C["🏛️ HLD<br/>docs/02 · tenets · STRIDE<br/>decisions D1–D76"]
+    B --> C["🏛️ HLD<br/>docs/02 · tenets · STRIDE<br/>decisions D1–D84"]
     C --> D["🔩 LLD per big feature<br/>file map · schemas · spikes"]
     D --> E["📋 Kiro spec<br/>requirements → design → tasks"]
     E --> F["⌨️ Build, tests first"]
@@ -231,9 +263,14 @@ flowchart LR
 
 1. **💬 Vibe session in Kiro IDE.** We asked Kiro to pressure-test ideas against the category. "The 90s desktop assistant that finally does the work" beat a stitched-together Frankenstein idea. Before any code, we asked it what could kill the project: would Kiro CLI's headless mode load our MCP server, would macOS give permissions to the right process when Electron starts a CLI that starts Python, would clicks land on Retina displays. Those became our first spikes.
 2. **📰 PR/FAQ** ([`docs/01-project-overview.md`](docs/01-project-overview.md)). A launch-day press release, FAQs, a risk table and measurable targets: the hero task in 4 of 5 runs, the kill switch under 1 s, **zero** risky actions without approval. It also set six tenets in priority order. The first is *Visible over magical*, the third *The model proposes, the policy decides*. Every later disagreement was settled by them.
-3. **🏛️ HLD** ([`docs/02-high-level-design.md`](docs/02-high-level-design.md)). Requirements, the container and sequence diagrams, a **STRIDE threat model**, Electron hardening, failure modes, alternatives considered, and a decision log that grew with the build: **D1 to D76**, each with the reason and whether it's easy to reverse. Examples: D1, a task connects only ghost-hands, so no other tool acts outside the policy engine; D6, ghost-hands brings the target app forward before every input, after an approved Return landed in Klip itself; D16, the bridge token never goes on a command line, where other local users can read it; D73, a bubble that timed out unseen isn't a "no".
+3. **🏛️ HLD** ([`docs/02-high-level-design.md`](docs/02-high-level-design.md)). Requirements, the container and sequence diagrams, a **STRIDE threat model**, Electron hardening, failure modes, alternatives considered, and a decision log that grew with the build: **D1 to D84**, each with the reason and whether it's easy to reverse. Examples: D1, a task connects only ghost-hands, so no other tool acts outside the policy engine; D6, ghost-hands brings the target app forward before every input, after an approved Return landed in Klip itself; D16, the bridge token never goes on a command line, where other local users can read it; D73, a bubble that timed out unseen isn't a "no".
 4. **🔩 LLDs.** Big features got their own design: proactive mode ([HLD](docs/09-proactive-mode-hld.md), [LLD](docs/10-proactive-mode-lld.md)), voice ([`docs/14`](docs/14-voice-conversation.md)), routine files ([`docs/16`](docs/16-routine-files.md)), Routines ([`docs/17`](docs/17-actions.md)), the hero-task eval ([`docs/18`](docs/18-hero-eval.md)), habit memory ([`docs/20`](docs/20-habit-memory.md)), local models ([`docs/22`](docs/22-local-models.md)), energy ([`docs/23`](docs/23-energy.md)), wellbeing and reading ([`docs/24`](docs/24-wellbeing-and-reading.md)). Each says what lives in pure `src/shared` code (tested without a Mac) and what lives at the edges.
-5. **📋 14 Kiro specs** in `.kiro/specs/`, each with `requirements.md`, `design.md` and `tasks.md`. Every task names the requirement it closes and every phase ends in a typecheck-and-test checkpoint. **241 of 382 tasks are ticked.** The rest stay unticked on purpose: they need a real Mac, an Apple Developer account, or are designs we haven't built (the two Kiro Crew app specs, `crew-link` and `crew-app`, are written and not started).
+5. **📋 21 Kiro specs** in `.kiro/specs/`, each with `requirements.md`, `design.md` and `tasks.md`. Every task names the requirement it closes, and every phase ends in a typecheck-and-test checkpoint. **406 of 542 tasks are ticked.** The rest stay open on purpose, with a note saying why:
+   - They need a person at the Mac (a VoiceOver pass, a timed first run on a clean account).
+   - They need an Apple Developer account (signing and notarization).
+   - They are designs we haven't built yet: the two Kiro Crew app specs, `crew-link` and `crew-app`.
+
+   **Spec-driven vs vibe coding:** vibe sessions picked the idea and found the risks. Specs did the building, because a spec survives a new session and a vibe doesn't.
 6. **🧭 Steering** (`.kiro/steering/`, always in context): `product.md` (tenets, scope, fixed terminology), `tech.md` (layout, commands, no `any` in shared code, validate every message crossing a process boundary, ask before adding a dependency), `security.md` (8 non-negotiable rules; weakening one needs a recorded decision), `testing.md` (the property tests each pure module must keep; tests never move the real mouse). Because of `security.md`, no agent ever added a "development bypass" to the bridge, even when it would have made debugging easier.
 7. **🪝 Hooks** (`.kiro/hooks/`): a pre-write security reminder whenever an agent is about to edit `policy.ts`, `protocol.ts`, `bridge-server.ts`, `bridge.py` or `actions.py`, and test-on-save for TypeScript (Vitest + typecheck) and Python (pytest). The security hook reminds, it doesn't block: the matching-test rule is enforced by steering and review.
 
@@ -247,6 +284,16 @@ The later features were built in Kiro Crew sessions that kept memory across days
 - **Resume, don't restart.** One agent hit its 100-turn limit halfway; we resumed its conversation with a list of what was left instead of starting over. When the host was low on memory, agents queued until it freed.
 - **On-screen checks without touching your Mac.** UI agents loaded the *impeccable* design skill, ran Klip from source with a separate data folder (`KIROGO_USER_DATA`), screenshotted only Klip's own windows, fixed what they saw in one batch, and never moved the real mouse.
 - **Ship through PRs.** Direct pushes to main are blocked, so finished work went through PRs merged with `gh`, and a GitHub Actions workflow builds `Klip-arm64.dmg` for releases.
+
+### Kiro Crew: a V1 audit, turned into specs and built in one long session
+
+Near the end we wrote a frank audit of Klip as a first-time user would see it: six documents, with screenshots. One Kiro Crew session, over several days, did the following:
+
+- **Specs.** It turned the audit into six Kiro specs (receipts and History, the composer, approvals, the first-run path, panel architecture, UI polish) and built them.
+- **The controller.** It split the 2,956-line controller into eight modules, with characterization tests passing before and after each move.
+- **The real app, checked.** It ran the Electron app headless with a separate data folder, captured every window in both themes and at 860, 600 and 360 px, and wrote a dev-only check that lists text drawn over other text, cut off, or pushed off the window. It found and fixed a regression that way: a link that had lost its folder name.
+- **An independent review.** It ran a read-only review agent on the policy changes. That agent found a real hole: ticking "don't ask again" on Return in Slack would have let later messages send without asking. The fix and its property test went in before merging.
+- **Changing direction mid-task.** We redirected the session with live messages ("make Klip not draggable", "more spacing here") without stopping the work in progress. Each change shipped as its own PR, after CI passed.
 
 ### Custom agents: give the reviewer no pen
 
@@ -264,7 +311,7 @@ Three agents in `.kiro/agents/`, run headless on Kiro CLI's V3 engine (`kiro-cli
 
 ### Property-based testing
 
-**1,560 tests pass: 1,239 Vitest and 321 pytest.** fast-check is used in 84 test files and Hypothesis in 13, aimed at the rules that must not fail:
+**1,972 tests pass: 1,575 Vitest and 397 pytest.** fast-check is used in 100 test files and Hypothesis in 33, aimed at the rules that must not fail:
 
 - **Policy:** blocked apps and password fields are never `allow`, over a limit is always `deny`, Full access never allows what the default mode denies, a Klip without the desktop is denied in every mode.
 - **Bridge protocol:** a message that fails the schema is rejected, never partly applied.
@@ -272,6 +319,10 @@ Three agents in `.kiro/agents/`, run headless on Kiro CLI's V3 engine (`kiro-cli
 - **Proactive mode:** a health tip never exceeds its daily limit or shows in a meeting or full screen; an unseen bubble never backs a tip off; the overlay is never "calm" while anything is happening.
 - **Habit memory:** `habits.md` round-trips; your Rules section survives regeneration byte for byte; a privacy sentinel test feeds window titles, URLs, prompts and clipboard text through every entry point and checks none reaches disk.
 - **Local models:** a direct job never sends more than its budget, and only removes text, never adds it.
+- **Allow for this task:** it never changes a deny or a firm ask, never covers a send, a drag or quitting an app, and never covers Return or a typed newline in Mail, Messages, Slack, Teams or Discord.
+- **Chat updates:** for any run of streaming, added and removed messages, the panel rebuilds exactly what main holds, and an approval card always gets through.
+- **Follow-up questions:** every question ends exactly once, whatever happens to it.
+- **Unread counts:** only a known app and only a number ever come out.
 
 Properties caught things examples didn't: a file-name rule that failed about once in a hundred runs (on inputs like `SW0ez$..ar`), and the hidden line-break gap above. No test moves the real mouse or captures the real screen.
 
@@ -290,13 +341,13 @@ Properties caught things examples didn't: a file-name rule that failed about onc
 
 - **Safety in code, not prompts.** Every input action needs an `allow` for its exact request ID over an authenticated socket. Look-only is look-only because the policy engine says so.
 - **The Klip never pretends.** Its motion comes from real bridge events.
-- **A document chain you can follow:** a PR/FAQ, an HLD with 76 numbered decisions, ten feature designs, 14 Kiro specs, 4 steering files, 3 hooks, 3 least-privilege agents, and 1,560 passing tests over about 72,000 lines of TypeScript, Python and CSS, built from October 30.
+- **A document chain you can follow:** a PR/FAQ, an HLD with 84 numbered decisions, ten feature designs, 21 Kiro specs, 4 steering files, 3 hooks, 3 least-privilege agents, and 1,972 passing tests over about 84,000 lines of TypeScript, Python and CSS, built from October 30.
 - **Privacy you can check:** what proactive mode notices lives in memory and is wiped on lock, sleep or lid close; habit memory is a file you can read and edit; no screenshots or page text are read before you tap.
 
 ## 📚 What we learned
 
 - **Write it down first.** The PR/FAQ, HLD, LLD and spec felt slow on day one and paid off by day three, because every new session knew why a rule existed.
-- **A decision log is context for the AI.** D1 to D76 let a fresh session, or a fresh sub-agent, pick up exactly where the last one stopped.
+- **A decision log is context for the AI.** D1 to D84 let a fresh session, or a fresh sub-agent, pick up exactly where the last one stopped.
 - **Parallel agents need borders, not trust.** Naming the files each agent owns, and checking every report ourselves, is what made parallel waves safe.
 - **Give the reviewer no pen.** The auditor that couldn't edit the safety code is why we trusted its report.
 - **Measure from real use.** The proactive-mode fix came from reading Klip's own store after a day of use, not from a guess.
@@ -307,6 +358,7 @@ Properties caught things examples didn't: a file-name rule that failed about onc
 - Developer ID signing and notarization, so the first launch needs no *Open Anyway*.
 - The Kiro Crew app (`.kiro/specs/crew-app`, `crew-link`): a small Crew app that links Crew runs to a running Klip, so a Klip can tell you a Crew task finished or needs you.
 - Test reading the site name from real Safari, Chrome and Arc tabs, and tune the reading and feed thresholds on real pages.
+- Live-test this month's features with a real agent: follow-up questions, Catch up on messages and Study help. They're covered by tests and previews, but haven't run on a live agent yet.
 
 ---
 
@@ -314,18 +366,20 @@ Properties caught things examples didn't: a file-name rule that failed about onc
 
 ### What you need
 
-- A Mac on **macOS 14 or later** (Apple silicon for the prebuilt app; Intel works from source)
-- **Node.js 22.13+** and **uv** (`brew install uv`; it installs Python 3.12 for ghost-hands on first run)
-- **One agent CLI, installed and signed in.** We test with Kiro CLI:
-  - Kiro CLI: install from https://kiro.dev/cli, then `kiro-cli login`
-  - or Claude Code (`claude`, sign in on first run), or Codex (`codex login`)
+- A Mac with Apple silicon on **macOS 14 or later** (Intel works from source)
+- **One agent app, installed and signed in.** We test with Kiro CLI; Claude Code and Codex work too.
 
-### Option A: the app
+### Option A: ask Kiro to install it
 
-1. Download `Klip-arm64.dmg` from the site's Download button, or build it yourself: `cd app && npm install && npm run dist` (the dmg lands in `~/Klip-dist/`).
-2. Drag Klip to Applications. The build is ad-hoc signed, not notarized: the first time, right-click Klip → **Open**, or System Settings → Privacy & Security → **Open Anyway**.
+In a Kiro Crew or Kiro chat, paste:
+
+> Install Klip on my Mac. First install Kiro CLI with `curl -fsSL https://cli.kiro.dev/install | bash` if `kiro-cli` isn't there yet, and sign me in with `kiro-cli login`. Then install Klip with `curl -fsSL https://raw.githubusercontent.com/DonaldKLee/Klip/main/scripts/install.sh | bash`.
+
+Or run those three commands in Terminal yourself. The installer downloads `Klip-arm64.dmg` from the latest release, puts Klip in Applications and opens it. The build isn't notarized yet; if macOS blocks it, go to System Settings → Privacy & Security → **Open Anyway**.
 
 ### Option B: from source
+
+You need **Node.js 22.13+** and **uv** (`brew install uv`; it installs Python 3.12 for ghost-hands on first run).
 
 ```sh
 git clone https://github.com/DonaldKLee/Klip.git
@@ -356,6 +410,9 @@ In development, macOS lists the permissions under **Electron**, not Klip.
 | Proactive mode | Settings → Assistant → turn on, accept the pact, **Allow** under Sites and scrolling | Tips from real facts; "Lately" lists what Klip tried to tell you |
 | Routines | Panel → Routines → New routine (a form), Save, Run now | A fresh incognito run with Pause and Stop |
 | Habit memory | Settings → Assistant → What Klip knows → Habit memory | A status line, and `habits.md` you can edit |
+| A receipt and History | Finish any task that used your apps, then open **History** in the sidebar | One receipt under the reply with every step; every task listed by day |
+| A follow-up question | Ask for something ambiguous, like "file the receipt" with two receipts in Downloads | The question in the chat with two or three answers to tap; the same task carries on |
+| Catch up on messages | Settings → Assistant → turn on **Messages** and allow the new fact, with a pile of unread in Gmail or Slack | "23 unread messages in Gmail. Want help catching up?" at a pause |
 | Local model (optional) | Install Ollama, Settings → Local models → Get a local model, then set an agent's AI app to **Local** | "Running on {model}, a model on this Mac" at the start of each task |
 
 ### Run the tests
@@ -372,7 +429,7 @@ cd ../ghost-hands
 uv run pytest
 ```
 
-Expected today: **1,239** Vitest tests and **321** pytest tests passing. No test moves the mouse or captures the screen; all macOS calls go through a fake.
+Expected today: **1,575** Vitest tests and **397** pytest tests passing. No test moves the mouse or captures the screen; all macOS calls go through a fake.
 
 ### The hero-task eval (moves your real mouse)
 
