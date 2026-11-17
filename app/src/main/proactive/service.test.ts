@@ -780,13 +780,23 @@ describe('proactive phases B to D', () => {
     // The prompt the agent gets never carries the apps' own names.
     expect(o.started[0]!.display).not.toContain('Preview')
   })
-  describe('Take over asks for direction first', () => {
+  it('by default a tap on Take over starts the task at once, with no box', () => {
+    const o = off()
+    const d = { opened: 0, closed: 0 }
+    const h = harness(new MemoryStore(), { offRecord: o, details: d })
+    h.turnOn()
+    h.copyLoop()
+    h.service.choose(h.service.view().nudge!.id, 0)
+    expect(d.opened).toBe(0)
+    expect(o.started).toHaveLength(1)
+  })
+  describe('with Ask me first on, Take over asks for direction first', () => {
     const copyLoopNudge = (opts: { skip?: boolean } = {}) => {
       const o = off()
       const d = { opened: 0, closed: 0 }
       const h = harness(new MemoryStore(), { offRecord: o, details: d })
       h.turnOn()
-      if (opts.skip) h.service.setSettings({ skipDetails: true })
+      if (!opts.skip) h.service.setSettings({ askDetails: true })
       h.copyLoop()
       return { o, d, h, n: h.service.view().nudge! }
     }

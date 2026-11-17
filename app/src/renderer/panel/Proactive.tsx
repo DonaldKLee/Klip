@@ -337,10 +337,10 @@ function GroupExtras({ id, snap, set, setError }: { id: GroupId; snap: AppSnapsh
         <li>
           <label className="irow irow--switch">
             <span className="irow__text">
-              <span className="irow__label">Skip the details box</span>
-              <span className="irow__help">“Take over” starts right away. Off, Klip first asks if there’s anything it should know.</span>
+              <span className="irow__label">Ask me first</span>
+              <span className="irow__help">Before “Take over” starts, Klip asks in the quick bar if there’s anything it should know. Off, it starts right away and asks you only if it needs to.</span>
             </span>
-            <input type="checkbox" role="switch" checked={s.skipDetails} onChange={(e) => void set({ skipDetails: e.target.checked })} />
+            <input type="checkbox" role="switch" checked={s.askDetails} onChange={(e) => void set({ askDetails: e.target.checked })} />
           </label>
         </li>
       </ul>

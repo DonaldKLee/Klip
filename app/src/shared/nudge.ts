@@ -30,8 +30,12 @@ export interface ProactiveSettings {
   groups: GroupSwitches
   /** How much an idle ghost strolls (shared/ambient.ts). */
   wander: Wander
-  /** Helping hand: go straight to the task on "Take over", without the details box. */
-  skipDetails: boolean
+  /**
+   * Helping hand: before a tapped offer like "Take over" starts, ask in the quick bar if there's anything
+   * it should know. Off (the default): the task starts at once, and the agent asks a follow-up question
+   * (D82) if it needs one. Replaces `skipDetails`, which was off by default and opened the box every time.
+   */
+  askDetails: boolean
   /**
    * Study mode (requirement 4.5 to 4.7): no nudge of any kind, and no proactive look at the
    * screen. On until this time, or until turned off (Number.MAX_SAFE_INTEGER). Null: off.
@@ -56,7 +60,7 @@ export function studyActive(s: Pick<ProactiveSettings, 'studyUntil' | 'studyTerm
 export const WANDER_LEVELS = ['off', 'occasionally', 'playful'] as const
 export type Wander = (typeof WANDER_LEVELS)[number]
 
-export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false, groups: DEFAULT_GROUPS, wander: 'occasionally', skipDetails: false, studyUntil: null, studyTerms: [...DEFAULT_STUDY_TERMS] }
+export const DEFAULT_PROACTIVE: ProactiveSettings = { on: false, helperId: null, perDay: 3, quietHours: { start: '22:00', end: '08:00' }, pausedUntil: null, pactAcceptedAt: null, pactVersion: 0, rules: [], calendar: false, groups: DEFAULT_GROUPS, wander: 'occasionally', askDetails: false, studyUntil: null, studyTerms: [...DEFAULT_STUDY_TERMS] }
 
 /**
  * The pact's wording. Raise it whenever the pact starts listing something new that proactive
@@ -106,7 +110,8 @@ export function parseProactiveSettings(v: unknown, base: ProactiveSettings = DEF
   if (typeof o.calendar === 'boolean') out.calendar = o.calendar
   if (o.groups && typeof o.groups === 'object') out.groups = parseGroups(o.groups, base.groups)
   if (typeof o.wander === 'string' && (WANDER_LEVELS as readonly string[]).includes(o.wander)) out.wander = o.wander as Wander
-  if (typeof o.skipDetails === 'boolean') out.skipDetails = o.skipDetails
+  // The old skipDetails switch is ignored: the box now opens only for someone who turns this on.
+  if (typeof o.askDetails === 'boolean') out.askDetails = o.askDetails
   if (o.studyUntil === null || (typeof o.studyUntil === 'number' && Number.isFinite(o.studyUntil))) out.studyUntil = o.studyUntil as number | null
   if (Array.isArray(o.studyTerms) && o.studyTerms.length <= MAX_STUDY_TERMS && o.studyTerms.every((t) => typeof t === 'string' && t.trim().length >= 2 && t.length <= 32)) {
     out.studyTerms = [...new Set(o.studyTerms.map((t) => (t as string).trim().toLowerCase()))]
