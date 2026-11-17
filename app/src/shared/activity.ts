@@ -8,6 +8,7 @@ import type { Clip } from './clip'
 import { parseClip } from './clip'
 import type { ParseResult } from './protocol'
 import { FEED_DOMAINS, domainMatches, normaliseHost } from './domains'
+import { UNREAD_DOCK_NAMES } from './unread'
 
 export type AppCategory = 'work' | 'comms' | 'distracting' | 'meeting' | 'agent' | 'other'
 
@@ -206,6 +207,11 @@ export interface SensorSample {
   scrollIdleS?: number | null
   /** Bare lowercase host of a watched browser's front tab. null: not a browser, not allowed, unknown. */
   domain?: string | null
+  /**
+   * Dock badges for the messaging apps main named (D83): Dock name to the badge's text ("12", "99+").
+   * Only those names, only the badge. null: not allowed, none open, or an older helper.
+   */
+  dock?: Readonly<Record<string, string>> | null
 }
 
 export interface CalendarEvent {
@@ -282,7 +288,15 @@ export function parseSensorLine(line: string): ParseResult<SensorLine> {
   // Only a host already in its plain form: anything with a path, port, scheme or odd letters is refused.
   const domain = o.domain === undefined || o.domain === null ? null : typeof o.domain === 'string' && normaliseHost(o.domain) === o.domain ? o.domain : undefined
   if (domain === undefined) return { ok: false, error: 'bad domain' }
-  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies, dialog, clip, scrollIdleS, domain } }
+  // Only the messaging apps' Dock names, each with a short badge: anything else rejects the line.
+  let dock: Record<string, string> | null = null
+  if (o.dock !== undefined && o.dock !== null) {
+    if (typeof o.dock !== 'object' || Array.isArray(o.dock)) return { ok: false, error: 'bad dock' }
+    const entries = Object.entries(o.dock as Record<string, unknown>)
+    if (entries.length > 12 || entries.some(([k, b]) => !UNREAD_DOCK_NAMES.includes(k) || typeof b !== 'string' || b.length > 8 || CONTROL.test(b))) return { ok: false, error: 'bad dock' }
+    dock = Object.fromEntries(entries) as Record<string, string>
+  }
+  return { ok: true, value: { type: 'sample', at: o.at as number, app, title, fullScreen: o.fullScreen, keyIdleS: o.keyIdleS as number, lidClosed: o.lidClosed as boolean | null, accessibility: perms.accessibility, mic, camera, events, copies, dialog, clip, scrollIdleS, domain, dock } }
 }
 
 /** Minutes after local midnight, and the local date and weekday, for a time. */

@@ -142,6 +142,11 @@ class Sensors(Protocol):
         web area), from attributes only. Only called for a watched browser when main turned
         domain sensing on; the caller keeps the host alone (core/sensing.clean_domain)."""
 
+    def dock_badges(self, names: set[str]) -> dict[str, str] | None:
+        """The badge text on the Dock icons with these names (AXStatusLabel of each AXDockItem),
+        for the messaging apps main named (D83). Only those names, only the badge, never anything
+        an app shows in its windows. Only called when main turned it on. None: unknown."""
+
     def copies(self) -> int | None:
         """How many times anything has been copied (the pasteboard's change count), never
         what was copied. None: unknown."""

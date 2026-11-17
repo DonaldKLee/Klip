@@ -9,6 +9,8 @@ video read), and, only if the user turned it on and allowed it, calendar event t
 Only when main turned them on: seconds since the last scroll (CGEventSource, like keys), and
 the address of a watched browser's front tab from AXDocument or the web area's AXURL, which
 the caller cuts to a bare domain at once. No page text, no AXSelectedText, no field values.
+Also only when main turned it on (D83): the badge on the Dock icons of a few messaging apps,
+read from the Dock's own accessibility tree; never anything inside those apps.
 """
 
 from __future__ import annotations
@@ -151,6 +153,34 @@ class QuartzSensors:
 
     def seconds_since_input(self) -> float:
         return float(Quartz.CGEventSourceSecondsSinceLastEventType(Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGAnyInputEventType))
+
+    def dock_badges(self, names: set[str]) -> dict[str, str] | None:
+        """AXStatusLabel of the Dock items with these names (D83). The Dock's own AX tree, not
+        the apps': no app is woken or asked anything, and nothing but the badge is read."""
+        if not names:
+            return None
+        try:
+            from AppKit import NSRunningApplication
+
+            dock = NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.dock")
+            if not dock:
+                return None
+            root = AX.AXUIElementCreateApplication(dock[0].processIdentifier())
+            AX.AXUIElementSetMessagingTimeout(root, AX_TIMEOUT_S)
+            out: dict[str, str] = {}
+            for lst in _ax_value(root, "AXChildren") or []:
+                if _text(_ax_value(lst, "AXRole")) != "AXList":
+                    continue
+                for item in _ax_value(lst, "AXChildren") or []:
+                    title = _text(_ax_value(item, "AXTitle"))
+                    if title not in names:
+                        continue
+                    badge = _ax_value(item, "AXStatusLabel")
+                    if isinstance(badge, str) and badge:
+                        out[title] = badge[:8]
+            return out
+        except Exception:
+            return None
 
     def copies(self) -> int | None:
         try:

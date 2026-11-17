@@ -76,6 +76,79 @@ export const APP_DOMAINS: readonly string[] = [
   'live.com', 'microsoft.com', 'apple.com', 'icloud.com', 'amazon.com', 'vercel.com', 'netlify.app', 'chatgpt.com', 'claude.ai',
 ]
 
+/**
+ * Where coursework lives: learning platforms and homework sites (D84). Seeing one in front during
+ * study is when Klip may offer to explain what an assignment asks. Bare domains, matched on the host.
+ */
+export const ASSIGNMENT_DOMAINS: readonly string[] = [
+  'instructure.com', // Canvas
+  'classroom.google.com',
+  'blackboard.com',
+  'brightspace.com',
+  'desire2learn.com',
+  'd2l.com',
+  'moodle.org',
+  'moodlecloud.com',
+  'gradescope.com',
+  'schoology.com',
+  'edstem.org',
+  'piazza.com',
+  'webassign.net',
+  'mylab.pearson.com',
+  'mathxl.com',
+  'wileyplus.com',
+  'mheducation.com',
+  'khanacademy.org',
+  'prairielearn.com',
+  'prairielearn.org',
+  'expertta.com',
+  'masteringphysics.com',
+  'achieve.macmillanlearning.com',
+]
+
+/** The site names to show for them, by domain. */
+const ASSIGNMENT_NAMES: Readonly<Record<string, string>> = {
+  'instructure.com': 'Canvas',
+  'classroom.google.com': 'Google Classroom',
+  'blackboard.com': 'Blackboard',
+  'brightspace.com': 'Brightspace',
+  'desire2learn.com': 'Brightspace',
+  'd2l.com': 'Brightspace',
+  'moodle.org': 'Moodle',
+  'moodlecloud.com': 'Moodle',
+  'gradescope.com': 'Gradescope',
+  'schoology.com': 'Schoology',
+  'edstem.org': 'Ed',
+  'piazza.com': 'Piazza',
+  'webassign.net': 'WebAssign',
+  'mylab.pearson.com': 'MyLab',
+  'mathxl.com': 'MathXL',
+  'wileyplus.com': 'WileyPLUS',
+  'mheducation.com': 'McGraw Hill',
+  'khanacademy.org': 'Khan Academy',
+  'prairielearn.com': 'PrairieLearn',
+  'prairielearn.org': 'PrairieLearn',
+  'expertta.com': 'Expert TA',
+  'masteringphysics.com': 'Mastering',
+  'achieve.macmillanlearning.com': 'Achieve',
+}
+
+/**
+ * The coursework site in front, by name ("Canvas"), or null. A school's own Moodle or Canvas
+ * (moodle.myschool.edu, canvas.myschool.edu) counts too, by its first label. Pure.
+ */
+export function assignmentSite(domain: string | null | undefined): string | null {
+  const host = normaliseHost(domain)
+  if (host === null) return null
+  const rule = ASSIGNMENT_DOMAINS.find((d) => domainMatches(host, d))
+  if (rule) return ASSIGNMENT_NAMES[rule] ?? null
+  const first = host.split('.')[0]!
+  if (first === 'canvas') return 'Canvas'
+  if (first === 'moodle') return 'Moodle'
+  if (first === 'blackboard' || first === 'learn') return host.endsWith('.edu') ? 'your course site' : null
+  return null
+}
+
 /** A feed: a built-in one, or one the user added to their distracting list. */
 export function isFeed(domain: string | null | undefined, feeds: readonly string[] = []): boolean {
   const host = normaliseHost(domain)

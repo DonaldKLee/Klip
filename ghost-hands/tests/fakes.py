@@ -337,6 +337,13 @@ class FakeSensors:
         self.urls_read.append(app.bundle_id)
         return self.url
 
+    badges: dict | None = field(default_factory=lambda: {"Slack": "12", "Messages": "3", "Finder": "9", "Notes": "\u2022"})
+    dock_asks: list = field(default_factory=list)
+
+    def dock_badges(self, names):
+        self.dock_asks.append(set(names))
+        return None if self.badges is None else dict(self.badges)
+
     copy_count: int | None = 7
 
     def copies(self):

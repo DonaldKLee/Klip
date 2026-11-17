@@ -2,7 +2,7 @@
 
 Klip's main process drives it over stdio:
   stdin  (one JSON object per line): {"cmd": "config", "watch": [bundle ids], "exclude_pids": [pids], "calendar": bool, "clipboard": bool,
-                                      "scroll": bool, "domain": bool, "browsers": [bundle ids]}
+                                      "scroll": bool, "domain": bool, "browsers": [bundle ids], "dock": [Dock names]}
                                      {"cmd": "stop"}   (closing stdin stops it too)
   stdout (one JSON object per line, at most 4 KB): {"type": "hello", "v": 1}, then a
          sample every 2 seconds (see core/sensing.py).
@@ -26,7 +26,7 @@ import time
 from typing import Callable, TextIO
 
 from .core.clipboard import classify_clip
-from .core.sensing import build_sample
+from .core.sensing import build_sample, clean_dock
 from .macos.interface import Sensors
 
 INTERVAL_S = 2.0
@@ -43,6 +43,8 @@ SLICE_S = 2.0
 # and a walk over every camera. Sleep and screen lock still wipe at once (Electron powerMonitor).
 LID_EVERY_S = 15.0
 MEDIA_EVERY_S = 6.0
+# Dock badges (D83): a cheap AX read of the Dock, but they change slowly.
+DOCK_EVERY_S = 10.0
 MAX_LINE = 4096
 EVENTS_EVERY_S = 30.0
 EVENTS_WITHIN_S = 30 * 60
@@ -79,6 +81,10 @@ class SenseLoop:
         self.scroll = False
         self.domain = False
         self.browsers: set[str] = set()
+        # Dock names whose badge may be read (D83). Empty: the Dock is never asked.
+        self.dock: set[str] = set()
+        self._dock: dict[str, str] | None = None
+        self._dock_at = float("-inf")
         self.stopped = threading.Event()
 
     def configure(self, msg: dict) -> None:
@@ -95,6 +101,10 @@ class SenseLoop:
             self.scroll = msg["scroll"]
         if isinstance(msg.get("domain"), bool):
             self.domain = msg["domain"]
+        dock = msg.get("dock")
+        if isinstance(dock, list):
+            self.dock = {d for d in dock if isinstance(d, str) and 0 < len(d) <= 64}
+            self._dock, self._dock_at = None, float("-inf")
         browsers = msg.get("browsers")
         if isinstance(browsers, list):
             self.browsers = {b for b in browsers if isinstance(b, str) and 0 < len(b) <= 256}
@@ -152,8 +162,13 @@ class SenseLoop:
             self._media_at = now
         mic, camera = self._media
         scroll = self.sensors.seconds_since_scroll() if self.scroll else None
+        # Badges change slowly: ask the Dock at most every DOCK_EVERY_S, and only for the names main sent.
+        if self.dock and ax and (now - self._dock_at >= DOCK_EVERY_S or now < self._dock_at):
+            self._dock = clean_dock(self.sensors.dock_badges(self.dock), self.dock)
+            self._dock_at = now
+        dock = self._dock if self.dock else None
         # build_sample keeps only the host; the address itself goes no further than this line.
-        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self._lid, ax, mic, camera, events, copies, dialog, clip, scroll, url)
+        sample = build_sample(int(now * 1000), app, title, full, self.sensors.seconds_since_key(), self._lid, ax, mic, camera, events, copies, dialog, clip, scroll, url, dock)
         self.emit(sample)
         return sample
 

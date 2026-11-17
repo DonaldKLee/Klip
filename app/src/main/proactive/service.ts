@@ -26,7 +26,7 @@ import { BROWSERS, DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, cate
 import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_IDS, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
 import type { ChatMessage, CueView, DetailsRequest, HabitAnswer, HabitOfferView, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
-import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, unreadFactsAllowed, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
 import { formatAccelerator } from '@shared/accelerator'
@@ -42,6 +42,9 @@ import type { NudgeVerdict } from '@shared/habits-offers'
 import { recipeIdOf } from '@shared/routine-file'
 import type { HabitBubble, HabitGate } from '../habits/service'
 import { siteOf } from '../habits/sites'
+import { UNREAD_DOCK_NAMES, UNREAD_START, stepUnread, unreadNow, unreadWords, type UnreadState } from '@shared/unread'
+import { assignmentSite } from '@shared/domains'
+import { NO_ASSIGNMENT, stepAssignment, type AssignmentState } from '@shared/assignment'
 import { fillClip } from '@shared/clip'
 import { worthSaying, type HeldBack } from '@shared/assistant-status'
 import { EMPTY_DIALOG, EMPTY_FORM, stepDialog, stepForm, type DialogState, type FormState } from '@shared/offers'
@@ -182,6 +185,9 @@ export class ProactiveService {
   private workApp: { bundleId: string; name: string } | null = null
   /** When steady scrolling on a feed began, and the minute a feed event last went out for (D76). Memory only. */
   private feedSince: number | null = null
+  /** Unread counts last noticed per app, and the coursework clock (D83, D84). Memory only, wiped with the rest. */
+  private unread: UnreadState = UNREAD_START
+  private assignment: AssignmentState & { leftAt?: number } = NO_ASSIGNMENT
   private feedMin = -1
   /** Pages already offered a TL;DR, and the last try (shared/reading.ts). Domain and title, memory only. */
   private tldrOffered: string[] = []
@@ -366,10 +372,17 @@ export class ProactiveService {
     const clipboard = this.settings.groups.clipboard && this.recipes.some((r) => r.enabled && r.when.on === 'clip')
     // The site's name and scroll timing only once the pact that names them is accepted (D76).
     const web = webFactsAllowed(this.settings)
-    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard, battery: this.onBattery, scroll: web, domain: web }
+    // Dock badges only once the pact that names them is accepted, with the Messages group and its tip on (D83).
+    const dock = this.unreadWanted() ? UNREAD_DOCK_NAMES : []
+    return { watch: WATCHED_APPS, excludePids: this.deps.excludePids(), calendar: this.settings.calendar, clipboard, battery: this.onBattery, scroll: web, domain: web, dock }
   }
 
   private onBattery = false
+
+  /** Unread counts may be read: the pact that names them, and a tip that uses them switched on. */
+  private unreadWanted(): boolean {
+    return unreadFactsAllowed(this.settings) && this.settings.groups.messages && this.recipes.some((r) => r.enabled && r.when.on === 'unread')
+  }
 
   /** The power source changed: the sensor samples less often on battery while the user is idle. */
   setOnBattery(on: boolean): void {
@@ -507,6 +520,17 @@ export class ProactiveService {
       this.tldrTry = { page, at: now }
       events.push({ type: 'reading', page })
     }
+    // Unread messages (D83): a count from a messaging site's tab title, or a messaging app's Dock badge. Only the number.
+    if (this.unreadWanted()) {
+      const found = unreadNow({ domain: sample.domain ?? null, title: sample.domain ? sample.title : null, dock: raw.dock ?? null })
+      const step = stepUnread(this.unread, now, found)
+      this.unread = step.state
+      if (step.offer) events.push({ type: 'unread', app: step.offer.source.label, count: step.offer.count, bundleId: step.offer.source.bundleId ?? null })
+    }
+    // Coursework in front (D84): the site's name from its domain, and a clock.
+    const course = stepAssignment(this.assignment, now, web ? assignmentSite(sample.domain) : null)
+    this.assignment = course.state
+    if (course.event) events.push({ type: 'assignment', site: course.event.site, forMin: course.event.forMin })
     this.wellbeing = stepWellbeing(this.wellbeing, { at: now, idleS: sample.idleS, locked: sample.locked, app: wellApp, work: cat === 'work' || cat === 'agent' || state === 'focused' })
     const breakAt = breakMinutes(this.wellbeing, now)
     if (breakAt !== null && breakAt >= 1 && breakAt !== this.breakMin) events.push({ type: 'break_due', minutes: breakAt, offered: this.wellbeing.offered })
@@ -787,12 +811,14 @@ export class ProactiveService {
     const loop = e.type === 'copyLoop' ? { from: e.from, to: e.to, rounds: e.rounds } : {}
     const agentName = e.type === 'agent' ? (e.count !== undefined && e.count > 1 ? `${e.count} agents` : AGENT_NAMES[e.agent]) : undefined
     const working = this.agentsWorking()
-    const back = e.type === 'returned' ? { app: e.app, working: working > 0 ? `, with ${working === 1 ? 'an agent' : `${working} agents`} working` : '' } : e.type === 'feed' && e.app !== null ? { app: e.app } : {}
+    const back = e.type === 'returned' ? { app: e.app, working: working > 0 ? `, with ${working === 1 ? 'an agent' : `${working} agents`} working` : '' } : e.type === 'feed' && e.app !== null ? { app: e.app } : e.type === 'unread' ? { app: e.app, count: unreadWords(e.count) } : e.type === 'assignment' ? { site: e.site } : {}
     const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, minutes: e.type === 'break_due' ? e.minutes : undefined, ...loop, ...back }
     const text = say ? renderSay(say.text, vars) : r.name
     // {clip} in a prompt becomes what was copied, quoted as data; without a clip it is removed.
+    // {app} and {site} name a messaging app or coursework site from Klip's own lists (D83, D84), never from the page.
     const clip = e.type === 'clip' ? { kind: e.kind, text: e.text } : null
-    const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: fillClip(o.then.prompt, clip) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: fillClip(o.then.question, clip) } } : o)
+    const named = (p: string) => (e.type === 'unread' || e.type === 'assignment' ? renderSay(p, { app: e.type === 'unread' ? e.app : undefined, site: e.type === 'assignment' ? e.site : undefined }) : p)
+    const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: named(fillClip(o.then.prompt, clip)) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: named(fillClip(o.then.question, clip)) } } : o)
     // A label may name the app too ("Back to Code"); one that grows too long says "Go back".
     const label = (o: Offer): Offer => {
       const l = renderSay(o.label, vars)
@@ -1131,6 +1157,8 @@ export class ProactiveService {
       this.workApp = null
       this.feedSince = null
       this.feedMin = -1
+      this.unread = UNREAD_START
+      this.assignment = NO_ASSIGNMENT
       this.tldrOffered = []
       this.tldrTry = null
       this.readingPage = null

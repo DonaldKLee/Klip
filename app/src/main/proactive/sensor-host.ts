@@ -27,11 +27,13 @@ export interface SensorConfig {
    */
   scroll?: boolean
   domain?: boolean
+  /** The Dock names whose badge the helper may read (D83). Empty or absent: the Dock is not looked at. */
+  dock?: readonly string[]
 }
 
 /** The helper's config line. Only watched browsers ever have their domain read. */
 export function configMessage(config: SensorConfig): object {
-  return { cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar, clipboard: config.clipboard, battery: config.battery === true, scroll: config.scroll === true, domain: config.domain === true, browsers: BROWSERS }
+  return { cmd: 'config', watch: config.watch, exclude_pids: config.excludePids, calendar: config.calendar, clipboard: config.clipboard, battery: config.battery === true, scroll: config.scroll === true, domain: config.domain === true, dock: config.dock ?? [], browsers: BROWSERS }
 }
 
 /** What the proactive service needs from a sensor: a fake replaces it in tests. */

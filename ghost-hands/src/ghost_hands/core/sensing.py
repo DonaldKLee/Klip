@@ -143,6 +143,23 @@ def _clean_clip(clip: object) -> dict[str, str] | None:
     return {"kind": kind, "text": text}
 
 
+MAX_DOCK = 12
+_BADGE = re.compile(r"^\d{1,4}\+?$")
+
+
+def clean_dock(badges: object, allowed: set[str]) -> dict[str, str] | None:
+    """Only the named messaging apps, and only a numeric badge ("12", "99+"). Anything else is dropped."""
+    if not isinstance(badges, dict) or not allowed:
+        return None
+    out: dict[str, str] = {}
+    for name, badge in badges.items():
+        if len(out) >= MAX_DOCK:
+            break
+        if isinstance(name, str) and name in allowed and isinstance(badge, str) and _BADGE.match(badge.strip()):
+            out[name] = badge.strip()
+    return out
+
+
 def build_sample(
     at_ms: int,
     app: AppInfo | None,
@@ -159,6 +176,7 @@ def build_sample(
     clip: dict[str, Any] | None = None,
     scroll_idle_s: float | None = None,
     domain: str | None = None,
+    dock: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "sample",
@@ -184,5 +202,7 @@ def build_sample(
         "scrollIdleS": clean_idle(scroll_idle_s),
         # The host of the front browser tab, only when main asked for it. Never a path or query.
         "domain": clean_domain(domain),
+        # Messaging apps' Dock badges, by Dock name, only those main named (D83). A count, never content.
+        "dock": dock if dock else None,
         "permissions": {"accessibility": bool(accessibility)},
     }
