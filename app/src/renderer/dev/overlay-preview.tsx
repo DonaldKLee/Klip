@@ -21,6 +21,23 @@ function scene(name: string): AppSnapshot {
       return snapshot({ ...base, desktopHolderId: 'g1', sessions: [working({ approval: { id: 'a1', action: { kind: 'click', app: { bundleId: 'y', name: 'Safari' }, target: { label: 'Submit', role: 'AXButton', secure: false } } as never, reason: '“Submit” sounds like it could submit something.', expiresAt: NOW + 42_000 }, ghost: { status: 'asking', taskActive: true, actionId: 'a', target: null, perch: null, glideMs: null, actionKind: 'click', actionDetail: null, scan: null, message: 'Needs you' } })] })
     case 'paused':
       return snapshot({ ...base, paused: true, sessions: [working({})] })
+    case 'doodle':
+      return snapshot({
+        ...base,
+        sessions: [session({ home: at })],
+        doodle: {
+          windowId: 'w1',
+          window: { x: 80, y: 80, width: 760, height: 460 },
+          marks: [
+            { id: 'm1', kind: 'highlight', rect: { x: 40, y: 60, width: 250, height: 22 } },
+            { id: 'm2', kind: 'circle', rect: { x: 40, y: 140, width: 110, height: 34 } },
+            { id: 'm3', kind: 'underline', rect: { x: 220, y: 146, width: 180, height: 22 } },
+            { id: 'm4', kind: 'arrow', rect: { x: 450, y: 240, width: 60, height: 30 }, to: { x: 330, y: 300 } },
+            { id: 'm5', kind: 'badge', n: 1, rect: { x: 60, y: 300, width: 120, height: 30 } },
+            { id: 'm6', kind: 'box', rect: { x: 300, y: 290, width: 140, height: 40 } },
+          ],
+        },
+      })
     case 'saylong':
       return snapshot({ ...base, sessions: [working({ home: { x: w / 2, y: h / 2 }, messages: [message('user', 'Copy the totals'), message('ghost', 'I found the receipt in Preview. The subtotal is $171.40, tax is $12.80 and the total is $184.20. I am now typing the total into the Amount field of the expense form in Safari, and after that I will file the PDF into Receipts/2026 so it is easy to find next month when you do your taxes.', { streaming: true })] })] })
     case 'say':
@@ -44,6 +61,6 @@ export function previewOverlay(hash: string): ReactElement | null {
       },
     },
   )
-  document.body.style.background = hash.includes('white') ? '#ffffff' : '#000000'
+  document.body.style.background = hash.includes('clear') ? 'transparent' : hash.includes('white') ? '#ffffff' : '#000000'
   return <Overlay />
 }

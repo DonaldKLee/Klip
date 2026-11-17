@@ -2248,6 +2248,26 @@ kbd {
   margin-bottom: var(--s-7);
 }
 
+.faq__group + .faq__group {
+  margin-top: var(--s-7);
+}
+
+.faq__group-title {
+  max-width: 860px;
+  margin: 0 0 var(--s-3);
+  color: var(--text-3);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.faq__more {
+  max-width: 860px;
+  margin-top: var(--s-6);
+  color: var(--text-2);
+}
+
 .faq__list {
   max-width: 860px;
   border: 1px solid var(--line);

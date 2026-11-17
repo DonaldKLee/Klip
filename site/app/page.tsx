@@ -34,16 +34,39 @@ const LINEUP: { look: LookId; name: string; agent: AgentId; status: Status; badg
   { look: 'rose', name: 'Mallow', agent: 'kiro', status: 'napping', badge: null, hair: 'curly-bob' },
 ]
 
-const FAQ: [string, React.ReactNode][] = [
-  ['Does Klip have its own AI?', 'No. It drives the agent app you already use (Kiro CLI, Claude Code or Codex) and gives it hands through ghost-hands, an open-source tool server that ships inside the app. Your agent’s own plan and limits apply.'],
-  ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry.'],
-  ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
-  ['How do I stop it?', 'Press Esc, or Stop in the top right corner, and it lets go within a second. Moving your mouse does not end a task, so you can approve a card. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
-  ['Can I let it only look?', 'Yes. With Remote control off, a Klip can read your screen and point at what to click, but it can’t click, type or open anything. Turn Remote control on when you want it to do the work.'],
-  ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
-  ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
-  ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],
-  ['What does it cost?', 'Klip is free and open source under the MIT License. Costumes and hairstyles unlock as you use it and cost nothing.'],
+/** Questions people ask, in the order they ask them: what it is, whether it's safe, then how to use it. */
+const FAQ: Array<{ title: string; items: [string, React.ReactNode][] }> = [
+  {
+    title: 'Getting started',
+    items: [
+      ['What is Klip?', 'A small ghost that lives on your Mac’s desktop. Ask it something about what’s on your screen and it answers; give it a task and it does it in your apps, moving the real mouse while you watch. Up to five Klips can work for you, each its own conversation.'],
+      ['Does Klip have its own AI?', 'No. It drives the agent app you already use (Kiro CLI, Claude Code or Codex) and gives it hands through ghost-hands, an open-source tool server that ships inside the app. Your agent’s own plan and limits apply. With Ollama installed, the private kinds of work can run on a model on your Mac instead.'],
+      ['Which apps does it work with?', 'Anything on your screen that macOS can describe: browsers, Mail, Notes, Finder, Slack, most Mac apps. No plugins. It reads web pages and documents as text, and asks for a screenshot only when the text isn’t enough.'],
+      ['Which Macs does it run on?', <>The download is for Apple silicon Macs on macOS 14 or later. On an Intel Mac, <a href={REPO_URL}>build it from source</a>.</>],
+      ['Why does macOS warn me when I open it?', 'This early build isn’t notarized by Apple yet. Open System Settings → Privacy & Security and click Open Anyway once. The source is public if you’d rather build it yourself.'],
+      ['What does it cost?', 'Klip is free and open source under the MIT License. Costumes and hairstyles unlock as you use it and cost nothing. Your agent app’s own plan is what you pay for, if anything.'],
+    ],
+  },
+  {
+    title: 'Privacy and safety',
+    items: [
+      ['Is it watching my screen all the time?', 'No. A Klip looks at your screen when you ask it to, or while it works on a task you gave it. Proactive tips, if you turn them on, notice a few facts on your Mac (which app is in front, how long since you typed) and send nothing until you tap one.'],
+      ['What leaves my Mac?', 'What you ask, plus screenshots when a Klip needs to see, go to your agent’s model provider, the same as when you use that agent in a terminal. Klip itself has no account, no analytics and no telemetry. Screenshots are never saved, and typed text is logged only as a character count.'],
+      ['Can it see my passwords?', 'It never reads or types into password fields, and it can’t touch password managers, Keychain Access, Terminal or System Settings. Those rules are in code, so the model can’t argue its way past them.'],
+      ['Will it send a message or buy something on its own?', 'Not unless you say yes. Send, Submit, Pay, Delete, pressing Return and anything in Mail, Messages, Slack, Teams or Discord show a card first, and no answer within 60 seconds counts as no.'],
+      ['How do I stop it?', 'Press Esc, or Stop in the top right corner, and it lets go within a second. Moving your mouse does not end a task, so you can approve a card. ⌥⌘. stops every agent at once. Quitting Klip stops everything.'],
+    ],
+  },
+  {
+    title: 'Using it',
+    items: [
+      ['What’s the difference between asking and doing?', 'Asking is a conversation: “what does this error mean?”, “which of these flights is cheapest?”. A Klip can look, read and draw on your screen to point the way. Doing is Remote control: it clicks, types and opens apps for you, with the same approvals.'],
+      ['Can I let it only look?', 'Yes. With Remote control off, a Klip can read your screen and point at what to click, but it can’t click, type or open anything. If a task needs more, it asks whether you want to turn Remote control on.'],
+      ['What if it isn’t sure what I want?', 'It asks one short question with two or three answers to tap, or you type your own, and then carries on with the same task.'],
+      ['Can I talk to it?', 'Yes. Turn on Talk with Klip in Settings → Voice and press ⌥⇧Space, or say “Hey Klip”. Your voice is turned into text on your Mac.'],
+      ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
+    ],
+  },
 ]
 
 export default function Home() {
@@ -322,19 +345,27 @@ export default function Home() {
         <section className="section faq" id="faq" aria-labelledby="faq-title">
           <FrameLabel>Questions</FrameLabel>
           <h2 id="faq-title" className="h2">Questions</h2>
-          <div className="faq__list" data-roam="Ask me anything. Well, ask GitHub.">
-            {FAQ.map(([q, a]) => (
-              <details key={q} className="faq__item">
-                <summary>
-                  {q}
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                    <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </summary>
-                <p>{a}</p>
-              </details>
-            ))}
-          </div>
+          {FAQ.map((group) => (
+            <div key={group.title} className="faq__group">
+              <h3 className="faq__group-title">{group.title}</h3>
+              <div className="faq__list" data-roam={group.title === 'Using it' ? 'Ask me anything. Well, ask GitHub.' : undefined}>
+                {group.items.map(([q, a]) => (
+                  <details key={q} className="faq__item">
+                    <summary>
+                      {q}
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </summary>
+                    <p>{a}</p>
+                  </details>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="faq__more">
+            Something else? <a href={`${REPO_URL}/issues`}>Ask on GitHub</a> and a person will answer.
+          </p>
         </section>
       </main>
       <Footer />
