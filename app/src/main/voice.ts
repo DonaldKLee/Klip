@@ -9,7 +9,7 @@
  */
 
 import type { DictationEvent, NudgeView, VoiceView } from '@shared/ipc'
-import { EMPTY_WATCH, parseAnswer, parseVoiceSettings, spokenSummary, voiceCues, type Cue, type VoiceOption, type VoiceSettings, type VoiceWatch, type WatchedSession } from '@shared/voice'
+import { EMPTY_WATCH, FOLLOW_UP_WAIT_S, parseAnswer, parseVoiceSettings, spokenSummary, voiceCues, type Cue, type VoiceOption, type VoiceSettings, type VoiceWatch, type WatchedSession } from '@shared/voice'
 import type { HeyView } from '@shared/hey-klip'
 import type { ListenOptions } from './dictation'
 
@@ -132,7 +132,7 @@ export class VoiceHost {
 
   /** Watch the snapshot for things to say. Called after each snapshot is built. */
   observe(sessions: readonly WatchedSession[], nudge: NudgeView | null): void {
-    const { next, cues } = voiceCues(this.watch, sessions, nudge, this.settings)
+    const { next, cues } = voiceCues(this.watch, sessions, nudge, this.settings.voiceFirst ? { ...this.settings, speakReplies: true } : this.settings)
     this.watch = next
     for (const cue of cues) this.enqueue(cue)
   }
@@ -270,12 +270,13 @@ export class VoiceHost {
   }
 
   private afterSpeaking(cue: SpokenCue, token: number): void {
-    const wants = cue.kind === 'approval' ? cue.mayAnswer : cue.kind === 'nudge' ? this.settings.listenAfter && cue.choice !== null : this.settings.listenAfter
+    const listens = this.settings.listenAfter || (this.settings.voiceFirst && cue.kind === 'reply')
+    const wants = cue.kind === 'approval' ? cue.mayAnswer : cue.kind === 'nudge' ? this.settings.listenAfter && cue.choice !== null : listens
     if (!wants || this.listener.busy()) return this.done()
     this.current = { cue, phase: 'listening', token }
     this.level = 0
     this.onChange()
-    this.listener.listen({ endpoint: true, waitS: cue.kind === 'approval' ? 10 : 6, maxS: cue.kind === 'reply' ? 30 : 12 })
+    this.listener.listen({ endpoint: true, waitS: cue.kind === 'approval' ? 10 : cue.kind === 'reply' && this.settings.voiceFirst ? FOLLOW_UP_WAIT_S : 6, maxS: cue.kind === 'reply' ? 30 : 12 })
   }
 
   private done(): void {

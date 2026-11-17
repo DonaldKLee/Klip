@@ -24,10 +24,10 @@ export function useDictation(onFinal: (text: string) => void) {
     [],
   )
 
-  const start = useCallback(() => {
+  const start = useCallback((options?: { silence?: boolean }) => {
     mine.current = true
     setEvent({ ...IDLE, state: 'starting' })
-    void window.kirogo.startDictation()
+    void window.kirogo.startDictation(options)
   }, [])
   const stop = useCallback(() => void window.kirogo.stopDictation(), [])
   const cancel = useCallback(() => {

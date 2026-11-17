@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parseInbound } from './protocol'
-import { describeHeldNotes, forCall, describeMarks, withoutDismissed, alive, MARK_KINDS, MAX_MARKS, parseDoodle, POINTER_TTL_MS, reanchor, type Mark } from './doodle'
+import { describeHeldNotes, forCall, describeMarks, withoutDismissed, MARK_KINDS, MAX_MARKS, parseDoodle, reanchor, type Mark } from './doodle'
 
 const rect = fc.record({ x: fc.integer({ min: 0, max: 500 }), y: fc.integer({ min: 0, max: 500 }), width: fc.integer({ min: 1, max: 300 }), height: fc.integer({ min: 1, max: 300 }) })
 const markArb = (i: number) =>
@@ -51,14 +51,6 @@ describe('reanchor and expiry', () => {
   it('drops everything when the window is resized', () => {
     fc.assert(fc.property(marksArb, (marks) => {
       expect(reanchor(marks, win, { ...win, width: 900 }, { dx: 0, dy: 0 })).toEqual([])
-    }))
-  })
-  it('notes outlive pointers, which expire at the limit', () => {
-    fc.assert(fc.property(marksArb, fc.integer({ min: 0, max: 100_000 }), (marks, age) => {
-      const out = alive(marks, age)
-      expect(out.filter((m) => m.kind === 'note')).toEqual(marks.filter((m) => m.kind === 'note'))
-      if (age >= POINTER_TTL_MS) expect(out.every((m) => m.kind === 'note')).toBe(true)
-      else expect(out).toEqual(marks)
     }))
   })
 })

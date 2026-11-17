@@ -171,7 +171,8 @@ export class Ollama {
    */
   async job(model: string, job: DirectJob, input: string, timeoutMs = 120_000): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
     if (!isModelName(model)) return { ok: false, error: 'That is not a model name.' }
-    const text = trimForJob(input, job)
+    // A dictated message is the user's own words, so the page-boilerplate trimming ("sign in", "menu"…) must not touch it.
+    const text = job === 'tidy' ? input.replace(/\s+/g, ' ').trim().slice(0, 2000) : trimForJob(input, job)
     if (!text) return { ok: false, error: 'There was nothing to read.' }
     const body = { model, stream: false, keep_alive: KEEP_ALIVE, options: jobOptions(job, text), messages: [{ role: 'system', content: JOB_PROMPTS[job] }, { role: 'user', content: text }] }
     try {

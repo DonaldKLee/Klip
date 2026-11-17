@@ -178,6 +178,9 @@ describe('settings and voices', () => {
     expect(parseVoiceSettings({ on: true, voice: '-o /tmp/x', rate: 9999 })).toEqual({ ...DEFAULT_VOICE, on: true, rate: 300 })
     expect(DEFAULT_VOICE.on).toBe(false)
     expect(DEFAULT_VOICE.approveByVoice).toBe(false)
+    expect(DEFAULT_VOICE.voiceFirst).toBe(false)
+    expect(parseVoiceSettings({ on: false, voiceFirst: true }).voiceFirst).toBe(false)
+    expect(parseVoiceSettings({ on: true, voiceFirst: true }).voiceFirst).toBe(true)
   })
 
   it('parses `say -v ?` (recorded output): English, natural voices only, best first', () => {

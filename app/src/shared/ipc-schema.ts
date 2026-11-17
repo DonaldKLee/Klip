@@ -121,7 +121,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   openGhost: [id],
   overlayInteractive: [bool],
   dockGhosts: [num, num],
-  startDictation: [],
+  startDictation: [opt(obj)],
   stopDictation: [],
   cancelDictation: [],
   setVoice: [obj],

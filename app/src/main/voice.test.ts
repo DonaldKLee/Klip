@@ -87,6 +87,20 @@ function setup(settings: Record<string, unknown> = { on: true }) {
 }
 
 describe('VoiceHost', () => {
+  it('voice first: speaks the reply and listens again even with the usual toggles off', async () => {
+    const t = setup({ on: true, voiceFirst: true, speakReplies: false, listenAfter: false })
+    t.reply('All done. Anything else?')
+    expect(t.speaker.said.length).toBe(1)
+    t.speaker.end()
+    await t.flush()
+    expect(t.listener.listens).toBe(1)
+    expect(t.host.view().state).toBe('listening')
+  })
+  it('without voice first, those toggles still decide', async () => {
+    const t = setup({ on: true, speakReplies: false })
+    t.reply('All done.')
+    expect(t.speaker.said.length).toBe(0)
+  })
   it('says an approval and, when allowed, answers it with a spoken yes', async () => {
     const t = setup({ on: true, approveByVoice: true })
     t.ask('a1')

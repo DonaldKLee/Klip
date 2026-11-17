@@ -581,14 +581,13 @@ describe('doodle mode', () => {
     show(set('w1', [{ id: 'a', kind: 'circle', rect }]))
     expect(c.snapshot().doodle).toBeNull()
   })
-  it('holds Esc while pointer marks are up, and lets it go when they are cleared', async () => {
+  it('does not hold Esc for marks, which have no time limit', async () => {
     const { globalShortcut } = await import('electron')
     const reg = vi.spyOn(globalShortcut, 'register')
-    const unreg = vi.spyOn(globalShortcut, 'unregister')
+    reg.mockClear()
     show(set('w2', [{ id: 'a', kind: 'arrow', rect, to: { x: 1, y: 1 } }]))
-    expect(reg).toHaveBeenCalledWith('Escape', expect.any(Function))
-    c.clearDoodles()
-    expect(unreg).toHaveBeenCalledWith('Escape')
+    expect(reg).not.toHaveBeenCalledWith('Escape', expect.any(Function))
+    expect(c.snapshot().doodle).not.toBeNull()
   })
   it('null clears the screen', () => {
     show(set('w3', [{ id: 'a', kind: 'circle', rect }]))

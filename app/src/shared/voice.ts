@@ -23,13 +23,23 @@ export interface VoiceSettings {
   approveByVoice: boolean
   /** Say "Hey Klip" to start a request, hands-free (docs/19-hey-klip.md). Needs `on`. Off by default. */
   hey: boolean
+  /**
+   * Option+Space talks instead of opening the typing bar: the mic comes on, what is said is sent, the reply is
+   * read aloud, and the mic comes on again for 3.5 seconds for a follow-up. Needs `on`. Off by default.
+   */
+  voiceFirst: boolean
+  /** Remove fillers and stutters from what you dictate before it is sent, and polish it with a local model if one is running. */
+  tidy: boolean
   /** A macOS voice name, or null for the system voice. */
   voice: string | null
   /** Words per minute for `say`, 120 to 300. */
   rate: number
 }
 
-export const DEFAULT_VOICE: VoiceSettings = { on: false, speakReplies: true, listenAfter: true, approveByVoice: false, hey: false, voice: null, rate: 195 }
+/** After a reply in voice-first mode, how long the mic waits for a follow-up before it turns off. */
+export const FOLLOW_UP_WAIT_S = 3.5
+
+export const DEFAULT_VOICE: VoiceSettings = { on: false, speakReplies: true, listenAfter: true, approveByVoice: false, hey: false, voiceFirst: false, tidy: true, voice: null, rate: 195 }
 
 /** A voice name as `say -v` lists it: letters, digits, spaces, parentheses, dots, hyphens, apostrophes. */
 export const VOICE_NAME_RE = /^[A-Za-z][A-Za-z0-9 ().'-]{0,47}$/
@@ -38,9 +48,12 @@ export const VOICE_NAME_RE = /^[A-Za-z][A-Za-z0-9 ().'-]{0,47}$/
 export function parseVoiceSettings(v: unknown, base: VoiceSettings = DEFAULT_VOICE): VoiceSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const out = { ...base }
-  for (const k of ['on', 'speakReplies', 'listenAfter', 'approveByVoice', 'hey'] as const) if (typeof o[k] === 'boolean') out[k] = o[k]
+  for (const k of ['on', 'speakReplies', 'listenAfter', 'approveByVoice', 'hey', 'voiceFirst', 'tidy'] as const) if (typeof o[k] === 'boolean') out[k] = o[k]
   // Hands-free listening is part of talking with Klip: with that off, it is off.
-  if (!out.on) out.hey = false
+  if (!out.on) {
+    out.hey = false
+    out.voiceFirst = false
+  }
   if (o.voice === null || (typeof o.voice === 'string' && VOICE_NAME_RE.test(o.voice))) out.voice = o.voice as string | null
   if (typeof o.rate === 'number' && Number.isFinite(o.rate)) out.rate = Math.round(Math.min(300, Math.max(120, o.rate)))
   return out

@@ -23,6 +23,8 @@ export interface ListenOptions {
   /** Stop on a pause, and give up after `waitS` if nobody speaks. */
   endpoint?: boolean
   waitS?: number
+  /** How long a pause ends the message (default 1.3 s). */
+  pauseS?: number
   maxS?: number
 }
 
@@ -38,7 +40,15 @@ export class DictationHost {
   constructor(
     private uv: () => string | null,
     private onEvent: (event: DictationEvent, owner: DictationOwner) => void,
+    /** Tidies the user's own dictation (owner `ui`) before it is shown and sent. Must not throw. */
+    private refine?: (text: string) => Promise<string>,
   ) {}
+
+  /** Lines are handled one after another, so a transcript being tidied never lets a later line pass it. */
+  private lines: Promise<void> = Promise.resolve()
+  /** Bumped by a cancel or a new start, so a transcript still being tidied is dropped. */
+  private epoch = 0
+  private refining = false
 
   get busy(): boolean {
     return this.event.state === 'listening' || this.event.state === 'starting' || this.event.state === 'finishing'
@@ -56,6 +66,7 @@ export class DictationHost {
       this.send({ cmd: 'cancel' })
     }
     this.owner = owner
+    this.epoch++
     // Electron asks for the microphone itself, so macOS names Klip in the prompt.
     if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') await systemPreferences.askForMediaAccess('microphone')
     if (systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
@@ -65,7 +76,7 @@ export class DictationHost {
     const child = this.ensure()
     if (!child) return
     this.push({ ...IDLE, state: 'starting' })
-    this.send({ cmd: 'start', ...(options.endpoint ? { endpoint: true, waitS: options.waitS ?? 8, maxS: options.maxS ?? 20 } : {}) })
+    this.send({ cmd: 'start', ...(options.endpoint ? { endpoint: true, waitS: options.waitS ?? 8, maxS: options.maxS ?? 20, ...(options.pauseS ? { pauseS: options.pauseS } : {}) } : {}) })
   }
 
   stop(owner?: DictationOwner): void {
@@ -76,6 +87,13 @@ export class DictationHost {
   /** With an owner, only that owner's listening is cancelled. */
   cancel(owner?: DictationOwner): void {
     if (owner && owner !== this.owner) return
+    this.epoch++
+    if (this.refining) {
+      // The words were heard and are being tidied: dropping them leaves nothing for Python to answer.
+      this.refining = false
+      this.push(IDLE)
+      return
+    }
     if (this.event.state !== 'idle') this.send({ cmd: 'cancel' })
   }
 
@@ -116,7 +134,7 @@ export class DictationHost {
       while ((nl = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, nl)
         buffer = buffer.slice(nl + 1)
-        this.onLine(line)
+        this.receive(line)
       }
     })
     child.stderr!.resume()
@@ -135,7 +153,11 @@ export class DictationHost {
     return child
   }
 
-  private onLine(line: string): void {
+  private receive(line: string): void {
+    this.lines = this.lines.then(() => this.onLine(line)).catch(() => {})
+  }
+
+  private onLine(line: string): Promise<void> | void {
     let msg: Record<string, unknown>
     try {
       msg = JSON.parse(line)
@@ -161,9 +183,24 @@ export class DictationHost {
       case 'partial':
         this.push({ ...this.event, text, final: false, error: null })
         break
-      case 'final':
-        this.push({ ...this.event, text, final: true, level: 0, note: '' })
-        break
+      case 'final': {
+        const refine = this.refine
+        if (!refine || this.owner !== 'ui' || !text.trim()) {
+          this.push({ ...this.event, text, final: true, level: 0, note: '' })
+          break
+        }
+        // Show "finishing" while it is tidied; the final text replaces what was heard.
+        this.push({ ...this.event, state: 'finishing', text, final: false, level: 0 })
+        const epoch = this.epoch
+        this.refining = true
+        return refine(text)
+          .catch(() => text)
+          .then((tidy) => {
+            if (epoch !== this.epoch) return
+            this.refining = false
+            this.push({ ...this.event, text: tidy || text, final: true, level: 0, note: '' })
+          })
+      }
       case 'level':
         if (typeof msg.value === 'number' && Number.isFinite(msg.value)) this.push({ ...this.event, level: Math.min(1, Math.max(0, msg.value)) })
         break

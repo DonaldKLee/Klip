@@ -10,8 +10,6 @@ export type MarkKind = (typeof MARK_KINDS)[number]
 export const MAX_MARKS = 12
 export const MAX_NOTE_CHARS = 600
 export const MAX_LABEL_CHARS = 80
-/** Pointer marks fade after this; notes stay until closed. */
-export const POINTER_TTL_MS = 30_000
 
 export interface Rect {
   x: number
@@ -122,11 +120,6 @@ export function reanchor(marks: readonly Mark[], before: Rect, after: Rect, shif
     out.push({ ...m, rect, ...(m.to ? { to: { x: m.to.x + shift.dx, y: m.to.y + shift.dy } } : {}) })
   }
   return out
-}
-
-/** Marks still alive `ageMs` after they were placed: notes always, pointers for POINTER_TTL_MS. */
-export function alive(marks: readonly Mark[], ageMs: number): Mark[] {
-  return marks.filter((m) => m.kind === 'note' || ageMs < POINTER_TTL_MS)
 }
 
 /** What the user dismissed from the marks with this id: some marks, or all of them. */

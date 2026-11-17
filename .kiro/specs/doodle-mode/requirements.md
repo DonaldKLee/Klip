@@ -50,8 +50,8 @@ Needs decision D79 in `docs/02-high-level-design.md` in the same change as the f
 
 1. Each mark SHALL belong to one window. WHEN that window scrolls, moves, resizes, loses the front or its tab changes THE mark SHALL fade out and be re-placed, or be dropped.
 2. THE re-check SHALL run at most once a second and only while marks exist.
-3. Pointer marks SHALL expire after 30 seconds. A note SHALL stay until the user closes it.
-4. THE user SHALL be able to clear all marks with Esc (when no task is running), the menu bar item "Clear doodles", and a button in the chat.
+3. Marks (pointers and notes) SHALL NOT expire on a timer. THE marks SHALL stay until the user clears or closes them, they are dropped under criterion 1, or the app quits. Marks are held in memory only.
+4. THE user SHALL be able to clear all marks with the menu bar item "Clear doodles", and a button in the chat.
 
 ### Requirement 4: User control of the overlay
 

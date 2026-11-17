@@ -11,7 +11,6 @@ import { Markdown } from '../panel/Markdown'
 const PAD = 6
 
 export function DoodleBar({ doodle, hidden, onToggle }: { doodle: DoodleMessage; hidden: boolean; onToggle: () => void }) {
-  const fading = doodle.marks.some((m) => m.kind !== 'note')
   return (
     <div className="doodle__bar" data-hit role="status">
       <span className="doodle__dot" aria-hidden="true" />
@@ -27,7 +26,6 @@ export function DoodleBar({ doodle, hidden, onToggle }: { doodle: DoodleMessage;
       <button type="button" className="doodle__btn" onClick={() => void window.kirogo.clearDoodles()}>
         Clear
       </button>
-      {fading && <kbd className="doodle__esc">esc</kbd>}
     </div>
   )
 }

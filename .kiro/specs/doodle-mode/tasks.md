@@ -1,6 +1,6 @@
 # Implementation Plan
 
-Built: pure logic, the ghost-hands tools, the bridge message, the overlay (shapes, notes, Hide, Clear). Also built: re-anchoring (watcher, 60 s) and the chat line. Also built: Hey Klip show mode, Next, tray item. Also built: calls setting, Esc, math in notes, text highlights, the placement eval. Seen only in a rendered test page, not in the running app. Not built: the chips, real-page checks in Safari, Chrome and Preview. Do not commit. Write each property test with the code it covers.
+Built: pure logic, the ghost-hands tools, the bridge message, the overlay (shapes, notes, Hide, Clear). Also built: re-anchoring (watcher, 60 s) and the chat line. Also built: Hey Klip show mode, Next, tray item. Also built: calls setting, math in notes, text highlights, the placement eval. Seen only in a rendered test page, not in the running app. Not built: the chips, real-page checks in Safari, Chrome and Preview. Marks have no timer (they stay until cleared or the app quits; Esc no longer clears them). Do not commit. Write each property test with the code it covers.
 
 - [x] 1. Klip is the first agent (D78): done, see HLD.
 - [x] 2. Pure logic

@@ -5,8 +5,8 @@ dictation.py, plus an optional endpoint so Klip can listen for a short answer ha
 
   stdin  (one JSON object per line):
     {"cmd": "start"}                                  listen until "stop"
-    {"cmd": "start", "endpoint": true, "waitS": 8, "maxS": 15}
-                                                      stop on a pause; give up if no one speaks
+    {"cmd": "start", "endpoint": true, "waitS": 8, "maxS": 15, "pauseS": 3}
+                                                      stop on a pause (pauseS long); give up if no one speaks
     {"cmd": "stop"} | {"cmd": "cancel"}
   stdout (one JSON object per line):
     {"type": "state", "state": "idle" | "listening" | "finishing"}
@@ -90,7 +90,7 @@ class LocalDictation:
 
     # ---- commands -------------------------------------------------------------
 
-    def start(self, endpoint: bool = False, wait_s: float = 8.0, max_s: float = 30.0) -> None:
+    def start(self, endpoint: bool = False, wait_s: float = 8.0, max_s: float = 30.0, pause_s: float | None = None) -> None:
         with self.lock:
             if self.listening:
                 return
@@ -100,7 +100,9 @@ class LocalDictation:
             self.heard_sound = False
             self.dead = False
             self.last_partial = self.clock()
-            self.endpointer = Endpointer(EndpointConfig(wait_s=wait_s if endpoint else 0.0, max_s=max_s if endpoint else 120.0)) if endpoint else None
+            # A longer pause for dictating a message (3 s), so a breath between sentences doesn't send it.
+            config = EndpointConfig(wait_s=wait_s, max_s=max_s, **({"hangover_s": pause_s} if pause_s is not None else {}))
+            self.endpointer = Endpointer(config) if endpoint else None
             self.listening = True
             self.last_active = self.clock()
             gen = self.generation
@@ -309,10 +311,12 @@ def main() -> None:
         if cmd == "start":
             wait_s = msg.get("waitS")
             max_s = msg.get("maxS")
+            pause_s = msg.get("pauseS")
             engine.start(
                 endpoint=msg.get("endpoint") is True,
                 wait_s=float(wait_s) if isinstance(wait_s, (int, float)) and 1 <= wait_s <= 60 else 8.0,
                 max_s=float(max_s) if isinstance(max_s, (int, float)) and 1 <= max_s <= 120 else 30.0,
+                pause_s=float(pause_s) if isinstance(pause_s, (int, float)) and not isinstance(pause_s, bool) and 0.5 <= pause_s <= 10 else None,
             )
         elif cmd == "stop":
             engine.stop()

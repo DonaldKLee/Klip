@@ -679,7 +679,7 @@ class Actuator:
             self._tend_marks(built, snap)
         shown = len(message["marks"]) if message else 0
         note = f" Not placed: {'; '.join(unplaced)}." if unplaced else ""
-        return f"Marked {shown} item{'s' if shown != 1 else ''}. They fade after 30 seconds, or the user can clear them.{note}"
+        return f"Marked {shown} item{'s' if shown != 1 else ''}. They stay until the user clears them.{note}"
 
     def clear_marks(self) -> str:
         self.bridge.ensure_connected()

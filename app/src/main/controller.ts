@@ -48,6 +48,7 @@ import type { Backend } from './backends/types'
 import { BridgeServer } from './bridge-server'
 import { CH } from './channels'
 import { DictationHost } from './dictation'
+import { DICTATION_PAUSE_S, acceptTidy, tidyTranscript } from '@shared/dictation-clean'
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
 import { showPrompt, NEXT_STEP_TEXT } from '@shared/show'
@@ -91,7 +92,7 @@ import { LEDGER_MAX, parseLedger, record, type LedgerEntry, type LedgerFeature }
 import { MenuBar } from './tray'
 import { Windows } from './windows'
 import { Ollama, OLLAMA_URL } from './ollama'
-import { BLOCKED_WORDS, NOTICE_WORDS, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
+import { BLOCKED_WORDS, NOTICE_WORDS, kindOf, localAgentFor, need as localNeed, parseLocalPrefs, pickModel, resolveRoute, routesFor, type Availability, type LocalPrefs } from '@shared/local-models'
 import type { LocalView } from '@shared/ipc'
 import { IdleWatch } from './idle'
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts'
@@ -142,10 +143,10 @@ export class Controller {
   /** The agents, in the user's order. Never replaced: the gate and the roster hold this same map. */
   private readonly sessions = new Map<string, Session>()
   private selectedId: string | null = null
-  /** Who holds the desktop, and the Esc key that goes with it. Esc is kept while agents are paused or marks are on screen. */
+  /** Who holds the desktop, and the Esc key that goes with it. Esc is kept while agents are paused or running. */
   private lease = new DesktopLease(
     { register: (onEscape) => globalShortcut.register('Escape', onEscape), unregister: () => globalShortcut.unregister('Escape') },
-    () => this.paused !== null || this.hasPointerMarks(),
+    () => this.paused !== null,
   )
   /** When each ghost was last told to let go, to time how long its hands took to stop (memory only). */
   private abortedAt = new Map<string, number>()
@@ -395,6 +396,7 @@ export class Controller {
         if (event.state === 'starting') this.voice.userTalking()
         this.windows.broadcast(CH.dictation, event)
       },
+      (text) => this.tidySpoken(text),
     )
     this.voice = new VoiceHost(
       this.store.get<unknown>('voice', {}),
@@ -686,17 +688,12 @@ export class Controller {
     this.doodles.setCalls(on)
   }
 
-  /** Whether marks that fade are on screen: the only time Esc clears them. */
-  private hasPointerMarks(): boolean {
-    return this.doodles.hasPointerMarks()
-  }
-
   /**
-   * Esc clears fading marks, but only while they are on screen (at most 30 seconds): holding Esc longer would
-   * take the key from every other app. The doodle bar says so. A running task keeps Esc for itself (stop).
+   * Esc is held only while an agent runs or is paused (to stop it). Marks never hold it: they have no time
+   * limit, and holding Esc that long would take the key from every other app.
    */
   private syncDoodleEscape(): void {
-    const wanted = this.hasPointerMarks() || this.lease.holder !== null || this.paused !== null
+    const wanted = this.lease.holder !== null || this.paused !== null
     if (wanted) this.lease.register(() => this.onEscape())
     else this.lease.settle()
   }
@@ -852,8 +849,9 @@ export class Controller {
         this.proactive.onKlipUse('panel', 'short')
         this.windows.togglePanel()
       }),
-      quickBar: register([...DEFAULT_SHORTCUTS.quickBar.keys], () => this.toggleQuickBar()),
-      dictate: register([...DEFAULT_SHORTCUTS.dictate.keys], () => this.dictateShortcut()),
+      // With "Option+Space talks", the two swap: the first key talks and the second opens the typing bar.
+      quickBar: register([...DEFAULT_SHORTCUTS.quickBar.keys], () => (this.voice.view().settings.voiceFirst ? this.dictateShortcut() : this.toggleQuickBar())),
+      dictate: register([...DEFAULT_SHORTCUTS.dictate.keys], () => (this.voice.view().settings.voiceFirst ? this.toggleQuickBar() : this.dictateShortcut())),
       hideAll: register([...DEFAULT_SHORTCUTS.hideAll.keys], () => {
         this.proactive.onKlipUse('hide', 'short')
         this.setAllHidden(!this.allHidden)
@@ -2010,11 +2008,7 @@ export class Controller {
     const holder = this.lease.holder ? this.sessions.get(this.lease.holder) : undefined
     // The agent's own Esc press is not the user's.
     if (holder?.task && isOwnEscape(Date.now(), holder.task.ownEscapeUntil)) return
-    if (!holder?.task && !this.paused) {
-      // Nothing is running: Esc only clears the marks Klip drew.
-      if (this.hasPointerMarks()) this.clearDoodles()
-      return
-    }
+    if (!holder?.task && !this.paused) return
     this.proactive.onKlipUse('stop', 'short')
     this.stopAll('user_key')
   }
@@ -2177,8 +2171,29 @@ export class Controller {
     this.windows.showPanel(true)
   }
 
-  startDictation(): Promise<void> {
-    return this.dictation.start()
+  /**
+   * Start the microphone for the quick bar. `silence`: a 3 second pause ends the message, which is then sent;
+   * without it, the mic stays on until the user stops it (a click, or letting go of a held button).
+   */
+  startDictation(options?: unknown): Promise<void> {
+    const silence = typeof options === 'object' && options !== null && (options as { silence?: unknown }).silence === true
+    return this.dictation.start(silence ? { endpoint: true, waitS: 8, maxS: 120, pauseS: DICTATION_PAUSE_S } : {})
+  }
+
+  /**
+   * What you dictated, without the ums and repeats. Plain code first; then, if a model is running on this
+   * Mac, it polishes the grammar (4 seconds at most, and only its plausible answers are used). The words
+   * never leave this Mac, and any failure leaves the plain-code version.
+   */
+  private async tidySpoken(text: string): Promise<string> {
+    if (!this.voice.view().settings.tidy) return text
+    const plain = tidyTranscript(text)
+    if (!plain) return text
+    if (!this.local.running) return plain
+    const model = pickModel(this.local.models, this.localPrefs.model, { tools: false, vision: false })
+    if (!model) return plain
+    const r = await this.ollama.job(model.name, 'tidy', plain, 4000)
+    return (r.ok ? acceptTidy(plain, r.text) : null) ?? plain
   }
 
   stopDictation(): void {

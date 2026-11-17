@@ -11,6 +11,9 @@ from array import array
 from typing import Callable
 
 
+HOTWORDS = "Hey Klip"
+
+
 class WhisperTranscriber:
     def __init__(self, model: str = "base.en") -> None:
         self.model_name = model
@@ -45,6 +48,8 @@ class WhisperTranscriber:
                 vad_filter=True,
                 condition_on_previous_text=False,
                 without_timestamps=True,
+                # The app's name is a made-up word: bias the model toward spelling it "Klip".
+                hotwords=HOTWORDS,
             )
             return " ".join(s.text.strip() for s in segments).strip()
 

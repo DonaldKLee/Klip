@@ -717,7 +717,7 @@ export interface KiroGoApi {
   /** Open Ollama's download page, or the Ollama app. */
   openOllama(what: 'download' | 'app'): Promise<void>
   /** Microphone dictation, transcribed on this Mac. Events arrive through onDictation. */
-  startDictation(): Promise<void>
+  startDictation(options?: { silence?: boolean }): Promise<void>
   stopDictation(): Promise<void>
   cancelDictation(): Promise<void>
   onDictation(listener: (event: DictationEvent) => void): () => void

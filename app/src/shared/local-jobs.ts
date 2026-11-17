@@ -11,7 +11,7 @@
  * - a short keep-alive, so the model leaves memory soon after.
  */
 
-export const DIRECT_JOBS = ['summarize', 'classify', 'word'] as const
+export const DIRECT_JOBS = ['summarize', 'classify', 'word', 'tidy'] as const
 export type DirectJob = (typeof DIRECT_JOBS)[number]
 
 /** One sentence each. Small models follow short instructions best. */
@@ -19,12 +19,13 @@ export const JOB_PROMPTS: Readonly<Record<DirectJob, string>> = {
   summarize: 'Summarize the text in 3 short bullet points, plain words, no preamble.',
   classify: 'Answer with one word from the list given, nothing else.',
   word: 'Rewrite the line in under 15 plain words. Reply with the line only.',
+  tidy: 'Clean up this dictated message: remove filler words and false starts, fix grammar and punctuation, keep the meaning, the wording and every detail. Do not answer it. Reply with the cleaned message only.',
 }
 
 /** Tokens of input each job may send at most. */
-export const INPUT_BUDGET: Readonly<Record<DirectJob, number>> = { summarize: 3000, classify: 400, word: 120 }
+export const INPUT_BUDGET: Readonly<Record<DirectJob, number>> = { summarize: 3000, classify: 400, word: 120, tidy: 600 }
 /** Tokens of answer at most. */
-export const OUTPUT_CAP: Readonly<Record<DirectJob, number>> = { summarize: 180, classify: 4, word: 40 }
+export const OUTPUT_CAP: Readonly<Record<DirectJob, number>> = { summarize: 180, classify: 4, word: 40, tidy: 400 }
 
 export const MIN_WINDOW = 2048
 export const MAX_DIRECT_WINDOW = 8192
@@ -102,5 +103,5 @@ export function cleanReply(job: DirectJob, reply: string): string {
   // Strip "Sure," and "Here is the summary:" openers, in either order.
   for (let i = 0; i < 2; i++) r = r.replace(/^(sure|okay|ok|here(?:'s| is| are)[^:\n]*)[,:.!]\s*/i, '')
   if (job === 'classify') r = (r.split(/\s+/)[0] ?? '').replace(/[^\p{L}\p{N}_-]/gu, '').toLowerCase()
-  return r.slice(0, job === 'summarize' ? 1200 : 200)
+  return r.slice(0, job === 'summarize' || job === 'tidy' ? 1200 : 200)
 }

@@ -47,6 +47,18 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
         )}
       </ul>
 
+      <h3 className="ihead ihead--section">What you say</h3>
+      <ul className="ilist">
+        <li>
+          <label className="irow irow--switch">
+            <span className="irow__text">
+              <span className="irow__label">Tidy what I say</span>
+              <span className="irow__help">Removes “um”, “uh” and repeated words before a dictated message is sent. If a model is running on this Mac (Ollama), it also fixes the grammar there. Your words never leave this Mac for this. A 3 second pause ends a spoken message and sends it; hold the mic button to talk and let go to send.</span>
+            </span>
+            <input type="checkbox" role="switch" checked={s.tidy} onChange={(e) => set({ tidy: e.target.checked })} />
+          </label>
+        </li>
+      </ul>
       <h3 className="ihead ihead--section">What Klip says</h3>
       <ul className="ilist" aria-disabled={!s.on}>
         <li>
@@ -65,6 +77,15 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
               <span className="irow__help">After Klip speaks, the microphone stays on for about 6 seconds, then turns off by itself. A pill on screen shows whenever it’s listening.</span>
             </span>
             <input type="checkbox" role="switch" disabled={!s.on} checked={s.listenAfter} onChange={(e) => set({ listenAfter: e.target.checked })} />
+          </label>
+        </li>
+        <li>
+          <label className="irow irow--switch">
+            <span className="irow__text">
+              <span className="irow__label">Talk by default with Option+Space</span>
+              <span className="irow__help">Option+Space turns the microphone on and sends what you say. Klip reads the reply aloud, then listens again for 3.5 seconds for a follow-up and turns the microphone off if you stay quiet. Option+Shift+Space opens the typing bar instead.</span>
+            </span>
+            <input type="checkbox" role="switch" disabled={!s.on} checked={s.voiceFirst} onChange={(e) => set({ voiceFirst: e.target.checked })} />
           </label>
         </li>
         <li>

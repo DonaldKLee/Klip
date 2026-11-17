@@ -257,7 +257,7 @@ def mark_screen(snapshot_id: str, marks: list[dict]) -> str:
     every visible match (up to 4) and says if only the whole line could be marked. badge: n is its number (1 to 99), for a route in order. arrow:
     to_element is the element it points to (it starts at element). note: text up to 600 characters of
     plain text, shown next to element. Other kinds may add a short text label (80 characters).
-    Marks fade after 30 seconds and the user can clear them. Never mark a password field (it is
+    Marks stay on screen until the user clears them. Never mark a password field (it is
     refused). Say in your reply what you marked, in words: not every mark can be placed."""
     return actuator().mark_screen(snapshot_id, marks)
 

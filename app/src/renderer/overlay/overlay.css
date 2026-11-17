@@ -1494,15 +1494,6 @@
   .doodle__ink, .doodle__marker, .doodle__note { animation: none; }
 }
 
-.doodle__esc {
-  font: inherit;
-  font-size: 11px;
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-s);
-  color: var(--text-2);
-}
 .doodle__text .md-p, .doodle__text p { margin: 0; }
 .doodle__text .md-math { color: inherit; }
 

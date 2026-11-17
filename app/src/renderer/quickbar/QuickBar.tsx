@@ -156,11 +156,40 @@ export function QuickBar() {
   const snapRef = useRef(snap)
   snapRef.current = snap
 
-  const startListening = useCallback((send: boolean) => {
+  /**
+   * `send`: when the message ends, send it. `silence`: a 3 second pause ends it (the shortcut and voice-first);
+   * a held button or key ends it when let go instead, and a plain click ends it when clicked again.
+   */
+  const startListening = useCallback((send: boolean, silence = send) => {
     autoSend.current = send
     baseRef.current = inputRef.current?.value ?? ''
-    dictationRef.current.start()
+    dictationRef.current.start({ silence })
   }, [])
+
+  // Hold to record: press and hold the mic (or ⌘D), speak, let go to send. A short press stays a click.
+  const HOLD_MS = 300
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const held = useRef(false)
+  const suppressClick = useRef(false)
+  const keyDownAt = useRef(0)
+  const endHold = useCallback(() => {
+    if (holdTimer.current) clearTimeout(holdTimer.current)
+    holdTimer.current = null
+    if (!held.current) return
+    // Let go: stop listening, and the finished transcript is sent. Nothing said sends nothing.
+    held.current = false
+    autoSend.current = true
+    dictationRef.current.stop()
+  }, [])
+  const beginHold = useCallback(() => {
+    if (holdTimer.current || dictationRef.current.listening) return
+    suppressClick.current = false
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null
+      held.current = true
+      startListening(true, false)
+    }, HOLD_MS)
+  }, [startListening])
 
   // Each time the bar opens: fresh input, unless the last exchange is still going.
   useEffect(
@@ -251,6 +280,9 @@ export function QuickBar() {
       setMode((m) => (m === 'crew' ? 'task' : 'crew'))
     } else if (meta && e.key.toLowerCase() === 'd') {
       e.preventDefault()
+      // Held ⌘D records until it is let go (see onKeyUp); a tap toggles as before.
+      if (e.repeat) return
+      keyDownAt.current = Date.now()
       if (dictation.listening) dictation.stop()
       else startListening(false)
     } else if (meta && e.key === '.' && watched?.taskRunning) {
@@ -334,6 +366,13 @@ export function QuickBar() {
       data-mode={mode}
       data-listening={dictation.listening || undefined}
       onKeyDown={onKeyDown}
+      onKeyUp={(e) => {
+        if ((e.key.toLowerCase() === 'd' || e.key === 'Meta') && keyDownAt.current && Date.now() - keyDownAt.current > 400 && dictationRef.current.listening) {
+          keyDownAt.current = 0
+          autoSend.current = true
+          dictationRef.current.stop()
+        }
+      }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault()
       }}
@@ -402,9 +441,25 @@ export function QuickBar() {
           data-state={dictation.listening ? dictation.event.state : undefined}
           aria-pressed={dictation.listening}
           aria-label={dictation.listening ? 'Stop listening' : 'Dictate'}
-          title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D)'}
+          title={dictation.listening ? 'Stop listening (⌘D)' : 'Dictate (⌘D). Hold to talk, let go to send'}
           disabled={!ready}
-          onClick={() => (dictation.listening ? dictation.stop() : startListening(false))}
+          onPointerDown={beginHold}
+          onPointerUp={() => {
+            const wasHeld = held.current
+            endHold()
+            if (wasHeld) suppressClick.current = true
+          }}
+          onPointerLeave={endHold}
+          onPointerCancel={endHold}
+          onClick={() => {
+            // The click that ends a hold is not a tap.
+            if (suppressClick.current) {
+              suppressClick.current = false
+              return
+            }
+            if (dictation.listening) dictation.stop()
+            else startListening(false)
+          }}
         >
           <span className="qb__mic-ring" aria-hidden="true" />
           <MicIcon />
