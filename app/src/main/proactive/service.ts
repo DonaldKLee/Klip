@@ -913,7 +913,8 @@ export class ProactiveService {
   /** A task that waits for the user's direction first: it has a placeholder, they haven't skipped the box, and it would be allowed. */
   private asksFirst(then: ChoiceStep | null): then is Extract<ChoiceStep, { do: 'task' | 'glance' | 'routine' }> {
     if (!then || (then.do !== 'task' && then.do !== 'glance' && then.do !== 'routine') || then.ask === undefined) return false
-    if (this.settings.skipDetails || !this.deps.details) return false
+    // A routine file's blanks are its own questions, so they're always asked. A tip's "anything I should know?" only when the user wants it.
+    if ((then.do !== 'routine' && !this.settings.askDetails) || !this.deps.details) return false
     return evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false })).decision === 'allow'
   }
 

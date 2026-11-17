@@ -78,10 +78,11 @@ describe('parsing', () => {
     )
   })
 
-  it('validates wander and skipDetails', () => {
+  it('validates wander and askDetails, and ignores the old skipDetails', () => {
     expect(parseProactiveSettings({ wander: 'playful' }).wander).toBe('playful')
     expect(parseProactiveSettings({ wander: 'wild' }).wander).toBe('occasionally')
-    expect(parseProactiveSettings({ skipDetails: true }).skipDetails).toBe(true)
-    expect(parseProactiveSettings({ skipDetails: 'yes' }).skipDetails).toBe(false)
+    expect(parseProactiveSettings({ askDetails: true }).askDetails).toBe(true)
+    expect(parseProactiveSettings({ askDetails: 'yes' }).askDetails).toBe(false)
+    expect(parseProactiveSettings({ skipDetails: false }).askDetails).toBe(false)
   })
 })
