@@ -4,7 +4,7 @@ import { formatBytes } from '@shared/notes'
 import { isPracticeStarter } from '@shared/practice'
 import { EXPLAIN_ERROR_QUESTION, isExplainErrorStarter } from '@shared/starters'
 import { retryMessageId } from '@shared/retry'
-import { extractRemoteOffer, offerMessageId } from '@shared/remote-offer'
+import { extractRemoteOffer, offerLabel, offerMessageId } from '@shared/remote-offer'
 import { shouldStick } from '@shared/scroll'
 import { template } from '@shared/templates'
 import { Ghost } from '../ghost/Ghost'
@@ -353,6 +353,7 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
                 taskRunning={session.taskRunning}
                 canRetry={m.id === retryId}
                 isOffer={m.id === offerId}
+                offerText={offerLabel(session.lookOnly, missingPermissions(snap).length > 0)}
                 isLatestUser={m.id === lastUserId}
                 isLatestReply={m.id === lastGhostId}
                 reading={snap.voice.reading === m.id}
@@ -786,6 +787,8 @@ export interface MessageRowProps {
   taskRunning: boolean
   canRetry: boolean
   isOffer: boolean
+  /** The offer button's words: Remote control, or only the screen permission. */
+  offerText: string
   isLatestUser: boolean
   /** The newest reply keeps its Copy and Read aloud in view; the others show them on hover. */
   isLatestReply: boolean
@@ -796,7 +799,7 @@ export interface MessageRowProps {
 }
 
 /** One message. Memoized: a streaming update to the last reply re-renders that row only, not the whole chat. */
-const MessageRow = memo(function MessageRow({ m, firstOfRun, sessionId, name, look, taskRunning, canRetry, isOffer, isLatestUser, isLatestReply, reading, onEdit, onRemote, onOpenHistory }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ m, firstOfRun, sessionId, name, look, taskRunning, canRetry, isOffer, offerText, isLatestUser, isLatestReply, reading, onEdit, onRemote, onOpenHistory }: MessageRowProps) {
   return (
     <div className="message" data-role={m.role} data-run-start={firstOfRun || undefined}>
       {m.role === 'system' && m.receipt ? (
@@ -849,7 +852,7 @@ const MessageRow = memo(function MessageRow({ m, firstOfRun, sessionId, name, lo
           {isOffer && !taskRunning && (
             <div className="message__offer">
               <button type="button" className="btn btn--primary btn--small" onClick={onRemote}>
-                <ToolIcon id="remote" /> Turn on Remote control and do it
+                <ToolIcon id="remote" /> {offerText}
               </button>
             </div>
           )}
@@ -871,7 +874,7 @@ export function sameRow(a: MessageRowProps, b: MessageRowProps): boolean {
   const y = b.m
   if (x.id !== y.id || x.role !== y.role || x.text !== y.text || x.streaming !== y.streaming || x.offerRemote !== y.offerRemote || x.retry !== y.retry) return false
   if ((x.files ?? []).join('\n') !== (y.files ?? []).join('\n') || x.note?.name !== y.note?.name || x.receipt?.taskId !== y.receipt?.taskId) return false
-  const keys: Array<keyof MessageRowProps> = ['firstOfRun', 'sessionId', 'name', 'look', 'taskRunning', 'canRetry', 'isOffer', 'isLatestUser', 'isLatestReply', 'reading', 'onEdit', 'onRemote', 'onOpenHistory']
+  const keys: Array<keyof MessageRowProps> = ['firstOfRun', 'sessionId', 'name', 'look', 'taskRunning', 'canRetry', 'isOffer', 'offerText', 'isLatestUser', 'isLatestReply', 'reading', 'onEdit', 'onRemote', 'onOpenHistory']
   return keys.every((k) => a[k] === b[k])
 }
 

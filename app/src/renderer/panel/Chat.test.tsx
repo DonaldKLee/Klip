@@ -207,6 +207,18 @@ describe('the "/" menu', () => {
   })
 })
 
+describe('the offer under a reply', () => {
+  const offered = [message('user', 'What is on my screen?'), message('ghost', 'Klip needs permission to see your screen.', { offerRemote: true })]
+  it('asks for the screen when Remote control is on but macOS has not allowed it', async () => {
+    const c = await mount({ lookOnly: false, messages: offered }, { setup: { ...snapshot().setup, permissions: { accessibility: true, screenRecording: false } } })
+    expect(c.querySelector('.message__offer')?.textContent).toContain('Let Klip see your screen and do it')
+  })
+  it('asks to turn on Remote control while it is off', async () => {
+    const c = await mount({ lookOnly: true, messages: offered })
+    expect(c.querySelector('.message__offer')?.textContent).toContain('Turn on Remote control and do it')
+  })
+})
+
 describe('a follow-up question (D82)', () => {
   const q = { id: 'q1', question: 'Which file?', options: ['Receipt.pdf', 'Invoice.pdf', 'Both'], late: false }
   it('shows the options as numbered buttons, and a click answers with that option once', async () => {
@@ -238,7 +250,7 @@ describe('a follow-up question (D82)', () => {
 
 describe('message rows are memoized', () => {
   const fn = () => undefined
-  const props = (m: ReturnType<typeof message>): MessageRowProps => ({ m, firstOfRun: false, sessionId: 'g1', name: 'Klip', look: 'mist', taskRunning: false, canRetry: false, isOffer: false, isLatestUser: false, isLatestReply: false, reading: false, onEdit: fn, onRemote: fn, onOpenHistory: fn })
+  const props = (m: ReturnType<typeof message>): MessageRowProps => ({ m, firstOfRun: false, sessionId: 'g1', name: 'Klip', look: 'mist', taskRunning: false, canRetry: false, isOffer: false, offerText: '', isLatestUser: false, isLatestReply: false, reading: false, onEdit: fn, onRemote: fn, onOpenHistory: fn })
   it('treats a fresh copy of the same message as unchanged, and a streamed word as changed', () => {
     const m = message('ghost', 'Hello', { id: 'x', streaming: true })
     expect(sameRow(props(m), props(structuredClone(m)))).toBe(true)
