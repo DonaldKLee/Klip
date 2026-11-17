@@ -18,6 +18,7 @@ export function TopBar({ links = true }: { links?: boolean }) {
         {links && (
           <ul className="topbar__links">
             <li><a href={`${BASE_PATH}/#how`}>How it helps</a></li>
+            <li><a href={`${BASE_PATH}/#watch`}>Watch it work</a></li>
             <li><a href={`${BASE_PATH}/#tools`}>What it does</a></li>
             <li><a href={`${BASE_PATH}/#clippy`}>Then and now</a></li>
             <li><a href={`${BASE_PATH}/#crew`}>The crew</a></li>

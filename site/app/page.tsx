@@ -1,8 +1,10 @@
 import { DownloadButton } from '@/components/DownloadButton'
 import { Footer } from '@/components/Footer'
 import { HeroScene } from '@/components/HeroScene'
+import { Closet } from '@/components/Closet'
 import { Klip } from '@/components/Klip'
 import { Playground } from '@/components/Playground'
+import { Reel } from '@/components/Reel'
 import { TakeOver } from '@/components/TakeOver'
 import { TopBar } from '@/components/TopBar'
 import { ApprovalCard, Cursor, FrameLabel, Nametag, NudgeCard, StatusBadge, type Badge, type Status } from '@/components/Ui'
@@ -27,11 +29,60 @@ const CAN: [string, string][] = [
 ]
 
 const LINEUP: { look: LookId; name: string; agent: AgentId; status: Status; badge: Badge | null; costume?: CostumeId; hair?: HairId }[] = [
-  { look: 'frost', name: 'Wisp', agent: 'claude', status: 'acting', badge: 'live', costume: 'headphones' },
-  { look: 'moss', name: 'Bramble', agent: 'kiro', status: 'chatting', badge: null, costume: 'scarf' },
+  { look: 'frost', name: 'Wisp', agent: 'claude', status: 'acting', badge: 'live', costume: 'baseball-cap' },
+  { look: 'moss', name: 'Bramble', agent: 'kiro', status: 'chatting', badge: null, costume: 'lab-coat', hair: 'sprout' },
   { look: 'ember', name: 'Cinder', agent: 'codex', status: 'asking', badge: 'ask', costume: 'witch-hat' },
-  { look: 'mist', name: 'Moth', agent: 'codex', status: 'looking', badge: 'look', costume: 'top-hat', hair: 'quiff' },
-  { look: 'rose', name: 'Mallow', agent: 'kiro', status: 'napping', badge: null, hair: 'curly-bob' },
+  { look: 'mist', name: 'Moth', agent: 'codex', status: 'looking', badge: 'look', costume: 'mustache', hair: 'afro' },
+  { look: 'rose', name: 'Mallow', agent: 'kiro', status: 'napping', badge: null, costume: 'santa-hat', hair: 'middle-perm' },
+]
+
+/** Everything else Klip does, grouped, in one line each. `opt`: off until you turn it on. */
+const INDEX: { title: string; items: { name: string; text: string; opt?: boolean }[] }[] = [
+  {
+    title: 'Ask and look',
+    items: [
+      { name: 'Show me', text: 'Say “where do I click?” and Klip answers by marking your screen: circles, arrows, numbered steps. It never clicks.' },
+      { name: 'Break this down', text: 'Looks at a site, design or app and writes how it’s built, marking what it only guessed.' },
+      { name: 'Study help', text: 'Spots a coursework site and offers to explain what the assignment asks. It explains; it doesn’t do the work.', opt: true },
+      { name: 'Follow-up questions', text: 'Asks with two or three answers to tap, then carries on with the same task.' },
+      { name: 'Attachments and math', text: 'Drop up to 6 files into a message. Replies show Markdown and math.' },
+    ],
+  },
+  {
+    title: 'Do it, visibly',
+    items: [
+      { name: 'Remote control', text: 'Clicks, types and opens apps while you watch. Send, Submit, Pay and Delete ask first.' },
+      { name: 'A plan you can see', text: 'For a longer task it writes a short checklist with a “done when”, and checks it before saying it’s done.' },
+      { name: 'Receipts and History', text: 'Every task that used your apps keeps a receipt of what it really did, step by step. Typed text shows only as a length.' },
+      { name: 'Your skills and connections', text: 'Call the skills you already have with /name. Add your own MCP servers; each call asks until you say otherwise.' },
+    ],
+  },
+  {
+    title: 'Notice and remember',
+    items: [
+      { name: 'Tips', text: 'A stuck dialog, a half-filled form, a copied tracking number, a stack of unread mail, a break after 50 minutes, a TL;DR for a long read.', opt: true },
+      { name: 'Habit memory', text: 'Learns when you run a Routine and offers it then. It writes down the time and the app, never what you typed or read, in a file you can edit.', opt: true },
+      { name: 'Routines and Scheduled', text: 'Repeated work as a short Markdown file. It runs only after you approve that exact text, now or at the time you pick.' },
+    ],
+  },
+  {
+    title: 'Talk',
+    items: [
+      { name: 'Talk with Klip', text: '⌥⇧Space to talk. Klip reads replies aloud and can listen for your answer. Speech becomes text on your Mac.', opt: true },
+      { name: 'Option+Space talks', text: 'A setting that makes ⌥Space start the mic. A 3 second pause sends it, Klip replies, then listens 3.5 seconds more.', opt: true },
+      { name: 'Tidy what I say', text: 'Takes out the ums and repeats before it’s sent. A model on your Mac, if you run one, fixes the grammar.' },
+      { name: 'Hey Klip', text: 'Say the phrase to start a request hands-free.', opt: true },
+    ],
+  },
+  {
+    title: 'Crew and Mac',
+    items: [
+      { name: 'Up to five Klips', text: 'Each its own chat, color and agent. Templates: Job Hunter, Inbox, Outreach, Design Critic, Site Detective, Reading Notes, Errands.' },
+      { name: 'Local models', text: 'With Ollama, the private kinds of work run on a model on your Mac and never leave it.', opt: true },
+      { name: 'Moods', text: 'A Klip looks energetic or worn out by how much of its agent’s usage limit is left, and naps when idle.' },
+      { name: 'Out of your screenshots', text: 'Klip hides itself from the screenshots you take and from the ones it sends the model.' },
+    ],
+  },
 ]
 
 /** Questions people ask, in the order they ask them: what it is, whether it's safe, then how to use it. */
@@ -63,7 +114,8 @@ const FAQ: Array<{ title: string; items: [string, React.ReactNode][] }> = [
       ['What’s the difference between asking and doing?', 'Asking is a conversation: “what does this error mean?”, “which of these flights is cheapest?”. A Klip can look, read and draw on your screen to point the way. Doing is Remote control: it clicks, types and opens apps for you, with the same approvals.'],
       ['Can I let it only look?', 'Yes. With Remote control off, a Klip can read your screen and point at what to click, but it can’t click, type or open anything. If a task needs more, it asks whether you want to turn Remote control on.'],
       ['What if it isn’t sure what I want?', 'It asks one short question with two or three answers to tap, or you type your own, and then carries on with the same task.'],
-      ['Can I talk to it?', 'Yes. Turn on Talk with Klip in Settings → Voice and press ⌥⇧Space, or say “Hey Klip”. Your voice is turned into text on your Mac.'],
+      ['Can I talk to it?', 'Yes. Turn on Talk with Klip in Settings → Voice and press ⌥⇧Space, or say “Hey Klip”. Your voice is turned into text on your Mac. A 3 second pause sends what you said, with the ums taken out. Klip can read the reply and listen a moment for your answer, and a setting makes ⌥Space start the mic. You can also hold the mic button, talk, and let go to send.'],
+      ['Can it draw on my screen?', 'It can mark it: circles, arrows, numbered steps, highlights and sticky notes laid over the real window, to show you where to click. Marks are display only, make no clicks and ask for no approval. They stay until you clear them. For the first minute they follow the window if it scrolls, and they drop if another app comes to the front. During a call, sticky notes stay off the screen and go to the chat instead.'],
       ['Will it pop up all day?', 'Only if you turn on proactive tips, and then at most three a day by default, with quiet hours from 10 PM to 8 AM. Each “less often” makes a tip rest longer: a day, 3 days, a week, then a month.'],
     ],
   },
@@ -171,6 +223,16 @@ export default function Home() {
           </ol>
         </section>
 
+        {/* ---- Watch it work: the things a still can't show ---- */}
+        <section className="section" id="watch" aria-labelledby="watch-title">
+          <FrameLabel>Watch it work</FrameLabel>
+          <div className="section__head">
+            <h2 id="watch-title" className="h2">See what a Klip actually does.</h2>
+            <p className="lead">Pick one. Each is how the app really behaves, including what it won’t do.</p>
+          </div>
+          <Reel />
+        </section>
+
         {/* ---- What it does ---- */}
         <section className="section" id="tools" aria-labelledby="tools-title">
           <FrameLabel>What it does</FrameLabel>
@@ -188,7 +250,25 @@ export default function Home() {
               </li>
             ))}
           </ul>
-          <p className="note can__note">Also: talk instead of type (<span className="keys"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>Space</kbd></span>), and write a routine in a short document for Klip to offer at the time you pick.</p>
+          <p className="note can__note">Press <span className="keys"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>Space</kbd></span> to talk instead of type. And that’s not all of it:</p>
+          <div className="index" data-roam="Told you there was more.">
+            {INDEX.map((g) => (
+              <section key={g.title} className="index__group" aria-label={g.title}>
+                <h3 className="index__title">{g.title}</h3>
+                <dl>
+                  {g.items.map((it) => (
+                    <div key={it.name} className="index__row">
+                      <dt>
+                        {it.name}
+                        {it.opt && <span className="opt">off until you turn it on</span>}
+                      </dt>
+                      <dd>{it.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
         </section>
 
         {/* ---- Then and now: a whiteboard of everything the paperclip got wrong ---- */}
@@ -235,11 +315,12 @@ export default function Home() {
           <div className="crew">
             <div className="crew__head">
               <h2 id="crew-title" className="h2">A crew, not a chatbot.</h2>
-              <p className="lead">Up to five Klips, each with its own name, color and conversation. Any number can chat; one uses the mouse at a time. Costumes and hairstyles unlock as they work.</p>
+              <p className="lead">Up to five Klips, each with its own name, color and conversation. Any number can chat; one uses the mouse at a time. Costumes and hairstyles unlock as they work, and there are thirty to earn.</p>
             </div>
             <div data-roam="Try the witch hat. Trust me.">
               <Wardrobe />
             </div>
+            <Closet />
             <ul className="lineup">
               {LINEUP.map((g, i) => (
                 <li key={g.name} className="lineup__one" style={{ '--i': i } as React.CSSProperties}>

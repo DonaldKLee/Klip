@@ -16,8 +16,10 @@ export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
 export const LEGAL_UPDATED = 'November 2, 2026'
 
 export type LookId = 'mist' | 'frost' | 'ember' | 'moss' | 'dusk' | 'rose'
-export type CostumeId = 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
-export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves'
+export type CostumeId =
+  | 'witch-hat' | 'bolts' | 'cape' | 'pumpkin' | 'bow-tie' | 'scarf' | 'shades' | 'headphones' | 'top-hat' | 'horns' | 'halo' | 'crown'
+  | 'baseball-cap' | 'laptop' | 'lab-coat' | 'suit' | 'mustache' | 'santa-hat' | 'antlers' | 'xmas-lights' | 'candy-cane'
+export type HairId = 'middle-part' | 'quiff' | 'curly-bob' | 'space-buns' | 'mohawk' | 'long-waves' | 'middle-perm' | 'afro' | 'sprout'
 export type AgentId = 'kiro' | 'claude' | 'codex'
 
 /** Klip's body and paperclip per look, from app/scripts/klip-sprites.py. */
@@ -62,6 +64,15 @@ export const COSTUMES: readonly { id: CostumeId; name: string; hint: string }[] 
   { id: 'horns', name: 'Little horns', hint: 'Finish 25 tasks' },
   { id: 'halo', name: 'Halo', hint: 'Finish 50 tasks' },
   { id: 'crown', name: 'Crown', hint: 'Have 5 agents' },
+  { id: 'baseball-cap', name: 'Baseball cap', hint: 'Let agents use your Mac 3 times' },
+  { id: 'mustache', name: 'Mustache', hint: 'Approve 5 important steps' },
+  { id: 'laptop', name: 'Laptop', hint: 'Run a Routine' },
+  { id: 'santa-hat', name: 'Santa hat', hint: 'Finish 6 tasks' },
+  { id: 'antlers', name: 'Reindeer antlers', hint: 'Finish 15 tasks' },
+  { id: 'candy-cane', name: 'Candy cane', hint: 'Approve 25 important steps' },
+  { id: 'xmas-lights', name: 'Christmas lights', hint: 'Save 2 Routines' },
+  { id: 'lab-coat', name: 'Lab coat', hint: 'Ask about your screen 15 times' },
+  { id: 'suit', name: 'Suit', hint: 'Turn on a Scheduled routine' },
 ]
 
 export const HAIRSTYLES: readonly { id: HairId; name: string; hint: string }[] = [
@@ -71,4 +82,7 @@ export const HAIRSTYLES: readonly { id: HairId; name: string; hint: string }[] =
   { id: 'space-buns', name: 'Space buns', hint: 'Ask about your screen 5 times' },
   { id: 'mohawk', name: 'Mohawk', hint: 'Let agents use your Mac 10 times' },
   { id: 'long-waves', name: 'Long waves', hint: 'Finish 20 tasks' },
+  { id: 'middle-perm', name: 'Middle-part perm', hint: 'Save your first Routine' },
+  { id: 'afro', name: 'Afro', hint: 'Run Routines 5 times' },
+  { id: 'sprout', name: 'Sprout', hint: 'Say yes to a habit offer' },
 ]
