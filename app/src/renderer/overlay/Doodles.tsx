@@ -50,8 +50,11 @@ export function Doodles({ doodle }: { doodle: DoodleMessage }) {
       {(
         <div className="doodle" style={{ left: w.x, top: w.y, width: w.width, height: w.height }} key={key}>
           <svg className="doodle__svg" width={w.width} height={w.height} viewBox={`0 0 ${w.width} ${w.height}`} aria-hidden="true">
-            {shapes.map((m) => (
-              <Shape key={m.id} mark={m} />
+            {shapes.map((m, i) => (
+              // Several marks draw one after another, like a hand moving between them.
+              <g key={m.id} style={{ '--doodle-delay': `${Math.min(i, 6) * 140}ms` } as CSSProperties}>
+                <Shape mark={m} />
+              </g>
             ))}
           </svg>
           {shapes.map((m) => (
@@ -76,12 +79,15 @@ export function Doodles({ doodle }: { doodle: DoodleMessage }) {
   )
 }
 
-/** Two strokes, a white outline under the colored core, so it reads on light and dark pages. */
+/**
+ * A felt-tip marker: a wide, soft, see-through band under a firmer stroke of the same ink, both with
+ * round ends, so a mark reads on light and dark pages without a hard outline.
+ */
 function Stroke({ children }: { children: (props: { stroke: string; width: number; className: string }) => React.ReactNode }) {
   return (
     <>
-      {children({ stroke: '#ffffff', width: 6, className: 'doodle__ink doodle__ink--under' })}
-      {children({ stroke: 'var(--doodle-ink, #e0473d)', width: 3, className: 'doodle__ink' })}
+      {children({ stroke: 'var(--doodle-glow)', width: 12, className: 'doodle__ink doodle__ink--under' })}
+      {children({ stroke: 'var(--doodle-ink)', width: 4.5, className: 'doodle__ink' })}
     </>
   )
 }
@@ -95,10 +101,14 @@ function Shape({ mark: m }: { mark: Mark }) {
       return <Stroke>{(p) => <ellipse cx={cx} cy={cy} rx={width / 2 + PAD * 1.6} ry={height / 2 + PAD} fill="none" strokeLinecap="round" transform={`rotate(-2 ${cx} ${cy})`} stroke={p.stroke} strokeWidth={p.width} className={p.className} pathLength={1} />}</Stroke>
     case 'box':
       return <Stroke>{(p) => <rect x={x - PAD / 2} y={y - PAD / 2} width={width + PAD} height={height + PAD} rx={5} fill="none" stroke={p.stroke} strokeWidth={p.width} className={p.className} pathLength={1} />}</Stroke>
-    case 'highlight':
-      return <rect x={x - 2} y={y - 1} width={width + 4} height={height + 2} rx={3} className="doodle__marker" />
+    case 'highlight': {
+      // A highlighter swipe: one thick stroke across the text, its ends a little past it, drawn left to right.
+      const thick = Math.max(10, height * 0.92)
+      const tilt = Math.min(2, height / 10)
+      return <path d={`M ${x - 3} ${cy + tilt} L ${x + width + 3} ${cy - tilt}`} className="doodle__marker" strokeWidth={thick} strokeLinecap="round" fill="none" pathLength={1} />
+    }
     case 'underline':
-      return <Stroke>{(p) => <path d={`M ${x} ${y + height + 3} q ${width / 2} 4 ${width} -1`} fill="none" strokeLinecap="round" stroke={p.stroke} strokeWidth={p.width} className={p.className} pathLength={1} />}</Stroke>
+      return <Stroke>{(p) => <path d={`M ${x - 2} ${y + height + 3} q ${width / 2} 3 ${width + 4} -1`} fill="none" strokeLinecap="round" stroke={p.stroke} strokeWidth={p.width} className={p.className} pathLength={1} />}</Stroke>
     case 'cross':
       return <Stroke>{(p) => <path d={`M ${x} ${y} L ${x + width} ${y + height} M ${x + width} ${y} L ${x} ${y + height}`} fill="none" strokeLinecap="round" stroke={p.stroke} strokeWidth={p.width} className={p.className} pathLength={1} />}</Stroke>
     case 'badge': {

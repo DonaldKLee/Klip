@@ -71,6 +71,9 @@
   --on-scrim: #f3f0fb;
   --possess-ink: #b9770e;
   --mark-ink: #e0473d;
+  /* The soft band under a mark, and the highlighter's yellow (doodle mode). */
+  --mark-glow: rgba(255, 255, 255, 0.7);
+  --mark-highlight: #ffd84d;
   --mark-note: #fff3a8;
   --mark-note-ink: #3a3200;
 
