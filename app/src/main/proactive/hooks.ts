@@ -129,6 +129,24 @@ export class AgentHooks {
     }
   }
 
+  /**
+   * Hooks are installed but Klip's own script is missing or from an older Klip: write it again, so
+   * every hook keeps working (agent-signal-reliability). Only Klip's file is written; the user's
+   * settings.json and hooks.json are not touched. Returns whether it wrote.
+   */
+  repairScript(): boolean {
+    if (this.status('claude') !== 'installed' && this.status('codex') !== 'installed') return false
+    try {
+      if (existsSync(this.script) && readFileSync(this.script, 'utf8') === SIGNAL_SCRIPT) return false
+      mkdirSync(dirname(this.script), { recursive: true, mode: 0o700 })
+      writeFileSync(this.script, SIGNAL_SCRIPT, { mode: 0o700 })
+      chmodSync(this.script, 0o700)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** Step 1: work out the change and show it. Nothing is written yet. */
   prepare(agent: HookAgent): { diff: string; confirmId: string } | { error: string } {
     const path = this.path(agent)

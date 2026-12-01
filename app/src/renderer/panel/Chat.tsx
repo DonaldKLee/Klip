@@ -22,6 +22,7 @@ import { useAutoGrow } from '../shared/useAutoGrow'
 import { useDictation, withTranscript } from '../shared/useDictation'
 import { useCountdown } from '../shared/useSnapshot'
 import { moodOf, useNow } from '../shared/useMood'
+import { SentImage } from '../shared/SentImage'
 import { showsSetup } from '@shared/setup-view'
 import { ChatBar } from './ChatBar'
 import { Markdown } from './Markdown'
@@ -297,6 +298,7 @@ function ChatReady({ snap, session, onOpenHistory }: { snap: AppSnapshot; sessio
         session={session}
         onClose={() => setClosedRun(run.id)}
         approval={session.approval ? <ApprovalCard approval={session.approval} session={session} who={helperWho(snap, session)} composerEmpty /> : null}
+        offer={run.kind === 'glance' ? { text: offerLabel(session.lookOnly, missingPermissions(snap).length > 0), onAccept: () => remoteAndContinue(snap, session) } : undefined}
       />
     )
   }
@@ -804,6 +806,8 @@ const MessageRow = memo(function MessageRow({ m, firstOfRun, sessionId, name, lo
     <div className="message" data-role={m.role} data-run-start={firstOfRun || undefined}>
       {m.role === 'system' && m.receipt ? (
         <Receipt receipt={m.receipt} onOpenHistory={onOpenHistory} />
+      ) : m.role === 'system' && m.sentImage ? (
+        <SentImage text={m.text} view={m.sentImage} at={m.at} />
       ) : m.role === 'system' && m.note ? (
         <NoteRow sessionId={sessionId} text={m.text} note={m.note} />
       ) : m.role === 'system' ? (

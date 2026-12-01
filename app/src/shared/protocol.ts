@@ -13,6 +13,13 @@ import { parseScan, type ScanState } from './scan'
 export const PROTOCOL_VERSION = 1
 /** A note (up to 64 KiB of text) is escaped on the wire, so a line may be a few times that. */
 export const MAX_LINE_BYTES = 256 * 1024
+/** A sent image's copy, base64: ghost-hands keeps the JPEG at 150 KB, so 200,000 characters (sent-image-preview). */
+export const MAX_IMAGE_B64 = 200_000
+
+/** Base64 only (no data: prefix, no whitespace), whole groups of four, starting with the JPEG marker FF D8 FF ("/9j/"). */
+export function isJpegBase64(s: string): boolean {
+  return s.length >= 8 && s.length % 4 === 0 && s.startsWith('/9j/') && /^[A-Za-z0-9+/]+={0,2}$/.test(s)
+}
 
 export interface AppRef {
   name: string
@@ -90,6 +97,11 @@ export type InboundMessage =
   | { type: 'action.request'; id: string; action: Action; preview?: string }
   | { type: 'action.progress'; id: string; phase: 'moving' | 'acting' | 'scanning'; to: Point | null; durationMs: number | null; elapsedMs?: number; scan?: ScanState }
   | { type: 'action.result'; id: string; ok: boolean; summary: string; error: string | null }
+  /**
+   * A small JPEG copy of the image an allowed look just sent to the agent CLI (sent-image-preview).
+   * Display only. Main keeps it in memory for the session and accepts it only for a request it allowed with an image.
+   */
+  | { type: 'action.image'; id: string; mime: 'image/jpeg'; data: string }
   | { type: 'abort'; reason: string }
   | { type: 'crew.request'; id: string; request: CrewRequest }
   /** A routine the agent proposes with propose_recipe. Checked field by field by parseProposal. */
@@ -325,7 +337,7 @@ function parsePreview(o: Obj, action: Action): string | null {
 export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
   try {
     const o = obj(raw, 'message')
-    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'abort', 'crew.request', 'recipe.propose', 'plan.update', 'doodle.update', 'mcp.permission', 'question.ask'] as const)
+    const type = oneOf(o, 'type', ['hello', 'action.request', 'action.progress', 'action.result', 'action.image', 'abort', 'crew.request', 'recipe.propose', 'plan.update', 'doodle.update', 'mcp.permission', 'question.ask'] as const)
     switch (type) {
       case 'hello':
         return { ok: true, value: { type, token: str(o, 'token', 256, false), version: int(o, 'version', 0, 1000), pid: int(o, 'pid', 1, 2 ** 31) } }
@@ -351,6 +363,13 @@ export function parseInbound(raw: unknown): ParseResult<InboundMessage> {
           ok: true,
           value: { type, id: id(o), ok: bool(o, 'ok'), summary: str(o, 'summary', 2000), error: o.error === undefined || o.error === null ? null : str(o, 'error', 64) },
         }
+      case 'action.image': {
+        if (Object.keys(o).some((k) => k !== 'type' && k !== 'id' && k !== 'mime' && k !== 'data')) throw new Invalid('unknown field')
+        oneOf(o, 'mime', ['image/jpeg'] as const)
+        const data = str(o, 'data', MAX_IMAGE_B64, false)
+        if (!isJpegBase64(data)) throw new Invalid('data must be a base64 JPEG')
+        return { ok: true, value: { type, id: id(o), mime: 'image/jpeg', data } }
+      }
       case 'abort':
         return { ok: true, value: { type, reason: str(o, 'reason', 64) } }
       case 'crew.request':

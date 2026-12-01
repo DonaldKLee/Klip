@@ -58,7 +58,7 @@ Both tools only observe. The policy engine treats them like `observe`, so look-o
 
 ### Requirement 4: Site Detective
 
-**User Story:** As a user, I want to ask how a site is built and get a build brief.
+**User Story:** As a user, I want to ask how a site is built and get a build brief, so that I can learn a layout without reading its source.
 
 #### Acceptance Criteria
 
@@ -80,7 +80,7 @@ Both tools only observe. The policy engine treats them like `observe`, so look-o
 
 ### Requirement 6: Study this
 
-**User Story:** As a user, I want to ask Klip to watch a video for a minute and teach me how it was made.
+**User Story:** As a user, I want to ask Klip to watch a video for a minute and teach me how it was made, so that I can study a motion effect I cannot pause.
 
 #### Acceptance Criteria
 

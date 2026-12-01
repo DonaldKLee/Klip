@@ -87,13 +87,13 @@ describe('signal watcher', () => {
     expect(w.working(Date.now())).toBe(0)
   })
 
-  it('reads at most 20 a minute and deletes the rest unread', () => {
+  it('reads at most 60 a minute and deletes the rest unread', () => {
     const spool = temp()
     let n = 0
     const w = new SignalWatcher(spool, () => n++, () => {})
-    for (let i = 0; i < 30; i++) writeFileSync(join(spool, `.sig.${i}.json`), signal({ pid: 100 + i }))
+    for (let i = 0; i < 80; i++) writeFileSync(join(spool, `.sig.${i}.json`), signal({ pid: 100 + i }))
     w.drain()
-    expect(n).toBe(20)
+    expect(n).toBe(60)
     expect(readdirSync(spool)).toEqual([])
   })
 

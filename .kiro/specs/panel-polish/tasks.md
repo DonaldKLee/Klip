@@ -50,6 +50,6 @@ Run `cd app && npm run typecheck && npm test` at every checkpoint. Do not commit
   - [x] 3.6 "Also in the message box" on the profile row
     - _Requirements: 21.1, 21.2_
   - [x] 3.7 Checkpoint: typecheck and tests pass
-- [x] 4. Final verification
+- [ ] 4. Final verification
   - [ ] 4.1 Check every item in the running app; list verified and unverified items (blocked: a packaged Klip holds the single-instance lock; the user must quit it)
   - [x] 4.2 Summarize files changed, grouped by item number

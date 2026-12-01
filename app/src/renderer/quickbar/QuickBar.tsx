@@ -40,6 +40,7 @@ import { QuestionCard, answerPlaceholder } from '../shared/QuestionCard'
 import { waitingElsewhere } from '@shared/waiting'
 import { moodOf, moodText } from '../shared/useMood'
 import { skillsFor, useSkillMenu } from '../shared/SkillMenu'
+import { asksAboutScreen } from '@shared/screen-intent'
 
 type Mode = 'task' | 'glance' | 'study' | 'crew' | 'breakdown'
 
@@ -84,6 +85,8 @@ export function QuickBar() {
 
   const att = useAttachments()
   const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
+  // Set when a shortcut opens the bar, cleared by the first message sent: that message starts a new chat.
+  const [fresh, setFresh] = useState(false)
   // ↑ in an empty box brings back the last tasks sent to this agent, newest first, like a terminal.
   const recent = recentTasks(target?.messages ?? [])
   const [recallAt, setRecallAt] = useState(-1)
@@ -121,7 +124,12 @@ export function QuickBar() {
         att.setError('Couldn’t read one of the files. Remove it and try again.')
         return
       }
-      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance', crew: mode === 'crew', breakdown: mode === 'breakdown', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}) })
+      // A new question about the screen ("how do I do this?", "what did I do wrong?") looks before it answers.
+      // Only in task mode, with nothing attached, and only once macOS lets Klip see the screen.
+      const first = fresh && !target.question
+      const lookFirst = first && mode === 'task' && !attachments && snap !== null && missingPermissions(snap).length === 0 && asksAboutScreen(t)
+      await window.kirogo.sendPrompt(target.id, t, { glance: mode === 'glance' || lookFirst, crew: mode === 'crew', breakdown: mode === 'breakdown', ...(mode === 'study' ? { study: studySeconds } : {}), ...(attachments ? { attachments } : {}), ...(first ? { fresh: true } : {}), ...(lookFirst ? { autoGlance: true } : {}) })
+      setFresh(false)
       setSent({ id: target.id, at })
       setDraft('')
       att.clear()
@@ -194,7 +202,9 @@ export function QuickBar() {
   // Each time the bar opens: fresh input, unless the last exchange is still going.
   useEffect(
     () =>
-      window.kirogo.onQuickBarShown(({ listen }) => {
+      window.kirogo.onQuickBarShown(({ listen, fresh: opened }) => {
+        // Opened by a shortcut: the first message is a new question, in a new chat (quick-bar-fresh-chat).
+        if (opened) setFresh(true)
         setSent((prev) => {
           const s = prev ? snapRef.current?.sessions.find((x) => x.id === prev.id) : null
           return s && (s.taskRunning || s.approval) ? prev : null
@@ -326,6 +336,8 @@ export function QuickBar() {
       ? 'Listening…'
       : target?.question
         ? answerPlaceholder(name)
+        : busy && fresh
+        ? `${name} is finishing a task. This starts a new chat after it`
         : busy
         ? `${name} is working. Add a next step`
         : mode === 'glance'
@@ -342,7 +354,7 @@ export function QuickBar() {
   const waiting = waitingElsewhere(sessions, watched?.id ?? null)
   const holder = snap.desktopHolderId ? sessions.find((s) => s.id === snap.desktopHolderId) : undefined
   // A question about "this" or "here" is probably about the screen: offer that mode.
-  const suggestScreen = mode === 'task' && !busy && /\b(this|here|on (my |the )?screen|i'?m looking at)\b/i.test(shown)
+  const suggestScreen = mode === 'task' && !busy && asksAboutScreen(shown)
   // The same tools, names and one-liners as the chat's + menu (shared/tools.ts), behind the +.
   const tools = visibleTools(snap.labs.crew)
   const KEYS: Partial<Record<ToolId, string>> = { remote: '⌘R', glance: '⌘G', breakdown: '⌘B', crew: '⌘E' }

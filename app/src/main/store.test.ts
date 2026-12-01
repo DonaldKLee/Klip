@@ -74,7 +74,7 @@ describe('store migration to routines (v4)', () => {
     expect(store.recipeBodies()).toEqual([])
     store.close()
     const check = new DatabaseSync(file)
-    expect((check.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value).toBe('7')
+    expect((check.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value).toBe('8')
     check.close()
   })
 })

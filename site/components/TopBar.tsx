@@ -2,7 +2,8 @@ import Link from 'next/link'
 
 import { Logo } from './Brand'
 import { Klip } from './Klip'
-import { BASE_PATH, CREW, DOWNLOAD_URL, DMG_NAME, LOOKS } from '@/lib/site'
+import { GitHubIcon } from './DownloadButton'
+import { BASE_PATH, CREW, LATEST_URL, LOOKS, REPO_URL } from '@/lib/site'
 
 /**
  * The site's navigation, drawn as a shared file's header: the logo, the sections, and
@@ -17,10 +18,8 @@ export function TopBar({ links = true }: { links?: boolean }) {
         </Link>
         {links && (
           <ul className="topbar__links">
-            <li><a href={`${BASE_PATH}/#how`}>How it helps</a></li>
-            <li><a href={`${BASE_PATH}/#watch`}>Watch it work</a></li>
-            <li><a href={`${BASE_PATH}/#tools`}>What it does</a></li>
-            <li><a href={`${BASE_PATH}/#clippy`}>Then and now</a></li>
+            <li><a href={`${BASE_PATH}/#uses`}>Use cases</a></li>
+            <li><a href={`${BASE_PATH}/#features`}>Features</a></li>
             <li><a href={`${BASE_PATH}/#crew`}>The crew</a></li>
             <li><a href={`${BASE_PATH}/#safety`}>Safety</a></li>
             <li><a href={`${BASE_PATH}/#faq`}>FAQ</a></li>
@@ -35,7 +34,10 @@ export function TopBar({ links = true }: { links?: boolean }) {
               </li>
             ))}
           </ul>
-          <a className="btn btn--primary btn--small btn--download" href={links ? `${BASE_PATH}/#download` : DOWNLOAD_URL} download={links ? undefined : DMG_NAME}>
+          <a className="topbar__gh" href={REPO_URL} aria-label="Klip on GitHub">
+            <GitHubIcon size={20} />
+          </a>
+          <a className="btn btn--primary btn--small btn--download" href={LATEST_URL}>
             Download
           </a>
         </div>

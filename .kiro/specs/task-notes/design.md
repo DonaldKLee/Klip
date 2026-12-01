@@ -102,7 +102,7 @@ The note text travels in the `preview` field from `approval-preview`, is held in
 
 ## Testing Strategy
 
-- Property (fast-check, `notes.test.ts`): for any title string and format, `sanitizeNoteName` returns a leaf with only allowed characters, no leading dot, length ≤ 64, correct extension; `noteLeaf(dir, anyName)` is `null` or starts with `dir + '/'` and has no `..` segment; `uniqueNoteName` never returns a name in `existing`.
+- Property (fast-check, `notes.test.ts`): for any title string and format, `sanitizeNoteName` returns a leaf with only allowed characters, no leading dot, length ≤ `MAX_NOTE_NAME_CHARS` (60), correct extension; `noteLeaf(dir, anyName)` is `null` or starts with `dir + '/'` and has no `..` segment; `uniqueNoteName` never returns a name in `existing`.
 - Node test (`main/notes.test.ts`, temp dir): a write with hostile titles (`../../x`, `/etc/passwd`, `a\0b`, a symlink at the target, a symlinked task folder) leaves the directory tree outside the task folder unchanged and never overwrites.
 - Policy property: first note asks in `ask_risky`, allows in `run_free`; after approval allows; over cap denies; no lease needed; `desktopBusy` doesn't deny a save; off-record denies.
 - Python: `save_note` sends the right request and preview, makes no file, refuses oversize and bad formats without a request.

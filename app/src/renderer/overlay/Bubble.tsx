@@ -33,6 +33,9 @@ export function NudgeBubble({ nudge, tip, below }: { nudge: NudgeView; tip: { sh
       data-hit
       role="status"
       aria-live="polite"
+      // A press inside the bubble belongs to the bubble: it never reaches the ghost under it.
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
         e.preventDefault()

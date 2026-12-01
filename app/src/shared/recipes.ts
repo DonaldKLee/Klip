@@ -708,10 +708,12 @@ export interface SayVars {
   count?: string
   /** Study help: the coursework site's name, like "Canvas" (D84). */
   site?: string
+  /** An error routine: which error, in Klip's own words from shared/error-kind.ts, never the page's. */
+  error?: string
 }
 
 export function renderSay(text: string, vars: SayVars): string {
-  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut|app|working|count|site)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
+  return text.replace(/\{(minutes|agent|nextEventIn|from|to|rounds|shortcut|app|working|count|site|error)\}/g, (all, key: keyof SayVars) => (vars[key] !== undefined ? String(vars[key]) : all))
 }
 
 export const AGENT_DISPLAY: Record<'claude' | 'codex' | 'helper', NonNullable<SayVars['agent']>> = { claude: 'Claude Code', codex: 'Codex', helper: 'Your agent' }

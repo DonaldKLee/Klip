@@ -72,6 +72,7 @@ let root: string
 let dir: string
 let server: BridgeServer
 let requests: Array<{ sessionId: string; id: string }>
+let images: Array<{ sessionId: string; id: string }>
 let clients: Client[]
 
 async function connectAs(sessionId: string): Promise<Client> {
@@ -88,6 +89,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'klip-bridge-'))
   dir = join(root, 'run')
   requests = []
+  images = []
   clients = []
   const handlers: BridgeHandlers = {
     onRequest: async (sessionId, msg) => {
@@ -96,6 +98,7 @@ beforeEach(async () => {
     },
     onProgress: () => {},
     onResult: () => {},
+    onImage: (sessionId, msg) => images.push({ sessionId, id: msg.id }),
     onAbort: () => {},
     onCrew: async () => ({ ok: true, data: null, error: null }),
     onRecipe: async () => ({ status: 'refused', error: null }),
@@ -174,6 +177,22 @@ describe('bridge server tokens', () => {
     c.send({ ...hello(real), version: PROTOCOL_VERSION + 1 })
     await c.closed
     expect(c.lines).toEqual([])
+  })
+
+  it('drops a connection that sends an image copy without saying hello (sent-image-preview)', async () => {
+    server.endpointFor('session-a')
+    const c = await open(server.socketPath)
+    clients.push(c)
+    c.send({ type: 'action.image', id: 'r1', mime: 'image/jpeg', data: '/9j/4AAQSkZJRg==' })
+    await c.closed
+    expect(images).toEqual([])
+  })
+
+  it('an image copy after hello reaches main with the sender’s own session', async () => {
+    const c = await connectAs('session-a')
+    c.send({ type: 'action.image', id: 'r1', mime: 'image/jpeg', data: '/9j/4AAQSkZJRg==' })
+    await until(() => images.length > 0)
+    expect(images).toEqual([{ sessionId: 'session-a', id: 'r1' }])
   })
 
   it('drops a connection that sends a request without saying hello', async () => {

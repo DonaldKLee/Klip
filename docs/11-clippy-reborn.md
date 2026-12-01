@@ -50,7 +50,7 @@ Each moment is a built-in routine ([10, section 14](10-proactive-mode-lld.md#14-
 
 | Moment | Local signal | The tip says | A tap does | Status |
 |---|---|---|---|---|
-| An agent you started is done, and you're away | Agent "stop" signal and 2 minutes idle | "Claude Code is done. Want ideas for what's next?" | Look: suggests three next steps from the screen | Built |
+| An agent you started is done | Agent "stop" signal, shown at the next pause, every time | "Claude Code finished. Want ideas for what's next?" | Look: suggests three next steps from the screen | Built |
 | Long focus streak | 50 minutes focused | "50 minutes straight. Stretch?" | Nothing to do: a nudge only | Built |
 | Doomscrolling | 10 minutes on a distracting site, no agent working | "You've been on there a while." | Nothing to do: a nudge only | Built |
 | Meeting soon | Calendar event in 3 minutes (if the calendar is on) | "Your next meeting starts in 3 minutes." | Join: opens the video link | Built |

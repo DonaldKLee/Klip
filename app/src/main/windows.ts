@@ -12,6 +12,7 @@
  */
 
 import { PANEL_OPACITY_SCANNING } from '@shared/scan'
+import { hideOnBlur } from '@shared/quickbar-blur'
 import { join } from 'node:path'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { dockHome, dockSideAt, peekArea, peekEdgeAt, peekHome, type Dock, type Peek } from '@shared/ghosts'
@@ -82,6 +83,8 @@ export class Windows {
   /** Where the user dragged the quick bar, if they did. */
   private quickMoved: { x: number; y: number } | null = null
   private quickDragging = false
+  /** True while a ghost holds the desktop. The quick bar stays open then (quickbar-during-possession). */
+  private desktopHeld = false
   /** Overlays (by webContents id) whose pointer is over a ghost or its bubble. */
   private interactive = new Set<number>()
   private forceClickThrough = false
@@ -277,8 +280,12 @@ export class Windows {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     // Same as the other windows: Klip stays out of screenshots, including Glance's.
     win.setContentProtection(true)
-    // Like Spotlight: clicking anywhere else puts it away.
-    win.on('blur', () => win.hide())
+    // Like Spotlight: clicking anywhere else puts it away. While a ghost holds the desktop the
+    // bar stays open instead, so the user can add a next step while watching it work (the ghost
+    // bringing its target app forward would otherwise blur and dismiss the bar).
+    win.on('blur', () => {
+      if (hideOnBlur(this.desktopHeld)) win.hide()
+    })
     win.on('hide', () => this.onQuickBarHide?.())
     // will-move fires only for the user's own drags, never for setPosition or setBounds.
     win.on('will-move', () => {
@@ -321,6 +328,17 @@ export class Windows {
 
   hideQuickBar(): void {
     if (this.quickBar?.isVisible()) this.quickBar.hide()
+  }
+
+  /**
+   * Called when a ghost takes or releases the desktop. While held, the quick bar stays open on
+   * blur (R1). On release, a bar the user already clicked away from goes away, so releasing the
+   * desktop returns it to normal Spotlight-style dismissal.
+   */
+  setDesktopHeld(held: boolean): void {
+    this.desktopHeld = held
+    const win = this.quickBar
+    if (!held && win && !win.isDestroyed() && win.isVisible() && !win.isFocused()) win.hide()
   }
 
   /** The lowest the quick bar's bottom edge may go on the display it is on. */

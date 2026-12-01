@@ -197,6 +197,7 @@ class FakeBridge:
         self.progress_events: list[tuple] = []
         self.plans: list[dict] = []
         self.doodles: list[dict | None] = []
+        self.images: list[tuple[str, str]] = []
         self._abort = threading.Event()
 
     def ensure_connected(self):
@@ -222,6 +223,9 @@ class FakeBridge:
 
     def progress(self, request_id, phase, data=None):
         self.progress_events.append((request_id, phase, data))
+
+    def image(self, request_id, jpeg_b64):
+        self.images.append((request_id, jpeg_b64))
 
     def result(self, request_id, ok, summary, error=None):
         self.results.append((request_id, ok, summary, error))

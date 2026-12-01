@@ -21,6 +21,15 @@ export function screenOfferInstruction(): string {
   return `(macOS hasn’t let Klip see or use the screen yet, so the desktop tools will fail. Answer what you can without them. If the request needs the screen, do not just say you can’t see it: say in one short sentence that Klip needs permission to see the screen, and end your reply with the exact line ${REMOTE_MARKER} so Klip can offer a button that asks macOS and then runs the task.)\n`
 }
 
+/**
+ * The sentence added to a tapped glance. A glance only looks, so after it suggests what to do next
+ * it must not do it. If a sensible next step needs clicking, typing, scrolling or opening an app, it
+ * ends with the marker so Klip can offer one button that turns Remote control on and runs that step.
+ */
+export function glanceOfferInstruction(): string {
+  return `(You can only look right now. After you suggest the next step, if that step needs clicking, typing, scrolling or opening an app, do not do it and do not hand the user a list to do by hand. Name the one next step in a short sentence and end your reply with the exact line ${REMOTE_MARKER} so Klip can offer a button that turns Remote control on and does it. If the next step is only something the user reads or decides, do not add the line.)\n`
+}
+
 /** The offer button's words: what the user's one click turns on. */
 export function offerLabel(remoteOff: boolean, screenMissing: boolean): string {
   if (remoteOff) return 'Turn on Remote control and do it'

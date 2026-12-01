@@ -149,7 +149,7 @@ const api: KiroGoApi = {
   hideQuickBar: () => ipcRenderer.send(CH.hideQuickBar),
   resizeQuickBar: (height) => ipcRenderer.send(CH.resizeQuickBar, height),
   openPanel: (id) => ipcRenderer.invoke(CH.openPanel, id),
-  onQuickBarShown: (listener) => subscribe<{ listen: boolean }>(CH.quickBarShown, listener),
+  onQuickBarShown: (listener) => subscribe<{ listen: boolean; fresh?: boolean }>(CH.quickBarShown, listener),
   setOverlayInteractive: (interactive) => ipcRenderer.send(CH.overlayInteractive, interactive),
   dockGhosts: (x, y) => ipcRenderer.send(CH.dockGhosts, x, y),
 }

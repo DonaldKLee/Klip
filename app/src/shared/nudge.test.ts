@@ -1,8 +1,8 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_RECIPES, attentionOf, signalOf } from './builtin-recipes'
-import { DEFAULT_PROACTIVE, EMPTY_COUNTERS, HEALTH_PER_DAY, HOLD_MS, allowNudge, healthToday, usesHealthBudget, parseCounters, parseProactiveSettings, pauseGate, studyActive, recordOutcome, shownToday, signalRank, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
-import { parseSignal } from './signals'
+import { AGENT_HOLD_MS, DEFAULT_PROACTIVE, EMPTY_COUNTERS, HEALTH_PER_DAY, HOLD_MS, allowNudge, healthToday, usesHealthBudget, parseCounters, parseProactiveSettings, pauseGate, studyActive, recordOutcome, shownToday, signalRank, tipCount, type DurableCounters, type LedgerEntry, type NudgeContext, type ProactiveSettings } from './nudge'
+import { MAX_SIGNAL_AGE_S, parseSignal } from './signals'
 import { isWipeEvent, wipeReasonFor, type SystemEvent } from './privacy'
 import { EMPTY_PREFS, recordReaction } from './prefs-memory'
 import { showsBubble, type Recipe, type SignalClass } from './recipes'
@@ -278,7 +278,7 @@ describe('built-in routines', () => {
     for (const r of BUILTIN_RECIPES) {
       for (const s of says(r)) {
         expect(s.text.split(/\s+/).length).toBeLessThanOrEqual(12)
-        expect(s.text).not.toMatch(/\{(?!agent\}|nextEventIn\}|from\}|to\}|rounds\}|minutes\}|shortcut\}|app\}|working\}|count\}|site\})/)
+        expect(s.text).not.toMatch(/\{(?!agent\}|nextEventIn\}|from\}|to\}|rounds\}|minutes\}|shortcut\}|app\}|working\}|count\}|site\}|error\})/)
       }
     }
   })
@@ -305,13 +305,14 @@ describe('agent signals', () => {
         if (r.ok) {
           expect(t.length).toBeLessThanOrEqual(512)
           expect(['claude', 'codex']).toContain(r.value.agent)
-          expect(r.value.at).toBeGreaterThanOrEqual(940)
+          expect(r.value.at).toBeGreaterThanOrEqual(1000 - MAX_SIGNAL_AGE_S)
         }
       }),
     )
     const good = { v: 1, agent: 'claude', event: 'stop', pid: 42, at: 1000 }
     expect(parseSignal(JSON.stringify(good), 1000).ok).toBe(true)
-    expect(parseSignal(JSON.stringify({ ...good, at: 900 }), 1000).ok).toBe(false)
+    expect(parseSignal(JSON.stringify({ ...good, at: 900 }), 1000).ok).toBe(true)
+    expect(parseSignal(JSON.stringify({ ...good, at: 1000 - MAX_SIGNAL_AGE_S - 1 }), 1000).ok).toBe(false)
     expect(parseSignal(JSON.stringify({ ...good, prompt: 'hi' }), 1000).ok).toBe(false)
     expect(parseSignal(JSON.stringify({ ...good, event: 'tool' }), 1000).ok).toBe(false)
   })
@@ -465,5 +466,48 @@ describe('Doomscroll on a feed, and sites of your own (D76)', () => {
       ],
     }).rules
     expect(rules).toEqual([{ bundleId: 'com.google.Chrome', domain: 'news.ycombinator.com', category: 'distracting' }])
+  })
+})
+
+describe('agent facts from the user’s own agents (agent-signal-reliability)', () => {
+  const done = BUILTIN_RECIPES.find((r) => r.id === 'builtin-agent-finished')!
+  const ctx: NudgeContext = { now: 3_600_000, localDate: '2026-11-02', localMinutes: 600, state: 'focused', fullScreen: false, desktopHeld: false, helperBusy: false, bubbleShowing: false, inCall: false, graceUntil: 0 }
+  const spent: DurableCounters = { date: '2026-11-02', shown: 99, health: 0 }
+  const justShown: LedgerEntry[] = [{ at: ctx.now - 60_000, recipeId: done.id, trigger: 'agent', outcome: 'shown' }]
+
+  it('a stop from Claude Code shows over budget, in cooldown, and with no screen sample (bug condition)', () => {
+    const agent = { ...ctx, agentSignal: true }
+    expect(allowNudge(done, [], spent, EMPTY_PREFS, settings, agent).ok).toBe(true)
+    expect(allowNudge(done, justShown, EMPTY_COUNTERS, EMPTY_PREFS, settings, agent).ok).toBe(true)
+    expect(allowNudge(done, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...agent, state: 'unknown' }).ok).toBe(true)
+  })
+
+  it('a Klip helper finishing keeps the budget and the cooldown (preservation)', () => {
+    expect(allowNudge(done, [], spent, EMPTY_PREFS, settings, ctx)).toEqual({ ok: false, why: 'budget' })
+    expect(allowNudge(done, justShown, EMPTY_COUNTERS, EMPTY_PREFS, settings, ctx)).toEqual({ ok: false, why: 'cooldown' })
+  })
+
+  it('the hard rules still hold for an agent fact', () => {
+    const agent = { ...ctx, agentSignal: true }
+    expect(allowNudge(done, [], EMPTY_COUNTERS, EMPTY_PREFS, { ...settings, pausedUntil: ctx.now + 1 }, agent)).toEqual({ ok: false, why: 'paused' })
+    expect(allowNudge(done, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...agent, studyTitle: true })).toEqual({ ok: false, why: 'study' })
+    expect(allowNudge(done, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...agent, state: 'meeting' })).toEqual({ ok: false, why: 'meeting' })
+    expect(allowNudge(done, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...agent, bubbleShowing: true })).toEqual({ ok: false, why: 'busy' })
+  })
+
+  it('agentSignal changes nothing for a guess or a wellbeing routine', () => {
+    fc.assert(
+      fc.property(fc.nat({ max: guesses.length - 1 }), ctxArb, (i, c) => {
+        const r = guesses[i]!
+        expect(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, { ...c, agentSignal: true })).toEqual(allowNudge(r, [], EMPTY_COUNTERS, EMPTY_PREFS, settings, c))
+      }),
+    )
+  })
+
+  it('a held agent fact waits ten minutes, not two', () => {
+    const typing = { keyIdleS: 0, idleS: 0, now: HOLD_MS + 1, watching: false }
+    expect(pauseGate(0, 'fact', typing)).toBe('drop')
+    expect(pauseGate(0, 'fact', typing, AGENT_HOLD_MS)).toBe('hold')
+    expect(pauseGate(0, 'fact', { ...typing, now: AGENT_HOLD_MS }, AGENT_HOLD_MS)).toBe('drop')
   })
 })

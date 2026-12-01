@@ -507,6 +507,8 @@ describe('proactive service', () => {
     expect(h.service.view().state).toBe(state)
     expect(h.sensors.on).toBe(true)
     h.service.togglePause()
+    // A later stop: the same one within 10 s is a duplicate (agent-signal-reliability).
+    h.advance(11_000)
     h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
     expect(h.service.view().nudge).not.toBeNull()
   })
@@ -751,7 +753,7 @@ describe('proactive phases B to D', () => {
     h.work(1, { keyIdleS: 200 })
     h.service.onSignal({ agent: 'claude', event: 'stop', pid: 77, at: 0 })
     const n = h.service.view().nudge!
-    expect(n.text).toBe('Claude Code is done. Want ideas for what’s next?')
+    expect(n.text).toBe('Claude Code finished. Want ideas for what’s next?')
     expect(n.choices).toEqual(['Look at my screen'])
     h.service.choose(n.id, 0)
     expect(o.started).toEqual([{ display: expect.stringContaining('Suggest 3 next steps'), glance: true }])
@@ -1672,5 +1674,157 @@ describe('catch up on messages (D83) and study help (D84)', () => {
     h.service.choose(n!.id, 0)
     expect(o.started[0]).toMatchObject({ glance: true })
     expect(o.started[0]!.display).toMatch(/do not write the answers/i)
+  })
+})
+
+describe('agent signals arrive every time (agent-signal-reliability)', () => {
+  const stop = (h: ReturnType<typeof harness>, pid: number) => h.service.onSignal({ agent: 'claude', event: 'stop', pid, at: 0 })
+
+  it('a stop while you type shows at the next pause, even after two minutes of typing (bug condition)', () => {
+    const idle = { value: 1 }
+    const h = harness(new MemoryStore(), { idleS: idle })
+    h.turnOn()
+    h.work(1, { app: CHROME, keyIdleS: 1 })
+    stop(h, 77)
+    h.work(3, { app: CHROME, keyIdleS: 1 })
+    expect(h.service.view().nudge).toBeNull()
+    idle.value = 10
+    h.untilNudge(1, { app: CHROME, keyIdleS: 10 })
+    expect(h.service.view().nudge?.text).toBe('Claude Code finished. Want ideas for what’s next?')
+  })
+
+  it('two sessions finishing a minute apart both show (bug condition: no 15-minute cooldown)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    stop(h, 77)
+    const first = h.service.view().nudge!
+    expect(first.text).toContain('Claude Code finished')
+    h.service.dismiss(first.id, 'later')
+    h.work(1, { keyIdleS: 200 })
+    stop(h, 78)
+    expect(h.service.view().nudge?.text).toContain('Claude Code finished')
+  })
+
+  it('the same stop twice within 10 s is one event', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    stop(h, 77)
+    const first = h.service.view().nudge!
+    h.service.dismiss(first.id, 'later')
+    h.advance(3000)
+    stop(h, 77)
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('a stop while another bubble shows waits for it, instead of being dropped', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    h.service.previewNudge('Something else')
+    stop(h, 77)
+    expect(h.service.view().nudge?.text).toBe('Something else')
+    h.service.dismiss(h.service.view().nudge!.id, 'later')
+    h.work(0.2, { keyIdleS: 200 })
+    expect(h.service.view().nudge?.text).toContain('Claude Code finished')
+  })
+
+  it('a stop with no screen sample yet still shows', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    stop(h, 77)
+    expect(h.service.view().nudge?.text).toContain('Claude Code finished')
+  })
+
+  it('a waiting agent shows its dot every time, with no cooldown', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 10 } })
+    h.turnOn()
+    h.work(1, { app: CHROME })
+    const cues = () => h.service.view().recent.filter((r) => r.text === 'Claude Code needs you.').length
+    h.service.onSignal({ agent: 'claude', event: 'waiting', pid: 41, at: 0 })
+    expect(cues()).toBe(1)
+    h.service.onSignal({ agent: 'claude', event: 'working', pid: 41, at: 0 })
+    h.work(0.5, { app: CHROME })
+    // Again a minute later: the 5-minute cooldown used to swallow this one.
+    h.service.onSignal({ agent: 'claude', event: 'waiting', pid: 41, at: 0 })
+    expect(cues()).toBe(2)
+  })
+})
+
+describe('saying no never opens the chat (nudge-dismiss-opens-chat)', () => {
+  it('a click on the helper right after an answer is part of that answer', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+    h.turnOn()
+    h.work(1, { keyIdleS: 200 })
+    h.service.previewNudge('Want a hand?')
+    expect(h.service.justAnswered(HELPER)).toBe(false)
+    h.service.dismiss(h.service.view().nudge!.id, 'later')
+    expect(h.service.justAnswered(HELPER)).toBe(true)
+    expect(h.service.justAnswered('someone-else')).toBe(false)
+    h.advance(800)
+    expect(h.service.justAnswered(HELPER)).toBe(false)
+  })
+
+  it('every kind of answer counts', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('later', 'less', 'never', 'choose'), (how) => {
+        const h = harness(new MemoryStore(), { idleS: { value: 200 } })
+        h.turnOn()
+        h.service.previewNudge('Want a hand?')
+        const id = h.service.view().nudge!.id
+        if (how === 'choose') h.service.choose(id, 0)
+        else h.service.dismiss(id, how)
+        return h.service.justAnswered(HELPER)
+      }),
+      { numRuns: 8 },
+    )
+  })
+})
+
+describe('error tips say which error, or nothing (error-nudge-names-the-error)', () => {
+  const offline = () => ({ available: true, started: [] as { display: string; glance: boolean }[], wiped: 0, messages: {} })
+  const allGroups = (h: ReturnType<typeof harness>) => h.service.setSettings({ groups: Object.fromEntries(Object.keys(h.service.view().settings.groups).map((k) => [k, true])) as never })
+
+  it('a page that is only about errors shows no bubble (bug condition)', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 }, offRecord: offline() as never })
+    h.turnOn()
+    allGroups(h)
+    h.service.setRecipeEnabled('builtin-explain-error', true)
+    h.work(1, { app: CHROME, keyIdleS: 200 })
+    h.untilNudge(1, { app: CHROME, keyIdleS: 200, title: 'Error handling in JavaScript – MDN Web Docs' })
+    expect(h.service.view().nudge).toBeNull()
+  })
+
+  it('a 404 page names the 404, and never the title', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 }, offRecord: offline() as never })
+    h.turnOn()
+    allGroups(h)
+    h.service.setRecipeEnabled('builtin-explain-error', true)
+    h.work(1, { app: CHROME, keyIdleS: 200 })
+    h.untilNudge(1, { app: CHROME, keyIdleS: 200, title: 'Error 404 (Not Found) – acme-internal.dev' })
+    const n = h.service.view().nudge
+    expect(n?.text).toBe('This page shows a page not found (404) error. Want it explained?')
+    expect(n?.text).not.toContain('acme')
+  })
+
+  it('a copied TypeError says so; a copied line Klip can’t name shows nothing', () => {
+    const h = harness(new MemoryStore(), { idleS: { value: 200 }, offRecord: offline() as never })
+    h.turnOn()
+    h.service.setSettings({ groups: { ...h.service.view().settings.groups, clipboard: true } })
+    h.work(1, { keyIdleS: 200 })
+    h.untilNudge(1, { keyIdleS: 200, clip: { kind: 'error', text: 'something failed somewhere' } })
+    expect(h.service.view().nudge).toBeNull()
+    h.work(11, { keyIdleS: 200 })
+    h.untilNudge(1, { keyIdleS: 200, clip: { kind: 'error', text: "TypeError: Cannot read properties of undefined (reading 'x')" } })
+    expect(h.service.view().nudge?.text).toBe('You copied a TypeError. Want it explained?')
+  })
+
+  it('a stored copy of the old words takes the new ones and keeps its switch (preservation)', () => {
+    const store = new MemoryStore()
+    store.bodies = [{ ...BUILTIN_RECIPES.find((r) => r.id === 'builtin-explain-error')!, enabled: true, steps: [{ do: 'say', text: 'That looks like an error. Want it explained?' }] }]
+    const r = harness(store).service.view().recipes.find((x) => x.recipe.id === 'builtin-explain-error')!.recipe
+    expect(r.enabled).toBe(true)
+    expect(JSON.stringify(r.steps)).toContain('{error}')
   })
 })

@@ -133,6 +133,16 @@ export class Store {
         COMMIT;
       `)
     }
+    // v8: whether a system line records an image sent to the AI app (sent-image-preview). A flag only:
+    // the image itself is never stored, so after a restart the line says it was deleted when Klip quit.
+    if (Number((this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string }).value) < 8) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE messages ADD COLUMN sent_image INTEGER;
+        UPDATE meta SET value = '8' WHERE key = 'schema_version';
+        COMMIT;
+      `)
+    }
   }
 
   /** Stored routines as raw JSON; the caller checks each with parseRecipe and skips bad rows. */
@@ -206,15 +216,15 @@ export class Store {
 
   messages(chatId: string): ChatMessage[] {
     const rows = this.db
-      .prepare(`SELECT id, role, text, at, files, note, receipt FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
-      .all(chatId, KEEP) as unknown as Array<ChatMessage & { files: string | null; note: string | null; receipt: string | null }>
-    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files), ...noteOf(r.note), ...receiptOf(r.receipt) }))
+      .prepare(`SELECT id, role, text, at, files, note, receipt, sent_image FROM (SELECT * FROM messages WHERE chat_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at ASC`)
+      .all(chatId, KEEP) as unknown as Array<Omit<ChatMessage, 'sentImage'> & { files: string | null; note: string | null; receipt: string | null; sent_image: number | null }>
+    return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: Number(r.at), ...filesOf(r.files), ...noteOf(r.note), ...receiptOf(r.receipt), ...(r.sent_image ? { sentImage: { state: 'gone' as const, why: 'quit' as const } } : {}) }))
   }
 
   saveMessage(chatId: string, m: ChatMessage): void {
     this.db
-      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files, note, receipt) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
-      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null, m.note ? JSON.stringify(m.note) : null, m.receipt ? JSON.stringify(m.receipt) : null)
+      .prepare(`INSERT INTO messages (id, chat_id, role, text, at, files, note, receipt, sent_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text`)
+      .run(m.id, chatId, m.role, m.text, m.at, m.files?.length ? JSON.stringify(m.files) : null, m.note ? JSON.stringify(m.note) : null, m.receipt ? JSON.stringify(m.receipt) : null, m.sentImage ? 1 : null)
   }
 
   clearMessages(chatId: string): void {

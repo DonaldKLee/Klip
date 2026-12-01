@@ -11,6 +11,7 @@ No code path synthesizes input without an `allow` from step 2.
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from .core.placement import note as placement_note
 from .core import marks as marking
 from .core import plan as planning
 from .core.progress import ACTING_KINDS, Progress
+from .core.thumbnail import thumbnail
 from .core.snapshot import AppInfo, MAX_ELEMENTS, RawElement, SnapshotStore, build_elements, view_fingerprint
 from .macos.interface import Desktop
 
@@ -258,6 +260,17 @@ class Actuator:
             pretty = {"accessibility": "Accessibility", "screenRecording": "Screen Recording"}[name]
             raise ToolError(ErrorCode.PERMISSION_MISSING, f"macOS {pretty} permission is not granted to Klip")
 
+    def _show_sent(self, rid: str, jpeg: bytes | None) -> None:
+        """Best effort, after the result already went: nothing here may fail the look."""
+        if not jpeg:
+            return
+        try:
+            small = thumbnail(jpeg)
+            if small is not None:
+                self.bridge.image(rid, base64.b64encode(small).decode("ascii"))
+        except Exception:  # noqa: BLE001 - a copy for display only; the agent already has its image
+            pass
+
     # ---- tools ------------------------------------------------------------------
 
     def observe(self, include_screenshot: bool = True) -> Observation:
@@ -284,6 +297,8 @@ class Actuator:
             self._dwell(started)
 
         self._run(rid, work, "observed the screen")
+        # The user sees what left their Mac: a small copy of this exact image goes to Klip's chat.
+        self._show_sent(rid, jpeg)
         elements = build_elements(raw, display, image)
         snap = self.snapshots.add(display, image, app, elements)
         if app is not None:

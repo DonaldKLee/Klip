@@ -25,7 +25,8 @@ import type { ActivityItem, AppSnapshot, BackendId, ChatMessage, Labs, Permissio
 import { parseModelChoice, resolveModel } from '@shared/models'
 import { effectiveModeForTask, isApprovalMode, type ApprovalMode } from '@shared/policy'
 import { retryMessageId } from '@shared/retry'
-import { extractRemoteOffer, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from '@shared/remote-offer'
+import { extractRemoteOffer, glanceOfferInstruction, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from '@shared/remote-offer'
+import { GLANCE_RUN_PREFIX } from '@shared/routine-run'
 import { buildSnapshot } from './snapshot-builder'
 import { withTails, withoutUnchanged, type SentChats, type SentParts } from '@shared/message-tail'
 import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
@@ -69,6 +70,7 @@ import { Store, type ChatRecord } from './store'
 import { ModelCatalogs } from './models'
 import { AgentHooks, type HookAgent } from './proactive/hooks'
 import { OffRecordChats } from './proactive/off-record'
+import { SentImages } from './sent-images'
 import { RoutineFiles, realRoutineFs } from './routine-files'
 import { ActionFiles } from './action-files'
 import { scheduleAction } from './schedule-it'
@@ -242,6 +244,8 @@ export class Controller {
   /** Habit memory (D68): off until the user accepts its pact. Only panel IPC reaches it. */
   readonly habits: HabitService
   private offRecord: OffRecordChats
+  /** Copies of images sent to AI apps, memory only, 30 minutes each (sent-image-preview). */
+  private readonly sentImages = new SentImages({ now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }, () => this.emit())
   private routineFiles: RoutineFiles
   /** Saved actions run with Run now (docs/17-actions.md). Only the user's clicks reach these. */
   private actionFiles: ActionFiles
@@ -304,6 +308,7 @@ export class Controller {
         looked: (sessionId) => {
           if (this.chatAfterLook.delete(sessionId)) this.openPanel(sessionId)
         },
+        sentImage: (s, task, jpeg) => this.showSentImage(s, task, jpeg),
       },
       this.store.activity(),
     )
@@ -371,6 +376,7 @@ export class Controller {
       onRequest: (sid, msg) => this.gate.onRequest(sid, msg),
       onProgress: (sid, msg) => this.gate.onProgress(sid, msg),
       onResult: (sid, msg) => this.gate.onResult(sid, msg),
+      onImage: (sid, msg) => this.gate.onImage(sid, msg),
       onPlan: (sid, plan) => {
         const t = this.sessions.get(sid)?.task
         if (!t) return
@@ -448,6 +454,7 @@ export class Controller {
     this.offRecord = new OffRecordChats(join(data, 'proactive-tmp'), makeBackend)
     this.recipeCards = new RecipeCards(() => this.emit())
     this.agentHooks = new AgentHooks(homedir(), join(data, 'bin', 'kirogo-signal'))
+    if (this.agentHooks.repairScript()) warn('signal_script_repaired')
     this.hookStatus = { claude: this.agentHooks.status('claude'), codex: this.agentHooks.status('codex') }
     const steps = new StepRunner(realEffects(shell, homedir()))
     this.routineFiles = new RoutineFiles(join(data, 'routines'), this.store, realRoutineFs, () => Date.now(), () => this.emit())
@@ -492,10 +499,15 @@ export class Controller {
         },
         start: (id, display, prompt, opts) => this.startProactiveTask(id, display, prompt, opts),
         all: () => this.offRecord.all(),
-        wipe: () => this.offRecord.wipe(),
+        wipe: () => {
+          this.glanceTakeover.clear()
+          this.offRecord.wipe()
+          // "Wipe now" also lets go of every copy of the screen Klip kept (sent-image-preview).
+          this.sentImages.wipe()
+        },
       },
       details: {
-        open: () => this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false })),
+        open: () => this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false, fresh: false })),
         close: () => this.hideQuickBar(),
       },
       shortcuts: () => this.shortcuts,
@@ -626,6 +638,7 @@ export class Controller {
     if (s.task && chatId === s.chatId) return
     const next = chatAfterDelete(s.chats, chatId, s.chatId)
     this.store.deleteChat(chatId)
+    this.sentImages.dropChat(chatId)
     s.chats = s.chats.filter((c) => c.id !== chatId)
     if (s.backendChat === chatId) s.backendChat = null
     if (next) {
@@ -747,6 +760,7 @@ export class Controller {
     this.releaseDesktop(id)
     s.dispose()
     this.bridge.revoke(id)
+    for (const chat of s.chats) this.sentImages.dropChat(chat.id)
     this.store.deleteChatsOf(id)
     const wasMain = this.main() === s
     this.sessions.delete(id)
@@ -796,6 +810,8 @@ export class Controller {
   /** Clicking a ghost on the desktop: show its chat, or hide the panel if it is already showing. */
   openGhost(id: unknown): void {
     if (typeof id !== 'string' || !this.sessions.has(id)) return
+    // Saying no to a bubble never opens the chat: a click that lands on the helper right after it is part of that answer.
+    if (this.proactive.justAnswered(id)) return
     this.sessions.get(id)?.touch()
     // The same click arriving twice must not open the chat and then close it.
     if (this.windows.panelJustShown() && this.selectedId === id) return
@@ -915,6 +931,11 @@ export class Controller {
       jobs: this.crew.list(),
       activity: this.activity,
       allowOffers: this.gate.offers,
+      sentImage: (id) => {
+        // Klip may no longer see the screen: what it kept of the screen goes too.
+        if (this.sentImages.size() > 0 && !this.screenAllowed()) this.sentImages.wipe()
+        return this.sentImages.view(id)
+      },
       holder: this.lease.holder,
       peekSpot: (slot) => this.windows.peekSpot(this.peek, slot),
       peekEdge: this.peek.edge,
@@ -1055,6 +1076,21 @@ export class Controller {
 
   private isReady(): boolean {
     return this.setupWatch.isReady()
+  }
+
+  /**
+   * A look sent an image to the AI app: say so in the chat, with a copy the user can see for
+   * 30 minutes (sent-image-preview). Off the record keeps nothing; a model on this Mac sent nothing off it.
+   */
+  private showSentImage(s: Session, task: Task, jpeg: string): void {
+    const app = task.local && task.localModel ? `${task.localModel} on this Mac` : (this.setup.backends.find((b) => b.id === s.backendId)?.name ?? 'your AI app')
+    if (task.offRecord) {
+      this.addMessage(s, 'system', `Sent an image of the screen to ${app}.`, randomUUID(), [], { sentImage: { state: 'gone', why: 'off_record' } })
+      return
+    }
+    const m = this.addMessage(s, 'system', `Sent an image of the screen to ${app}.`, randomUUID(), [], { sentImage: { state: 'gone', why: 'quit' } })
+    this.sentImages.put(m.id, s.chatId, jpeg)
+    this.emit()
   }
 
   /** macOS lets helpers see and use the screen. Chat works without it. */
@@ -1278,6 +1314,9 @@ export class Controller {
     if (q && !q.late && s.task && attachments.length === 0) return void this.answerQuestion(s.id, q.id, null, text)
     // A question the agent stopped waiting for: a new message takes its place.
     if (q?.late) s.questions.cancel(true)
+    // The first message after the quick bar opened is a new question: it gets a new chat with no earlier context.
+    // While a task runs it waits, and makes that chat when it is dequeued (quick-bar-fresh-chat).
+    if (o.fresh === true && !s.task) this.newChat(s.id)
     // Sent while it works: a next step, started when this task ends.
     if (s.task) {
       if (s.queued.length < MAX_QUEUED) s.queued.push({ text, options: rawOptions })
@@ -1316,8 +1355,8 @@ export class Controller {
       const started = this.startTask(
         s,
         `About my screen: ${text}`,
-        `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
-        { glance: true },
+        `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Don’t say there’s an error or a problem unless you can quote it from the screen. Glance only looks: do not click, type, scroll, open apps or hand out work.\n\nQuestion: ${text}`,
+        { glance: true, autoGlance: o.autoGlance === true },
       )
       if (!started) this.chatAfterLook.delete(s.id)
       return
@@ -1335,7 +1374,7 @@ export class Controller {
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; autoGlance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1386,6 +1425,9 @@ export class Controller {
       aborted: false,
       crew: kind.crew === true,
       glance: kind.glance === true,
+      ...(kind.glance === true && kind.autoGlance === true ? { autoGlance: true } : {}),
+      // A tapped glance keeps the question it was asked, so "take over" can re-run it on the record with acting on.
+      ...(kind.glance === true && off && display.startsWith(GLANCE_RUN_PREFIX) ? { glanceQuestion: display.slice(GLANCE_RUN_PREFIX.length).replace(/\s*\([^)]*\)\s*$/, '').trim() } : {}),
       breakdown: kind.breakdown === true,
       delegated: 0,
       approved: 0,
@@ -1417,7 +1459,10 @@ export class Controller {
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
     // The Remote control offer covers the screen too: when only the permission is missing, the agent asks for it the same way.
     const noScreen = this.screenAllowed() ? '' : screenOfferInstruction()
-    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance && !task.breakdown ? `(Remote control is off: you can look with observe_screen and read_page, and use point_at to show the user a control with a short caption so they can click it themselves. Klip blocks every click, keystroke, scroll and app launch for you.)\n${remoteOfferInstruction()}` : ''}${noScreen}`
+    // A tapped glance only looks, but after it suggests next steps it may offer to carry one out:
+    // it ends with the marker, and the user's own click turns Remote control on and runs the step (D61).
+    const glanceOffer = task.glance === true && off && this.screenAllowed() ? glanceOfferInstruction() : ''
+    const preamble = `${renamed}${rolePrompt(s.record.role ?? '')}${personalityPrompt(personality)}${s.record.lookOnly && !task.glance && !task.breakdown ? `(Remote control is off: you can look with observe_screen and read_page, and use point_at to show the user a control with a short caption so they can click it themselves. Klip blocks every click, keystroke, scroll and app launch for you.)\n${remoteOfferInstruction()}` : ''}${noScreen}${glanceOffer}`
     // Attachments the user added are listed before the message, with their on-disk paths.
     // A plain task may use the user's skills. "/name …" at the start calls one: the call goes
     // first so the CLI reads it as a command, and the rest of the message follows.
@@ -1487,6 +1532,20 @@ export class Controller {
       if (lastGhost && last === lastGhost) {
         const r = extractRemoteOffer(lastGhost.text)
         if (r.offer) s.messages = s.messages.map((m) => (m.id === lastGhost.id ? { ...m, text: r.text, offerRemote: true } : m))
+      }
+    }
+    // A tapped glance ends its own incognito reply with the marker when the next step needs acting:
+    // strip it, and offer the take-over button inside the glance's screen (agent-finished-glance-is-fresh).
+    if (off && task.glance === true && !task.aborted && result.outcome === 'ok') {
+      const msgs = this.offRecord.messages(s.id)
+      const lastGhost = [...msgs].reverse().find((m) => m.role === 'ghost')
+      if (lastGhost && msgs.at(-1) === lastGhost) {
+        const r = extractRemoteOffer(lastGhost.text)
+        if (r.offer) {
+          this.offRecord.put(s.id, { ...lastGhost, text: r.text, offerRemote: true })
+          // Remember the question so the take-over button re-runs it on the record, acting this time.
+          if (task.glanceQuestion) this.glanceTakeover.set(s.id, task.glanceQuestion)
+        } else this.glanceTakeover.delete(s.id)
       }
     }
     // Save the CLI's own id for this chat's conversation, so it resumes after a switch or a restart. Never for off-the-record tasks.
@@ -1707,8 +1766,23 @@ export class Controller {
    */
   async enableRemoteAndContinue(sessionId: unknown): Promise<void> {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
-    const id = s ? offerMessageId(s.messages) : null
-    if (!s || s.task || !s.lastSend || !id) return
+    if (!s || s.task) return
+    // A tapped glance's take-over: turn Remote control on and re-run its question on the record, acting this time.
+    const takeover = this.glanceTakeover.get(s.id)
+    if (takeover) {
+      this.glanceTakeover.delete(s.id)
+      await this.enableRemoteControl(s.id)
+      if (!this.screenAllowed()) {
+        this.addMessage(s, 'system', 'Remote control is on. Allow Klip under Accessibility, then Screen Recording, in System Settings.', randomUUID(), [], { retry: true })
+        return
+      }
+      this.emit()
+      // On the record, with Remote control on: look again, then carry out the next step it suggested, under the usual approvals.
+      this.sendPrompt(s.id, `Look at the screen, then do the next step for this: ${takeover}. Show me what you're about to do and ask before anything you can't undo.`, {})
+      return
+    }
+    const id = offerMessageId(s.messages)
+    if (!s.lastSend || !id) return
     s.messages = s.messages.map((m) => (m.id === id ? { ...m, offerRemote: false } : m))
     await this.enableRemoteControl(s.id)
     if (this.screenAllowed()) {
@@ -1968,6 +2042,7 @@ export class Controller {
     if (!s || s.task) return
     s.questions.cancel(true)
     this.store.clearMessages(s.chatId)
+    this.sentImages.dropChat(s.chatId)
     s.messages = []
     s.backend?.reset()
     s.backendChat = null
@@ -1983,6 +2058,7 @@ export class Controller {
     const r = this.lease.take(s.id, () => this.onEscape())
     if (!r.ok) return false
     if (r.changed) this.emit()
+    this.windows.setDesktopHeld(this.lease.holder !== null)
     this.noteEscape(s, r.escapeOk)
     return true
   }
@@ -2015,6 +2091,7 @@ export class Controller {
 
   private releaseDesktop(sessionId: string): void {
     if (this.lease.release(sessionId)) this.emit()
+    this.windows.setDesktopHeld(this.lease.holder !== null)
   }
 
   // ---- wardrobe & ghost position ---------------------------------------------
@@ -2141,8 +2218,7 @@ export class Controller {
     // agent that is working alone (so a running task stays in view) and reuses a chat that is
     // still empty, so opening and closing the bar never piles up blank chats. The old chat
     // stays in the agent's chat list.
-    this.newChat(this.selectedId)
-    this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: false }))
+    this.openQuickBarFresh(false)
     // The user may have allowed Klip in System Settings since the last check.
     if (!this.screenAllowed() && !this.setup.checking) void this.setupWatch.refreshPermissions()
   }
@@ -2150,7 +2226,19 @@ export class Controller {
   /** Press to talk, press again to send: the quick bar sends when the transcript is final. */
   private dictateShortcut(): void {
     if (this.windows.quickBarVisible() && this.dictationListening) this.dictation.stop('ui')
-    else this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: true }))
+    else if (this.windows.quickBarVisible()) this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen: true, fresh: false }))
+    else this.openQuickBarFresh(true)
+  }
+
+  /**
+   * Both shortcuts open the bar the same way: a new chat with the selected agent first, so a new
+   * question never carries the last one's context. newChat reuses a chat that is still empty, and
+   * leaves an agent that is working alone; the bar's first message then says `fresh`, and starts its
+   * own chat when that task ends (quick-bar-fresh-chat).
+   */
+  private openQuickBarFresh(listen: boolean): void {
+    this.newChat(this.selectedId)
+    this.windows.showQuickBar(() => this.windows.quickBar?.webContents.send(CH.quickBarShown, { listen, fresh: true }))
   }
 
   hideQuickBar(): void {
@@ -2164,6 +2252,9 @@ export class Controller {
 
   /** Quick-bar screen questions waiting to open the chat once the screen has been read. */
   private chatAfterLook = new Set<string>()
+
+  /** A finished tapped glance that offered to take over: the question to re-run on the record when the user taps the button. Memory only. */
+  private glanceTakeover = new Map<string, string>()
 
   openPanel(id: unknown): void {
     this.hideQuickBar()

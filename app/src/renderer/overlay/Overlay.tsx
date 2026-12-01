@@ -506,6 +506,9 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   const [drag, setDrag] = useState<Pos | null>(null)
   const [hovered, setHovered] = useState(false)
   const dragStart = useRef<{ pointer: Pos; origin: Pos; moved: boolean } | null>(null)
+  // A release opens the chat only after a press that started on this ghost (nudge-dismiss-opens-chat).
+  // Without it, a press on a bubble's × that ends over the ghost, or any release while it works, opened the chat.
+  const pressed = useRef(false)
 
   // At rest: no work, question, tip or drag. A resting agent tucks into its edge.
   const resting = ghost.status === 'idle' && !ghost.perch && !session.taskRunning && !session.approval && !nudge && !peeking && !drag
@@ -524,7 +527,9 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const pos = motion.current()
     onTouch()
-    if (!pos || session.taskRunning || e.button !== 0) return
+    if (e.button !== 0) return
+    pressed.current = true
+    if (!pos || session.taskRunning) return
     dragStart.current = { pointer: { x: e.clientX, y: e.clientY }, origin: pos, moved: false }
     onDragging(true)
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -542,7 +547,9 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
 
   const onPointerUp = () => {
     const d = dragStart.current
+    const wasPressed = pressed.current
     dragStart.current = null
+    pressed.current = false
     onDragging(false)
     if (d?.moved && drag) {
       // Dropped anywhere, it glides to the nearer bottom corner of that display.
@@ -551,7 +558,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
       return
     }
     setDrag(null)
-    void window.kirogo.openGhost(session.id)
+    if (wasPressed) void window.kirogo.openGhost(session.id)
   }
 
   const approval = session.approval
@@ -610,6 +617,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
               onPointerUp={onPointerUp}
               onPointerCancel={() => {
                 dragStart.current = null
+                pressed.current = false
                 onDragging(false)
                 setDrag(null)
               }}

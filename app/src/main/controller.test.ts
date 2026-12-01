@@ -610,3 +610,66 @@ describe('local models', () => {
   })
 })
 
+
+describe('an image sent to the AI app shows in the chat (sent-image-preview)', () => {
+  const look = (id: string, screenshot: boolean): Req => ({ id, action: { kind: 'observe', app: safari, screenshot } as Action })
+  const image = (id: string, data = '/9j/4AAQSkZJRg==') => (c as unknown as { gate: { onImage(s: string, m: unknown): void } }).gate.onImage(sid, { type: 'action.image', id, mime: 'image/jpeg', data })
+  const lines = () => snap().messages.filter((m) => m.sentImage)
+
+  it('an allowed image look gets one line with a copy kept for 30 minutes', async () => {
+    c.sendPrompt(sid, 'What is on my screen?', { glance: true })
+    expect((await request(look('r1', true))).decision).toBe('allow')
+    image('r1')
+    image('r1')
+    expect(lines()).toHaveLength(1)
+    expect(lines()[0]!.text).toMatch(/^Sent an image of the screen to /)
+    expect(lines()[0]!.sentImage).toMatchObject({ state: 'kept', src: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' })
+  })
+
+  it('an image for a text-only look, or a request Klip never saw, is dropped', async () => {
+    c.sendPrompt(sid, 'What is on my screen?', { glance: true })
+    await request(look('r1', false))
+    image('r1')
+    image('nope')
+    expect(lines()).toHaveLength(0)
+  })
+
+  it('a declined image look gets no copy, and neither does one after the task ends', async () => {
+    c.sendPrompt(sid, 'go')
+    const pending = request(look('a1', true))
+    await flush()
+    c.resolveApproval('a1', false)
+    expect((await pending).decision).toBe('deny')
+    image('a1')
+    expect(lines()).toHaveLength(0)
+    const second = request(look('a2', true))
+    await flush()
+    c.resolveApproval('a2', true)
+    expect((await second).decision).toBe('allow')
+    fake.turn.h.onEnd({ outcome: 'ok' })
+    image('a2')
+    expect(lines()).toHaveLength(0)
+  })
+
+  it('a glance Klip chose from the wording still asks before the first image (D70)', async () => {
+    c.sendPrompt(sid, 'what did I do wrong?', { glance: true, autoGlance: true })
+    const pending = request(look('a1', true))
+    await flush()
+    expect(snap().approval?.id).toBe('a1')
+    c.resolveApproval('a1', true)
+    expect((await pending).decision).toBe('allow')
+    // Once the user said yes, later images in the task don't ask again.
+    expect((await request(look('a2', true))).decision).toBe('allow')
+  })
+
+  it('clearing the chat lets the copy go', async () => {
+    c.sendPrompt(sid, 'What is on my screen?', { glance: true })
+    await request(look('r1', true))
+    image('r1')
+    fake.turn.h.onEnd({ outcome: 'ok' })
+    const id = lines()[0]!.id
+    c.clearHistory(sid)
+    const view = (c as unknown as { sentImages: { view(id: string): unknown } }).sentImages.view(id)
+    expect(view).toEqual({ state: 'gone', why: 'deleted' })
+  })
+})

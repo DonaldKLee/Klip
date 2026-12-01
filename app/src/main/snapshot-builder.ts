@@ -3,7 +3,7 @@
  * holds: the controller gathers those values and passes them in, and nothing here reads or
  * changes controller state.
  */
-import type { ActivityItem, AppSnapshot, SessionView } from '@shared/ipc'
+import type { ActivityItem, AppSnapshot, SentImageView, SessionView } from '@shared/ipc'
 import { MAX_GHOSTS, onDesktop } from '@shared/ghosts'
 import { liveSteps } from '@shared/steps'
 import type { Point } from '@shared/ipc'
@@ -26,6 +26,8 @@ export interface SnapshotSource {
   activity: readonly ActivityItem[]
   /** Approvals that offer "don't ask again for this task", by approval id. */
   allowOffers: ReadonlyMap<string, { label: string }>
+  /** A sent image's copy or why it's gone, by message id; null when this session never held it. */
+  sentImage?(messageId: string): SentImageView | null
   /** The ghost holding the desktop, if any. */
   holder: string | null
   /** Where the nth ghost on the desktop rests. */
@@ -70,7 +72,9 @@ export function buildSnapshot(src: SnapshotSource): AppSnapshot {
     const leading = Boolean(s.task && src.jobs.some((j) => j.leadTaskId === s.task!.id))
     const base = s.view(src.approvalMode, s.id === src.holder, src.peekSpot(0), lead ? 'helper' : leading ? 'lead' : null, lead?.name ?? null)
     const offer = base.approval ? src.allowOffers.get(base.approval.id) : undefined
-    const view: SessionView = { ...base, ...(offer && base.approval ? { approval: { ...base.approval, allowLabel: offer.label } } : {}), taskAllowed: s.task ? [...s.task.allowed].map(([key, label]) => ({ key, label })) : [] }
+    // A sent image's copy, if this session still holds it (sent-image-preview).
+    const messages = src.sentImage ? base.messages.map((m) => (m.sentImage ? { ...m, sentImage: src.sentImage!(m.id) ?? m.sentImage } : m)) : base.messages
+    const view: SessionView = { ...base, messages, ...(offer && base.approval ? { approval: { ...base.approval, allowLabel: offer.label } } : {}), taskAllowed: s.task ? [...s.task.allowed].map(([key, label]) => ({ key, label })) : [] }
     if (!s.task) return view
     const live = liveSteps(src.activity.filter((a) => a.taskId === s.task!.id))
     return { ...view, steps: live.steps, stepsMore: live.more, plan: s.task.plan ?? null }

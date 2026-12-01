@@ -103,7 +103,14 @@ export interface ChatMessage {
   retry?: boolean
   /** The agent could only look or point and the task needs more: the chat offers a button that turns Remote control on and runs it again (D61). Memory only. */
   offerRemote?: boolean
+  /**
+   * This line records an image of the screen sent to the AI app (sent-image-preview). `kept` carries a
+   * small copy held in main's memory until `until`; `gone` says why it isn't any more. The store keeps only that there was one.
+   */
+  sentImage?: SentImageView
 }
+
+export type SentImageView = { state: 'kept'; src: string; until: number } | { state: 'gone'; why: 'expired' | 'quit' | 'deleted' | 'off_record' }
 
 export interface ActivityItem {
   id: string
@@ -266,6 +273,13 @@ export interface PromptOptions {
   show?: boolean
   /** Files and images the user attached; saved into the task folder for the agent to read. */
   attachments?: Attachment[]
+  /** The first message after the quick bar opened: it starts a new chat, after the running task if there is one (quick-bar-fresh-chat). */
+  fresh?: boolean
+  /**
+   * Klip, not the user, turned this question into a glance (quick-bar-fresh-chat: it read as a question about
+   * the screen). Look-only as usual, but the first image still asks (D70): the user didn't pick About my screen.
+   */
+  autoGlance?: boolean
 }
 
 export type DictationState = 'idle' | 'starting' | 'listening' | 'finishing'
@@ -816,7 +830,8 @@ export interface KiroGoApi {
   resizeQuickBar(height: number): void
   openPanel(sessionId: string): Promise<void>
   /** Fires each time the quick bar opens; `listen` is true when opened by the dictation shortcut. */
-  onQuickBarShown(listener: (info: { listen: boolean }) => void): () => void
+  /** `fresh`: opened by a shortcut, so the first message starts a new chat (quick-bar-fresh-chat). */
+  onQuickBarShown(listener: (info: { listen: boolean; fresh?: boolean }) => void): () => void
   // Overlay only
   openGhost(sessionId: string): Promise<void>
   setOverlayInteractive(interactive: boolean): void

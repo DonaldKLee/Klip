@@ -1,0 +1,22 @@
+# agent-finished-glance-is-fresh: tasks
+
+- [x] 1. Write the fix-checking tests (fail before the fix)
+  - `runOf` recognizes a glance run and tells it from routine and action
+  - `glanceOfferInstruction` names the marker and the look-only rule
+  - _Bugfix: 1.1, 1.2, 1.3, 2.1, 2.3_
+- [x] 2. Write the preservation tests (pass before and after)
+  - `routineRunOf` still null for an `About my screen:` chat; `extractRemoteOffer` unchanged
+  - _Bugfix: 3.1, 3.2_
+- [x] 3. Fix
+  - [x] 3.1 `shared/routine-run.ts`: `GLANCE_RUN_PREFIX`, `RunKind` gains `glance`, `runOf` recognizes it
+    - _Bugfix: 1.1, 1.2, 2.1_
+  - [x] 3.2 `shared/ui-names.ts`: `runKindLabel` accepts `glance`
+    - _Bugfix: 2.1_
+  - [x] 3.3 `shared/remote-offer.ts`: `glanceOfferInstruction`
+    - _Bugfix: 1.3, 2.3, 3.5_
+  - [x] 3.4 `controller.ts`: glance preamble offer, `glanceQuestion`, off-record marker extraction, `glanceTakeover`, take-over in `enableRemoteAndContinue`, clear on wipe
+    - _Bugfix: 1.2, 1.3, 2.2, 2.3, 2.4, 3.3, 3.4, 3.5_
+  - [x] 3.5 `RoutineRun.tsx` and `Chat.tsx`: a glance run shows on its own screen with the take-over button
+    - _Bugfix: 1.1, 1.2, 2.1, 2.3, 2.4_
+- [ ] 4. Checkpoint: `npm run -s typecheck` and `npm test` in `app/`
+- [ ] 5. Manual check (needs an agent whose AI app runs without saving: Codex or Claude Code)

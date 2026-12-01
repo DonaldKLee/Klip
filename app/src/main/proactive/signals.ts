@@ -1,7 +1,7 @@
 /**
  * Agent signals (docs/10-proactive-mode-lld.md, section 4): Klip's hook script writes one
  * small file per event into the spool folder from the user's own Claude Code or Codex
- * sessions. Every file is deleted as it is read, valid or not; at most 20 a minute are
+ * sessions. Every file is deleted as it is read, valid or not; at most 60 a minute are
  * read and the rest deleted unread. Signals from Klip's own helpers never arrive: the
  * script exits when KIROGO_HELPER is set, which Klip sets for every agent CLI it runs.
  */
@@ -10,7 +10,8 @@ import { readFileSync, readdirSync, rmSync, statSync, watch, type FSWatcher } fr
 import { join } from 'node:path'
 import { MAX_SIGNAL_BYTES, parseSignal, workingAgents, type AgentEntry, type AgentSignal } from '@shared/signals'
 
-const PER_MINUTE = 20
+// Several sessions each send prompt, notification and stop: 20 a minute dropped real stops (agent-signal-reliability).
+const PER_MINUTE = 60
 // The folder watcher reads each file as it lands; this poll only catches one the watcher missed,
 // so it need not wake the Mac every two seconds (docs/23-energy.md).
 const POLL_MS = 15_000

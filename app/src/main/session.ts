@@ -42,6 +42,8 @@ export interface Task {
   /** Notes saved in this task, and whether the user approved the first (later ones then just save). */
   notesSaved?: number
   notesApproved?: boolean
+  /** Looks Klip allowed with an image whose copy hasn't arrived yet (sent-image-preview). */
+  imageLooks?: Set<string>
   /** This task runs on a model on this Mac (D71): nothing in it leaves, so no image approval is needed. */
   local?: boolean
   /** The local model the task runs on, so it can be taken out of memory when the task ends. */
@@ -53,6 +55,10 @@ export interface Task {
   crew: boolean
   /** Glance: the task may only look at the screen. */
   glance: boolean
+  /** Klip made this a glance from the wording; the user didn't pick it, so an image still asks first (D70). */
+  autoGlance?: boolean
+  /** A tapped glance's original question, so "take over" can re-ask it on the record with acting on. In memory only. */
+  glanceQuestion?: string
   /** Break this down: may scroll to see more, within a look-only helper's limits. Everything else follows the helper's own settings. */
   breakdown?: boolean
   /** Jobs this task handed out. */

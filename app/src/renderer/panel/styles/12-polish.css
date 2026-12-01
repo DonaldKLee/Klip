@@ -622,3 +622,56 @@
     border-radius: var(--radius-s);
   }
 }
+
+/* An image of the screen sent to the AI app (sent-image-preview): a fixed box, kept or deleted. */
+.sentimg {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+}
+
+.sentimg__text,
+.sentimg__caption {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.sentimg__thumb {
+  display: block;
+  width: 160px;
+  height: 100px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  cursor: zoom-in;
+}
+
+.sentimg__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sentimg__thumb[data-open] {
+  width: 100%;
+  height: auto;
+  cursor: zoom-out;
+}
+
+.sentimg__thumb[data-open] img {
+  height: auto;
+  object-fit: contain;
+}
+
+.sentimg__thumb--gone {
+  cursor: default;
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--surface-1) 8px 16px);
+}

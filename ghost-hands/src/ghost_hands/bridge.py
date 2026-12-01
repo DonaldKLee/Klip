@@ -63,6 +63,7 @@ class Bridge(Protocol):
     def plan(self, plan: dict[str, Any]) -> None: ...
     def doodle(self, doodle: dict[str, Any] | None) -> None: ...
     def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None: ...
+    def image(self, request_id: str, jpeg_b64: str) -> None: ...
     def report_abort(self, reason: str) -> None: ...
     def check_abort(self) -> None: ...
     def crew(self, request: dict[str, Any], timeout_s: float) -> tuple[bool, Any, str]: ...
@@ -405,6 +406,15 @@ class BridgeClient:
             self._send({"type": "action.progress", "id": request_id, "phase": phase, **({"data": data} if data else {})})
         except ToolError:
             pass  # Progress is cosmetic; the next request() will fail closed if the bridge is gone.
+
+    def image(self, request_id: str, jpeg_b64: str) -> None:
+        """A small copy of the image just sent to the agent, for the user to see (sent-image-preview).
+        Display only: it asks for nothing and grants nothing. Klip accepts it only for a look it allowed
+        with an image. Best effort: a failure never touches the agent's result."""
+        try:
+            self._send({"type": "action.image", "id": request_id, "mime": "image/jpeg", "data": jpeg_b64})
+        except ToolError:
+            pass
 
     def result(self, request_id: str, ok: bool, summary: str, error: str | None = None) -> None:
         msg: dict[str, Any] = {"type": "action.result", "id": request_id, "ok": ok, "summary": summary}

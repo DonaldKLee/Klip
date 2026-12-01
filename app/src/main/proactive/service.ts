@@ -26,7 +26,7 @@ import { BROWSERS, DEFAULT_RULES, EMPTY_CLASSIFIER, STALE_MS, WATCHED_APPS, cate
 import { BUILTIN_RECIPES, FOCUS_DRIFT, RETIRED_IDS, RETIRED_TEXT, attentionOf, signalOf } from '@shared/builtin-recipes'
 import type { ChatMessage, CueView, DetailsRequest, HabitAnswer, HabitOfferView, LearnedView, NudgeNo, NudgeView, ProactiveView, RecentNudge, RecipeCardView, RoutineFileView, RoutineView } from '@shared/ipc'
 import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } from '@shared/groups'
-import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, unreadFactsAllowed, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
+import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, unreadFactsAllowed, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, isAgentFact, AGENT_HOLD_MS, HOLD_MS, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
 import { formatAccelerator } from '@shared/accelerator'
@@ -46,13 +46,22 @@ import { UNREAD_DOCK_NAMES, UNREAD_START, stepUnread, unreadNow, unreadWords, ty
 import { assignmentSite } from '@shared/domains'
 import { NO_ASSIGNMENT, stepAssignment, type AssignmentState } from '@shared/assignment'
 import { fillClip } from '@shared/clip'
-import { worthSaying, type HeldBack } from '@shared/assistant-status'
+import { errorKindOf } from '@shared/error-kind'
+import { worthSaying, type HeldBack, type HeldWhy } from '@shared/assistant-status'
 import { EMPTY_DIALOG, EMPTY_FORM, stepDialog, stepForm, type DialogState, type FormState } from '@shared/offers'
 import { markTldr, pageKey, readingState, tldrPage } from '@shared/reading'
 import { EMPTY_WELLBEING, breakMinutes, markBreakOffered, returnShown, returnedNow, snoozeBreak, stepWellbeing, tookBreak, type WellbeingState } from '@shared/wellbeing'
 
 /** How long a bubble stays up. Long enough to notice from across the screen (D73); then it goes to Lately. */
 export const NUDGE_MS = 45_000
+/** After a bubble is answered, a click on its helper for this long is part of the same gesture, not a request for the chat. */
+export const ANSWER_SETTLE_MS = 700
+/** How often a held agent fact checks again when no sensor sample comes to release it. */
+const HELD_RETRY_MS = 5_000
+/** Reasons an agent fact waits instead of being dropped. */
+const WAIT_FOR: ReadonlySet<string> = new Set(['busy', 'away'])
+/** The same event from the same agent session this soon after is one event (Claude Code can send a notification twice). */
+const SIGNAL_DEDUPE_MS = 10_000
 const BLOCKED: ReadonlySet<string> = new Set(DEFAULT_POLICY.blockedApps)
 const BROWSER_SET: ReadonlySet<string> = new Set(BROWSERS)
 /** A page still being read gets another try at its TL;DR this often (the bubble may have waited for a pause or a cooldown). */
@@ -201,6 +210,11 @@ export class ProactiveService {
   private nudge: NudgeView | null = null
   private nudgeChoices: Offer[] = []
   private nudgeTimer: unknown = null
+  /** When the last bubble was answered, and whose it was (nudge-dismiss-opens-chat). */
+  private answered: { helperId: string; at: number } | null = null
+  private heldTimer: unknown = null
+  /** The last event from each external agent session, for SIGNAL_DEDUPE_MS. */
+  private lastSignal = new Map<number, { event: string; at: number }>()
   /** Agents waiting on the user, by process id. Memory only: no prompts, replies or tool input, just who and since when. */
   private waiting = new Map<number, { agent: 'claude' | 'codex'; since: number; bubbled: boolean }>()
   /** A bubble waiting for a pause, and what fired it. */
@@ -626,6 +640,7 @@ export class ProactiveService {
   answerHabitOffer(nudgeId: unknown, answer: unknown): Ok {
     const n = this.nudge
     if (!n?.habit || n.id !== nudgeId) return { ok: false, error: 'That offer has gone.' }
+    this.markAnswered(n)
     if (answer !== 'accept' && answer !== 'later' && answer !== 'never' && answer !== 'dismiss') return { ok: false, error: 'Unknown answer.' }
     this.dropNudge()
     this.outcome(n.recipeId, answer === 'accept' ? 'tapped' : answer === 'later' ? 'later' : 'dismissed')
@@ -656,6 +671,11 @@ export class ProactiveService {
   /** A signal from the user's own Claude Code or Codex session (phase C). */
   onSignal(s: AgentSignal): void {
     if (!this.active()) return
+    const now = this.deps.now()
+    const prior = this.lastSignal.get(s.pid)
+    if (prior && prior.event === s.event && now - prior.at < SIGNAL_DEDUPE_MS) return
+    if (s.event === 'session_end') this.lastSignal.delete(s.pid)
+    else this.lastSignal.set(s.pid, { event: s.event, at: now })
     // Only a session that is waiting right now counts. Anything else it does (working, stopping, ending) means it isn't.
     if (s.event === 'waiting') {
       if (!this.waiting.has(s.pid)) this.waiting.set(s.pid, { agent: s.agent, since: this.deps.now(), bubbled: false })
@@ -711,16 +731,25 @@ export class ProactiveService {
     return matchRecipes(rs, e, { state: this.currentState(), localMinutes: clock.minutes, day: clock.day, dayOfMonth: Number(clock.date.slice(8, 10)), idleS: this.last?.idleS ?? 0, agentsWorking: this.agentsWorking() })
   }
 
-  private allowed(r: Recipe): boolean {
-    const now = this.deps.now()
-    // A routine file shows at most once a day (a wake can happen many times).
-    if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, localClock(now).date)) return false
-    const verdict = this.verdict(r)
-    if (!verdict.ok && worthSaying(verdict.why)) this.heldBack = { name: r.name, why: verdict.why, at: now }
-    return verdict.ok
+  private allowed(r: Recipe, e?: TriggerEvent): boolean {
+    return this.check(r, e).ok
   }
 
-  private verdict(r: Recipe): NudgeVerdict {
+  private check(r: Recipe, e?: TriggerEvent): NudgeVerdict {
+    const now = this.deps.now()
+    // A routine file shows at most once a day (a wake can happen many times).
+    if (r.origin === 'file' && this.deps.routineFiles && !this.deps.routineFiles.mayOffer(r.id, localClock(now).date)) return { ok: false, why: 'cooldown' }
+    const verdict = this.verdict(r, e)
+    if (!verdict.ok && worthSaying(verdict.why)) this.heldBack = { name: r.name, why: verdict.why, at: now }
+    return verdict
+  }
+
+  /** The user's own Claude Code or Codex said it stopped or is waiting (agent-signal-reliability). */
+  private agentFact(r: Recipe, e?: TriggerEvent): boolean {
+    return isAgentFact(r, { agentSignal: e?.type === 'agent' && e.agent !== 'helper' })
+  }
+
+  private verdict(r: Recipe, e?: TriggerEvent): NudgeVerdict {
     const now = this.deps.now()
     const clock = localClock(now)
     return allowNudge(r, this.ledger, this.counters, this.prefs, this.settings, {
@@ -737,20 +766,45 @@ export class ProactiveService {
       focusActive: this.focus !== null,
       studyTitle: studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, now, this.last?.title ?? null),
       agentWaiting: this.waiting.size > 0,
+      agentSignal: e?.type === 'agent' && e.agent !== 'helper',
     })
   }
 
-  private gate(heldAt: number, r: Recipe): 'show' | 'hold' | 'drop' {
-    return pauseGate(heldAt, signalOf(r), { keyIdleS: this.last?.keyIdleS ?? 0, idleS: this.last?.idleS ?? 0, now: this.deps.now(), watching: this.classifier.state === 'distracted' })
+  private gate(heldAt: number, r: Recipe, e?: TriggerEvent): 'show' | 'hold' | 'drop' {
+    const fact = this.agentFact(r, e)
+    // Without a fresh sample Klip can't tell whether the user is typing: an agent fact shows rather than wait forever.
+    if (fact && this.currentState() === 'unknown') return this.deps.now() - heldAt >= AGENT_HOLD_MS ? 'drop' : 'show'
+    return pauseGate(heldAt, signalOf(r), { keyIdleS: this.last?.keyIdleS ?? 0, idleS: this.last?.idleS ?? 0, now: this.deps.now(), watching: this.classifier.state === 'distracted' }, fact ? AGENT_HOLD_MS : HOLD_MS)
+  }
+
+  /** Keep `r` for later: a fact replaces a guess, never the reverse. */
+  private hold(r: Recipe, e: TriggerEvent, why: HeldWhy): void {
+    const now = this.deps.now()
+    this.heldBack = { name: r.name, why, at: now }
+    if (!this.held || signalRank(signalOf(r)) > signalRank(signalOf(this.held.recipe))) this.held = { recipe: r, event: e, at: now }
+    // An agent fact may arrive with no sensor running, so it can't count on the next sample to release it.
+    if (this.agentFact(this.held.recipe, this.held.event) && this.heldTimer === null) this.heldTimer = this.deps.setTimer(() => this.retryHeld(), HELD_RETRY_MS)
+  }
+
+  private retryHeld(): void {
+    this.heldTimer = null
+    if (!this.held || !this.active()) return
+    this.releaseHeld()
+    if (this.held && this.heldTimer === null) this.heldTimer = this.deps.setTimer(() => this.retryHeld(), HELD_RETRY_MS)
+    this.deps.emit()
   }
 
   private fire(e: TriggerEvent): void {
     const mine = [...this.recipes, ...(this.deps.routineFiles?.recipes() ?? [])]
     for (const r of this.matches(this.focus ? [...mine, FOCUS_DRIFT] : mine, e)) {
-      if (!this.allowed(r)) continue
-      if (showsBubble(r) && attentionOf(r) === 'bubble' && this.gate(this.deps.now(), r) !== 'show') {
-        this.heldBack = { name: r.name, why: 'typing', at: this.deps.now() }
-        if (!this.held || signalRank(signalOf(r)) > signalRank(signalOf(this.held.recipe))) this.held = { recipe: r, event: e, at: this.deps.now() }
+      const v = this.check(r, e)
+      if (!v.ok) {
+        // A busy moment or a short absence delays "your agent finished"; it doesn't lose it.
+        if (this.agentFact(r, e) && WAIT_FOR.has(v.why) && worthSaying(v.why)) this.hold(r, e, v.why)
+        continue
+      }
+      if (showsBubble(r) && attentionOf(r) === 'bubble' && this.gate(this.deps.now(), r, e) !== 'show') {
+        this.hold(r, e, 'typing')
         continue
       }
       this.runRecipe(r, e)
@@ -761,14 +815,22 @@ export class ProactiveService {
   private releaseHeld(): void {
     const h = this.held
     if (!h) return
-    const decision = this.gate(h.at, h.recipe)
+    const decision = this.gate(h.at, h.recipe, h.event)
     if (decision === 'hold') return
-    this.held = null
     const e = h.event
+    if (decision === 'show' && this.agentFact(h.recipe, e)) {
+      // Still busy or away: keep waiting, up to AGENT_HOLD_MS (the gate drops it after that).
+      const v = this.check(h.recipe, e)
+      if (!v.ok && WAIT_FOR.has(v.why)) return
+      this.held = null
+      if (v.ok) this.runRecipe(h.recipe, e)
+      return
+    }
+    this.held = null
     // Still on the same long read, still scrolling the feed: otherwise the moment has passed.
     const still = e.type === 'state' ? e.state === this.currentState() : e.type === 'reading' ? this.readingPage === e.page : e.type === 'feed' ? this.feedSince !== null || this.currentState() === 'distracted' : true
     const standing = still && this.matches([h.recipe], e).length > 0
-    if (decision === 'show' && standing && this.allowed(h.recipe)) this.runRecipe(h.recipe, h.event)
+    if (decision === 'show' && standing && this.allowed(h.recipe, e)) this.runRecipe(h.recipe, h.event)
   }
 
   private stepContext(tapped: boolean, r: Pick<Recipe, 'auto'>) {
@@ -803,6 +865,11 @@ export class ProactiveService {
         if (this.offerable(step)) asks.push({ label: choiceLabel(step), then: step })
       } else now.push(step)
     }
+    // A routine that names an error says which one, or says nothing (error-nudge-names-the-error).
+    // The kind comes from Klip's fixed list; the title and the clip never reach the bubble.
+    const naming = say !== null && say.text.includes('{error}')
+    const kind = naming ? errorKindOf(e.type === 'clip' ? e.text : e.type === 'title' ? (this.last?.title ?? null) : null) : null
+    if (naming && !kind) return
     const attention = attentionOf(r)
     // A hidden helper still nudges: it pops up in the corner for the bubble, like the paperclip did.
     const bubble = Boolean(say || asks.length) && attention === 'bubble'
@@ -812,7 +879,7 @@ export class ProactiveService {
     const agentName = e.type === 'agent' ? (e.count !== undefined && e.count > 1 ? `${e.count} agents` : AGENT_NAMES[e.agent]) : undefined
     const working = this.agentsWorking()
     const back = e.type === 'returned' ? { app: e.app, working: working > 0 ? `, with ${working === 1 ? 'an agent' : `${working} agents`} working` : '' } : e.type === 'feed' && e.app !== null ? { app: e.app } : e.type === 'unread' ? { app: e.app, count: unreadWords(e.count) } : e.type === 'assignment' ? { site: e.site } : {}
-    const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, minutes: e.type === 'break_due' ? e.minutes : undefined, ...loop, ...back }
+    const vars = { agent: agentName, nextEventIn: this.nextEventIn(), shortcut: e.type === 'klip' ? this.shortcutFor(e.event) : undefined, minutes: e.type === 'break_due' ? e.minutes : undefined, error: kind?.words, ...loop, ...back }
     const text = say ? renderSay(say.text, vars) : r.name
     // {clip} in a prompt becomes what was copied, quoted as data; without a clip it is removed.
     // {app} and {site} name a messaging app or coursework site from Klip's own lists (D83, D84), never from the page.
@@ -910,6 +977,7 @@ export class ProactiveService {
 
   choose(nudgeId: unknown, index: unknown): void {
     const n = this.nudge
+    if (n && n.id === nudgeId) this.markAnswered(n)
     if (n?.habit && n.id === nudgeId) {
       if (index === 0 || index === 1 || index === 2) this.answerHabitOffer(nudgeId, (['accept', 'later', 'never'] as const)[index])
       return
@@ -1016,7 +1084,7 @@ export class ProactiveService {
       const glance = then.do === 'glance'
       const note = direction ? `\n\nWhat I'd like: ${direction}` : ''
       const display = glance ? `About my screen: ${then.question}${direction ? ` (${direction})` : ''}` : `${then.prompt}${direction ? ` (${direction})` : ''}`
-      const prompt = glance ? `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Glance only looks.\n\nQuestion: ${then.question}${note}` : `${then.prompt}${note}`
+      const prompt = glance ? `Glance: look at the screen once with observe_screen(include_screenshot=true), then answer in one to three short sentences from what you see. Don’t say there’s an error or a problem unless you can quote it from the screen. Glance only looks.\n\nQuestion: ${then.question}${note}` : `${then.prompt}${note}`
       const started = this.deps.offRecord?.start(helperId, display, prompt, { glance }) ?? false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
@@ -1028,6 +1096,7 @@ export class ProactiveService {
   dismiss(nudgeId: unknown, how?: unknown): void {
     const n = this.nudge
     if (!n || n.id !== nudgeId) return
+    this.markAnswered(n)
     if (n.habit) {
       this.answerHabitOffer(nudgeId, how === 'never' ? 'never' : how === 'less' ? 'dismiss' : 'later')
       return
@@ -1036,6 +1105,16 @@ export class ProactiveService {
     this.closeNudge(never || how === 'less' ? 'dismissed' : 'later', undefined, !never)
     if (never) this.react(n.recipeId, 'never')
     this.deps.emit()
+  }
+
+  private markAnswered(n: NudgeView): void {
+    this.answered = { helperId: n.helperId, at: this.deps.now() }
+  }
+
+  /** The user answered this helper's bubble a moment ago: a click on the helper now is the tail of that answer. */
+  justAnswered(helperId: string): boolean {
+    const a = this.answered
+    return a !== null && a.helperId === helperId && this.deps.now() - a.at < ANSWER_SETTLE_MS
   }
 
   /** Take the bubble down without recording how it ended (its outcome comes later). */
@@ -1130,6 +1209,9 @@ export class ProactiveService {
       this.dropDetails(true)
       this.endFocus(false)
       this.held = null
+      if (this.heldTimer !== null) this.deps.clearTimer(this.heldTimer)
+      this.heldTimer = null
+      this.lastSignal = new Map()
       this.waiting = new Map()
       this.cue = null
       this.cueTimer = null

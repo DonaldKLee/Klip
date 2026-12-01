@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Klip } from './Klip'
 import { Cursor, Nametag, NudgeCard } from './Ui'
-import { DOWNLOAD_URL, ISSUES_URL, type AgentId, type CostumeId, type LookId } from '@/lib/site'
+import { ISSUES_URL, LATEST_URL, type AgentId, type CostumeId, type LookId } from '@/lib/site'
 
 const NUDGE_MS = 20000
 const MAX_NUDGES = 3
@@ -182,9 +182,9 @@ function Nudges() {
           () =>
             offer({
               id: 'download',
-              text: 'Thinking about it? It needs a Mac with Apple silicon on macOS 14 or later. It’s 128 MB and free.',
-              choices: ['Download', 'Not now'],
-              act: () => (location.href = DOWNLOAD_URL),
+              text: 'Thinking about it? It needs a Mac with Apple silicon on macOS 14 or later. It’s free, on GitHub.',
+              choices: ['Open GitHub', 'Not now'],
+              act: () => (location.href = LATEST_URL),
             }),
           1600,
         )

@@ -19,6 +19,8 @@ export interface BridgeHandlers {
   onRequest(sessionId: string, msg: Extract<InboundMessage, { type: 'action.request' }>): Promise<{ decision: 'allow' | 'deny'; reason: string; detail?: string }>
   onProgress(sessionId: string, msg: Extract<InboundMessage, { type: 'action.progress' }>): void
   onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void
+  /** A copy of the image an allowed look sent (sent-image-preview). Display only. */
+  onImage?(sessionId: string, msg: Extract<InboundMessage, { type: 'action.image' }>): void
   onAbort(sessionId: string, reason: string): void
   onCrew(sessionId: string, msg: Extract<InboundMessage, { type: 'crew.request' }>): Promise<{ ok: boolean; data: unknown; error: string | null }>
   /** A routine proposed with propose_recipe; resolves when the user answers its card. */
@@ -190,6 +192,9 @@ export class BridgeServer {
         return
       case 'action.result':
         this.handlers.onResult(sessionId, msg)
+        return
+      case 'action.image':
+        this.handlers.onImage?.(sessionId, msg)
         return
       case 'abort':
         this.handlers.onAbort(sessionId, msg.reason)

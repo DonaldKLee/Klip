@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from './ipc'
-import { ROUTINE_RUN_PREFIX, routineRunLabel, routineRunOf } from './routine-run'
+import { ACTION_RUN_PREFIX, GLANCE_RUN_PREFIX, ROUTINE_RUN_PREFIX, routineRunLabel, routineRunOf, runOf } from './routine-run'
 
 const msg = (id: string, role: ChatMessage['role'], text: string): ChatMessage => ({ id, role, text, at: 1 })
 
@@ -29,5 +29,20 @@ describe('routine run chats', () => {
 
   it('a bare prefix still gives a title', () => {
     expect(routineRunOf([msg('a', 'user', ROUTINE_RUN_PREFIX)])?.title).toBe('Routine')
+  })
+})
+
+describe('runOf (agent-finished-glance-is-fresh)', () => {
+  it('recognizes a tapped glance as its own fresh run', () => {
+    const run = runOf([msg('a', 'user', `${GLANCE_RUN_PREFIX}Suggest 3 next steps`), msg('b', 'ghost', 'Try this next.')])
+    expect(run).toEqual({ id: 'a', title: 'Suggest 3 next steps', kind: 'glance', messages: [msg('b', 'ghost', 'Try this next.')] })
+  })
+
+  it('tells a routine, an action and a glance apart, and is null for anything else', () => {
+    expect(runOf([msg('a', 'user', routineRunLabel('M'))])?.kind).toBe('routine')
+    expect(runOf([msg('a', 'user', `${ACTION_RUN_PREFIX}Pay`)])?.kind).toBe('action')
+    expect(runOf([msg('a', 'user', `${GLANCE_RUN_PREFIX}What is this?`)])?.kind).toBe('glance')
+    expect(runOf([msg('a', 'user', 'just a question')])).toBeNull()
+    expect(runOf([])).toBeNull()
   })
 })

@@ -1,30 +1,26 @@
-'use client'
+import { LATEST_URL, REPO_URL } from '@/lib/site'
 
-import { useEffect, useState } from 'react'
+type Props = { size?: 'm' | 'l'; note?: boolean; source?: boolean }
 
-import { DMG_NAME, DMG_SIZE, DOWNLOAD_URL } from '@/lib/site'
-
-type Props = { size?: 'm' | 'l'; note?: boolean }
-
-/** Downloads the macOS app. Shows that the download started, since the browser may not. */
-export function DownloadButton({ size = 'm', note = true }: Props) {
-  const [started, setStarted] = useState(false)
-
-  useEffect(() => {
-    if (!started) return
-    const id = setTimeout(() => setStarted(false), 6000)
-    return () => clearTimeout(id)
-  }, [started])
-
+/** Sends people to the newest release on GitHub, where the .dmg is attached. */
+export function DownloadButton({ size = 'm', note = true, source = false }: Props) {
   return (
     <div className={`download download--${size}`}>
-      <a className="btn btn--primary btn--download" href={DOWNLOAD_URL} download={DMG_NAME} onClick={() => setStarted(true)} aria-describedby={note ? 'download-note' : undefined}>
-        {started ? <Spinner /> : <AppleIcon />}
-        <span>{started ? 'Downloading…' : 'Download for Mac'}</span>
-      </a>
+      <div className="download__row">
+        <a className="btn btn--primary btn--download" href={LATEST_URL} aria-describedby={note ? 'download-note' : undefined}>
+          <AppleIcon />
+          <span>Download for Mac</span>
+        </a>
+        {source && (
+          <a className="btn btn--quiet" href={REPO_URL}>
+            <GitHubIcon />
+            <span>View on GitHub</span>
+          </a>
+        )}
+      </div>
       {note && (
-        <p className="download__note" id="download-note" aria-live="polite">
-          {started ? 'Check your Downloads folder. Then open the .dmg and drag Klip to Applications.' : `Apple silicon · macOS 14 or later · ${DMG_SIZE} · Free`}
+        <p className="download__note" id="download-note">
+          Free and open source · Apple silicon · macOS 14+
         </p>
       )}
     </div>
@@ -42,11 +38,13 @@ function AppleIcon() {
   )
 }
 
-function Spinner() {
+export function GitHubIcon({ size = 18 }: { size?: number }) {
   return (
-    <svg className="spinner" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-      <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.2" />
-      <path d="M10 3a7 7 0 0 1 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+      />
     </svg>
   )
 }

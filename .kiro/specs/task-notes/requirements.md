@@ -15,7 +15,7 @@ This changes a documented property ("agents never write files"), so it needs a n
 
 ### Requirement 1: Writing a note
 
-**User Story:** As a user, I want Klip to leave me a file with what it found.
+**User Story:** As a user, I want Klip to leave me a file with what it found, so that I keep the result after the chat is gone.
 
 #### Acceptance Criteria
 
@@ -30,7 +30,7 @@ This changes a documented property ("agents never write files"), so it needs a n
 
 ### Requirement 2: Policy
 
-**User Story:** As a user, I want to approve the first file a task writes, and not be asked again for that task.
+**User Story:** As a user, I want to approve the first file a task writes, and not be asked again for that task, so that saving several notes does not bury me in prompts.
 
 #### Acceptance Criteria
 

@@ -18,6 +18,8 @@ export interface AgentSignal {
 }
 
 export const MAX_SIGNAL_BYTES = 512
+/** A signal older than this is stale. Five minutes covers a Mac waking and a missed folder event (agent-signal-reliability). */
+export const MAX_SIGNAL_AGE_S = 300
 const KEYS = new Set(['v', 'agent', 'event', 'pid', 'at'])
 
 export function parseSignal(text: string, nowS: number): ParseResult<AgentSignal> {
@@ -35,7 +37,7 @@ export function parseSignal(text: string, nowS: number): ParseResult<AgentSignal
   if (o.agent !== 'claude' && o.agent !== 'codex') return { ok: false, error: 'unknown agent' }
   if (!['working', 'waiting', 'stop', 'session_start', 'session_end'].includes(o.event as string)) return { ok: false, error: 'unknown event' }
   if (typeof o.pid !== 'number' || !Number.isInteger(o.pid) || o.pid < 1 || o.pid > 2 ** 31) return { ok: false, error: 'bad pid' }
-  if (typeof o.at !== 'number' || !Number.isInteger(o.at) || o.at < nowS - 60 || o.at > nowS + 5) return { ok: false, error: 'stale or future' }
+  if (typeof o.at !== 'number' || !Number.isInteger(o.at) || o.at < nowS - MAX_SIGNAL_AGE_S || o.at > nowS + 5) return { ok: false, error: 'stale or future' }
   return { ok: true, value: { agent: o.agent, event: o.event as SignalEvent, pid: o.pid, at: o.at } }
 }
 

@@ -241,6 +241,16 @@ export interface NudgeContext {
   studyTitle?: boolean
   /** An agent is waiting on the user: a break or a welcome back gives way to it. */
   agentWaiting?: boolean
+  /**
+   * The event is the user's own Claude Code or Codex reporting `stop` or `waiting` (not a Klip helper).
+   * The user asked to be told, so its facts skip the rules for guesses (agent-signal-reliability).
+   */
+  agentSignal?: boolean
+}
+
+/** An external agent's stop or waiting, for a routine that reports exactly that. */
+export function isAgentFact(r: Recipe, ctx: Pick<NudgeContext, 'agentSignal'>): boolean {
+  return ctx.agentSignal === true && r.when.on === 'agent' && signalOf(r) === 'fact'
 }
 
 /** Shown today, if the counters belong to today. */
@@ -267,6 +277,10 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   const mine = r.origin === 'file'
   const loud = showsBubble(r) && attention !== 'silent'
   const bubble = loud && attention === 'bubble'
+  // "My agent finished" is a fact the user subscribed to: it isn't a tip, so the budget, wrong-time
+  // learning and the cooldown don't apply, and it needs no screen sample. Off, Pause, study, focus,
+  // the Agents group, a retired routine, a meeting and a busy moment still do.
+  const agentFact = isAgentFact(r, ctx)
   if (!s.on || s.helperId === null) return { ok: false, why: 'off' }
   if (s.pausedUntil !== null && s.pausedUntil > ctx.now) return { ok: false, why: 'paused' }
   // Study mode wins over everything after off and paused, ambient cues included (requirement 4.5).
@@ -277,7 +291,7 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
   if (r.id !== FOCUS_DRIFT_ID && !mine && !groupAllows(r.id, s.groups)) return { ok: false, why: 'group_off' }
   if (isResting(prefs, r.id, ctx.localDate)) return { ok: false, why: 'snoozed' }
   if (ctx.state === 'meeting' || ctx.state === 'away') return { ok: false, why: ctx.state }
-  if (ctx.state === 'unknown' && r.when.on !== 'time') return { ok: false, why: 'unknown' }
+  if (ctx.state === 'unknown' && r.when.on !== 'time' && !agentFact) return { ok: false, why: 'unknown' }
   // A comment about the distraction itself may show over a full-screen feed or video: that is where it is (D76: the feed trigger too).
   const aboutDistraction = (ctx.state === 'distracted' && r.when.on === 'state' && r.when.state === 'distracted') || r.when.on === 'feed'
   // An agent that needs the user comes first: a break or a welcome back waits (D74).
@@ -289,6 +303,7 @@ export function allowNudge(r: Recipe, ledger: readonly LedgerEntry[], counters: 
     if (isQuietDay(prefs, ctx.localDate)) return { ok: false, why: 'quiet_day' }
     if (ledger.some((e) => (e.outcome === 'later' || e.outcome === 'dismissed') && ctx.now - e.at < DISMISS_GRACE_MS)) return { ok: false, why: 'grace' }
   }
+  if (agentFact) return { ok: true }
   if (loud && !mine && isWrongTime(prefs, r.id, ctx.localMinutes)) return { ok: false, why: 'wrong_time' }
   if (bubble && !mine && (usesHealthBudget(r.id) ? healthToday(counters, ctx.localDate) >= healthCap(s.perDay) : shownToday(counters, ctx.localDate) >= dailyCap(s.perDay, prefs))) return { ok: false, why: 'budget' }
   const last = [...ledger].reverse().find((e) => e.recipeId === r.id && (e.outcome === 'shown' || e.outcome === 'ran'))
@@ -302,6 +317,8 @@ export const PAUSE_INPUT_S = 2
 /** Nobody at the keyboard past this: a guess would land in an empty room, unless they're watching something. */
 export const PAUSE_MAX_IDLE_S = 300
 export const HOLD_MS = 120_000
+/** An agent fact waits this long for a pause or a free moment before it is dropped (agent-signal-reliability). */
+export const AGENT_HOLD_MS = 10 * 60_000
 
 /** The rank a held nudge gives way to: a fact replaces a guess, never the reverse. */
 export function signalRank(s: SignalClass): number {
@@ -312,8 +329,8 @@ export function signalRank(s: SignalClass): number {
  * Whether a bubble may appear now. It never appears mid-typing or mid-scroll, so it waits
  * for a pause, and a nudge that waited too long has missed its moment.
  */
-export function pauseGate(heldAt: number, signal: SignalClass, s: { keyIdleS: number; idleS: number; now: number; watching: boolean }): 'show' | 'hold' | 'drop' {
-  if (s.now - heldAt >= HOLD_MS) return 'drop'
+export function pauseGate(heldAt: number, signal: SignalClass, s: { keyIdleS: number; idleS: number; now: number; watching: boolean }, holdMs: number = HOLD_MS): 'show' | 'hold' | 'drop' {
+  if (s.now - heldAt >= holdMs) return 'drop'
   if (s.keyIdleS < PAUSE_KEY_S || s.idleS < PAUSE_INPUT_S) return 'hold'
   return signal !== 'fact' && !s.watching && s.idleS > PAUSE_MAX_IDLE_S ? 'hold' : 'show'
 }

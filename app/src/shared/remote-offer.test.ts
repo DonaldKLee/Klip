@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { REMOTE_MARKER, extractRemoteOffer, offerLabel, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from './remote-offer'
+import { REMOTE_MARKER, extractRemoteOffer, glanceOfferInstruction, offerLabel, offerMessageId, remoteOfferInstruction, screenOfferInstruction } from './remote-offer'
 
 describe('extractRemoteOffer', () => {
   it('removes the marker and says it was there', () => {
@@ -55,5 +55,16 @@ describe('asking for the screen instead of failing', () => {
     expect(offerLabel(true, true)).toBe('Turn on Remote control and do it')
     expect(offerLabel(true, false)).toBe('Turn on Remote control and do it')
     expect(offerLabel(false, true)).toBe('Let Klip see your screen and do it')
+  })
+})
+
+describe('a tapped glance offering to take over (agent-finished-glance-is-fresh)', () => {
+  it('tells the glance to suggest first, then end with the marker only when the step needs acting', () => {
+    const t = glanceOfferInstruction()
+    expect(t).toContain(REMOTE_MARKER)
+    expect(t).toMatch(/only look/i)
+    expect(t).toMatch(/clicking, typing, scrolling or opening an app/i)
+    // A step the user only reads or decides: no marker.
+    expect(t).toMatch(/only something the user reads or decides, do not add the line/i)
   })
 })

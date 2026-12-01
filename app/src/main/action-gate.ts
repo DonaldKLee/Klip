@@ -42,6 +42,8 @@ export interface GateDeps {
   takeoverEnded(sessionId: string): void
   /** An agent looked at the screen: a chat waiting to open after the look may open now. */
   looked(sessionId: string): void
+  /** An allowed look sent this image to the agent CLI: show the user a copy (sent-image-preview). */
+  sentImage?(s: Session, task: Task, jpegBase64: string): void
 }
 
 export class ActionGate {
@@ -136,7 +138,8 @@ export class ActionGate {
       notesThisTask: task?.notesSaved ?? 0,
       notesApproved: task?.notesApproved === true,
       // A look the user started themselves already says yes to an image; otherwise the first image in a task asks (D70).
-      screenshotsOk: task?.screenshotsOk === true || task?.glance === true || task?.breakdown === true || task?.local === true,
+      // A glance Klip chose from the wording (autoGlance) isn't the user's yes: its first image asks, as D70 says.
+      screenshotsOk: task?.screenshotsOk === true || (task?.glance === true && task.autoGlance !== true) || task?.breakdown === true || task?.local === true,
       offRecord: task?.offRecord === true,
     })
     const item = newActivityItem(msg, verdict, { sessionId, taskId: task?.id, taskTitle: task?.title }, Date.now())
@@ -192,7 +195,11 @@ export class ActionGate {
       }
     }
     // The user said yes to an image of the screen: later ones in this task do not ask again.
-    if (msg.action.kind === 'observe' && msg.action.screenshot) task.screenshotsOk = true
+    if (msg.action.kind === 'observe' && msg.action.screenshot) {
+      task.screenshotsOk = true
+      // Only this request may bring a copy of its image back to the chat (sent-image-preview).
+      ;(task.imageLooks ??= new Set()).add(msg.id)
+    }
     if (msg.action.kind === 'save') return this.saveNote(s, task, msg, item)
     if (msg.action.kind === 'scroll') task.scrolls = (task.scrolls ?? 0) + 1
     // The agent is about to press Esc itself: until the press is done, an Esc is not the user's.
@@ -232,6 +239,19 @@ export class ActionGate {
     const s = this.d.sessions.get(sessionId)
     if (!s?.task?.requests.has(msg.id)) return
     this.d.dispatch(s, { type: 'action.progress', id: msg.id, phase: msg.phase, to: msg.to, durationMs: msg.durationMs, ...(msg.scan ? { scan: msg.scan } : {}) })
+  }
+
+  /**
+   * A copy of the image a look sent. Taken only for a request of the running task that Klip allowed
+   * as a look with an image, once per request. Anything else is dropped unseen.
+   */
+  onImage(sessionId: string, msg: Extract<InboundMessage, { type: 'action.image' }>): void {
+    const s = this.d.sessions.get(sessionId)
+    const task = s?.task
+    if (!s || !task || task.aborted || !task.imageLooks?.has(msg.id)) return
+    // Once per request: the set forgets it as it is shown.
+    task.imageLooks.delete(msg.id)
+    this.d.sentImage?.(s, task, msg.data)
   }
 
   onResult(sessionId: string, msg: Extract<InboundMessage, { type: 'action.result' }>): void {

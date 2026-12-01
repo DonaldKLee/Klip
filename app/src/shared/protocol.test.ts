@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { parseInbound, parseLine, tokensEqual } from './protocol'
+import { MAX_IMAGE_B64, isJpegBase64, parseInbound, parseLine, tokensEqual } from './protocol'
 
 const validRequest = {
   type: 'action.request',
@@ -235,5 +235,34 @@ describe('bridge protocol examples', () => {
     const text = JSON.stringify(r.ok ? r.value : null)
     expect(text).not.toContain('taskAllowed')
     expect(text).not.toContain('run_free')
+  })
+})
+
+describe('action.image (sent-image-preview)', () => {
+  const good = { type: 'action.image', id: 'r1', mime: 'image/jpeg', data: '/9j/4AAQSkZJRg==' }
+
+  it('takes a base64 JPEG for a request id', () => {
+    expect(parseInbound(good)).toEqual({ ok: true, value: good })
+  })
+
+  it('rejects anything that is not exactly that', () => {
+    expect(parseInbound({ ...good, mime: 'image/png' }).ok).toBe(false)
+    expect(parseInbound({ ...good, data: 'data:image/jpeg;base64,/9j/4AAQ' }).ok).toBe(false)
+    expect(parseInbound({ ...good, data: 'iVBORw0KGgoAAAANSUhEUg==' }).ok).toBe(false)
+    expect(parseInbound({ ...good, data: '/9j/4AAQ SkZJ' }).ok).toBe(false)
+    expect(parseInbound({ ...good, data: '/9j/' + 'A'.repeat(MAX_IMAGE_B64) }).ok).toBe(false)
+    expect(parseInbound({ ...good, extra: '<script>' }).ok).toBe(false)
+  })
+
+  it('any data that parses is base64 JPEG within the limit (property)', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.string({ maxLength: 64 }), fc.base64String({ maxLength: 64 }).map((b) => `/9j/${b}`)), (data) => {
+        const r = parseInbound({ ...good, data })
+        if (r.ok && r.value.type === 'action.image') {
+          expect(isJpegBase64(r.value.data)).toBe(true)
+          expect(r.value.data.length).toBeLessThanOrEqual(MAX_IMAGE_B64)
+        }
+      }),
+    )
   })
 })

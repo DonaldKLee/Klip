@@ -32,10 +32,10 @@ export const UI_NAMES = {
   /** The tag on a Routine in the "/" menu. */
   runRoutine: 'Run routine',
   /** The line a run screen opens with: "Routine · Mabel · Incognito…". */
-  runLabel: { action: 'Routine', routine: 'Scheduled' },
+  runLabel: { action: 'Routine', routine: 'Scheduled', glance: 'About my screen' },
 } as const
 
 /** The word the UI uses for a run of each kind (`RunKind` in shared/routine-run.ts). */
-export function runKindLabel(kind: 'action' | 'routine'): string {
+export function runKindLabel(kind: 'action' | 'routine' | 'glance'): string {
   return UI_NAMES.runLabel[kind]
 }

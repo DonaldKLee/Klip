@@ -118,9 +118,9 @@ The tenets in `.kiro/steering/product.md`, the rules in `.kiro/steering/security
 
 #### Acceptance Criteria
 
-1. WHEN a connected agent reports `waiting`, THE System SHALL show an ambient cue within 3 seconds.
+1. WHEN a connected agent reports `waiting`, THE System SHALL show an ambient cue within 3 seconds, every time it reports it.
 2. WHEN that agent is still waiting after 2 minutes, and the user is in another app, THE System SHALL show a bubble that names the agent.
-3. WHEN a connected agent reports `stop` and the user has been idle for at least 2 minutes, THE System SHALL show an ambient cue, and SHALL show a bubble only if the user returns within 30 minutes and hasn't opened that agent.
+3. WHEN a connected agent reports `stop`, THE System SHALL show a bubble that names the agent at the next pause, every time, holding it for up to 10 minutes while Klip is busy or the user is away. The daily budget, cooldowns and learned wrong-time rules SHALL NOT apply to it (changed by `agent-signal-reliability`).
 4. WHEN several agents wait at once, THE System SHALL combine them into one nudge.
 5. WHEN a usage window is projected to run out within 20 minutes at the current rate, THE System SHALL show an ambient cue, and a bubble if an agent is working.
 6. IF an agent CLI has no `waiting` signal, THEN THE System SHALL say so where the agent is connected, and SHALL NOT imply the watch covers it.

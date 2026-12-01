@@ -10,9 +10,10 @@ import type { SessionView } from '@shared/ipc'
 import { runKindLabel } from '@shared/ui-names'
 import type { RoutineRun as Run, RunKind } from '@shared/routine-run'
 import { BackIcon, PauseIcon, PlayIcon, StopIcon } from '../shared/icons'
+import { ToolIcon } from '../shared/ToolIcon'
 import { Markdown } from './Markdown'
 
-export function RoutineRun({ run, session, onClose, approval, kind = 'routine', paused = false }: { run: Run; session: SessionView; onClose: () => void; approval?: ReactNode; kind?: RunKind; paused?: boolean }) {
+export function RoutineRun({ run, session, onClose, approval, kind = 'routine', paused = false, offer }: { run: Run; session: SessionView; onClose: () => void; approval?: ReactNode; kind?: RunKind; paused?: boolean; offer?: { text: string; onAccept: () => void } }) {
   const working = session.taskRunning
   const body = useRef<HTMLDivElement>(null)
   const last = run.messages.at(-1)
@@ -87,6 +88,13 @@ export function RoutineRun({ run, session, onClose, approval, kind = 'routine', 
           </ol>
         )}
         {!working && run.messages.length === 0 && <p className="rrun__note">This run ended before it wrote a report. Press Back to chat to see what happened, or run it again.</p>}
+        {!working && offer && last?.role === 'ghost' && last.offerRemote === true && (
+          <div className="message__offer rrun__offer">
+            <button type="button" className="btn btn--primary btn--small" onClick={offer.onAccept}>
+              <ToolIcon id="remote" /> {offer.text}
+            </button>
+          </div>
+        )}
       </div>
       {approval}
     </section>
