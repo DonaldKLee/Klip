@@ -32,6 +32,7 @@ import { UI_NAMES } from '@shared/ui-names'
 import { Settings, openScheduledTab, type SettingsPage } from './Settings'
 import { Shortcuts } from './Shortcuts'
 import { Wardrobe } from './Wardrobe'
+import { Properties } from './Properties'
 
 /** Chat is home. The other views open from the sidebar (or the header when narrow) and come back with Back or Esc. */
 const VIEWS = [
@@ -82,6 +83,8 @@ export function Panel() {
   const liveDraftKeys = useMemo(() => (snap ? new Set(snap.sessions.flatMap((x) => x.chats.map((c) => draftKey(x.id, c.id)))) : null), [snap])
   usePruneDrafts(liveDraftKeys)
   const [view, setView] = useState<ViewId>('chat')
+  // Style opens as the Properties inspector; "See all" flips to the full unlockable grid.
+  const [styleGrid, setStyleGrid] = useState(false)
   // The practice finale shows only in the run that went through setup, and until the user picks.
   const [sawSetup, setSawSetup] = useState(false)
   const [finaleSeen, setFinaleSeen] = useState(false)
@@ -104,6 +107,7 @@ export function Panel() {
   const [backTo, setBackTo] = useState<'chat' | 'settings'>('chat')
   useEffect(() => {
     if (view !== 'ghost' && view !== 'shortcuts') setBackTo('chat')
+    if (view !== 'style') setStyleGrid(false)
   }, [view])
 
   // Opened from a ghost, ⌥⌘G or the Dock: show the requested view with the cursor in the
@@ -351,7 +355,7 @@ export function Panel() {
         {view === 'chat' && <Chat snap={snap} session={session} seen={{ sawSetup, finaleSeen }} onFinaleDone={() => setFinaleSeen(true)} onOpenHistory={(taskId) => { setHistoryTask(taskId); setView('history') }} />}
         {view === 'history' && <History snap={snap} focusTask={historyTask} onGoChat={() => setView('chat')} />}
         {view === 'ghost' && <Profile snap={snap} session={session} onOpenLocal={() => { setSettingsPage('local'); setView('settings') }} />}
-        {view === 'style' && <Wardrobe snap={snap} session={session} />}
+        {view === 'style' && (styleGrid ? <Wardrobe snap={snap} session={session} /> : <Properties snap={snap} session={session} onSeeAll={() => setStyleGrid(true)} />)}
         {view === 'new' && <NewHelper snap={snap} onCreated={() => setView('chat')} />}
         {view === 'shortcuts' && <Shortcuts snap={snap} />}
         {view === 'settings' && (
@@ -594,7 +598,10 @@ function GhostTab({ session: s, selected, index, agent, mood, closable, confirmi
         title={`${s.name}${agent ? ` on ${agent}` : ''} (⌘${index + 1})${index === 0 ? '. Your main agent' : ''}${movable ? '. Drag to reorder.' : ''}`}
       >
         <Ghost look={s.look} status={s.ghost.status} costume={s.costume} hair={s.hair} size={32} mood={mood} />
-        <span className="ghosttab__name">{s.name}</span>
+        <span className="ghosttab__text">
+          <span className="ghosttab__name">{s.name}</span>
+          {s.role.trim() && <span className="ghosttab__role">{s.role.trim()}</span>}
+        </span>
         {s.approval ? <span className="ghosttab__flag ghosttab__flag--ask" aria-hidden="true" /> : s.unread ? <span className="ghosttab__flag" aria-hidden="true" /> : null}
       </button>
       <button

@@ -93,6 +93,8 @@ export type Step =
   /** `ask`: before it starts, a box for the user's own direction; this is its placeholder. */
   | { do: 'task'; prompt: string; ask?: string }
   | { do: 'glance'; question: string; ask?: string }
+  /** `show`: a look-only task that answers by drawing on the screen (shared/show.ts). Never clicks or types. */
+  | { do: 'show'; topic: string }
   /** Run a routine file (shared/routine-file.ts) by id. Main looks up its text; the recipe never carries it. `ask`: the box's placeholder when the file has blanks to fill in. */
   | { do: 'routine'; id: string; ask?: string }
 
@@ -295,7 +297,7 @@ function choiceStep(v: unknown): ChoiceStep {
 
 function step(v: unknown, allowSay = true): Step {
   const o = obj(v, 'step')
-  const kinds = allowSay ? (['say', 'mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'routine'] as const) : (['mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'routine'] as const)
+  const kinds = allowSay ? (['say', 'mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'show', 'routine'] as const) : (['mood', 'timer', 'open', 'shortcut', 'task', 'glance', 'show', 'routine'] as const)
   switch (oneOf(o.do, 'do', kinds)) {
     case 'say': {
       const s: Step = { do: 'say', text: text(o, 'text', RECIPE_LIMITS.say) }
@@ -322,6 +324,8 @@ function step(v: unknown, allowSay = true): Step {
       return { do: 'task', prompt: text(o, 'prompt', RECIPE_LIMITS.prompt), ...askOf(o) }
     case 'glance':
       return { do: 'glance', question: text(o, 'question', RECIPE_LIMITS.prompt), ...askOf(o) }
+    case 'show':
+      return { do: 'show', topic: text(o, 'topic', RECIPE_LIMITS.prompt) }
     case 'routine': {
       const id = o.id
       if (typeof id !== 'string' || !ID_RE.test(id)) throw new Invalid('id is invalid')
@@ -374,7 +378,7 @@ export function errorOf(err: unknown): string {
 /** Steps that send a prompt to a model (and so cost tokens). */
 export function costsTokens(s: Step | ChoiceStep | null): boolean {
   if (!s) return false
-  if (s.do === 'task' || s.do === 'glance' || s.do === 'routine') return true
+  if (s.do === 'task' || s.do === 'glance' || s.do === 'show' || s.do === 'routine') return true
   if (s.do === 'say') return (s.choices ?? []).some((c) => costsTokens(c.then))
   return false
 }
@@ -389,7 +393,7 @@ export function isExternal(s: Step | ChoiceStep | null): boolean {
 
 /** Whether a step must wait for a tap. Token steps and event links always do; other external ones unless the user ticked "without asking". */
 export function needsTap(s: Step | ChoiceStep, r: Pick<Recipe, 'auto'>): boolean {
-  if (s.do === 'task' || s.do === 'glance' || s.do === 'routine') return true
+  if (s.do === 'task' || s.do === 'glance' || s.do === 'show' || s.do === 'routine') return true
   if (s.do === 'open' && s.target.kind === 'eventLink') return true
   if (s.do === 'open' || s.do === 'shortcut') return !r.auto
   return false
@@ -661,6 +665,8 @@ export function describeStep(s: Step | ChoiceStep, r: Pick<Recipe, 'auto'>): str
       return `Ask the helper: “${s.prompt}” (only when you tap; uses your AI app)`
     case 'glance':
       return `Look at your screen and answer: “${s.question}” (only when you tap; sends a screenshot to your AI app)`
+    case 'show':
+      return `Show you on the screen: “${s.topic}” (only when you tap; look-only, marks the screen)`
     case 'routine':
       return `Run the routine file “${s.id}” (only when you tap; uses your AI app)`
   }

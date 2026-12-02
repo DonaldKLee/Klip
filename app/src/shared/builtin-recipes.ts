@@ -105,7 +105,7 @@ const RAW: Recipe[] = [
             then: {
               do: 'task',
               ask: 'Anything I should use? Details to fill in',
-              prompt: 'I stopped partway through filling in a form in my browser. Look at my screen, find the fields still empty, and fill in only those you can answer from what is on screen or from what I tell you here. Leave the rest blank and list what is missing. Never enter passwords or card numbers. Ask before submitting, sending, paying, saving or deleting anything.',
+              prompt: 'I stopped partway through filling in a form in my browser. Look at my screen, find the fields still empty, and fill in only those you can answer from what is on screen, from what I tell you here, or from the details below. Leave the rest blank and list what is missing. Never enter passwords or card numbers. Ask before submitting, sending, paying, saving or deleting anything. {about}',
             },
           },
         ],
@@ -207,7 +207,16 @@ const RAW: Recipe[] = [
     enabled: true,
     when: { on: 'state', state: 'idle', forMin: 3, from: ['focused'] },
     conditions: [],
-    steps: [{ do: 'say', text: 'Stuck? Want a fresh pair of eyes?', choices: [{ label: 'Look at my screen', then: { do: 'glance', question: 'What might I be stuck on? One or two suggestions.' } }] }],
+    steps: [
+      {
+        do: 'say',
+        text: 'You seem stuck on this one. Want me to show you how?',
+        choices: [
+          { label: 'Show me', then: { do: 'show', topic: 'Show me how to do the thing I seem stuck on. Teach the method; do not give the answer.' } },
+          { label: 'Look at my screen', then: { do: 'glance', question: 'What might I be stuck on? One or two suggestions.' } },
+        ],
+      },
+    ],
     cooldownMin: 60,
     auto: false,
     origin: 'builtin',
@@ -455,8 +464,12 @@ const RAW: Recipe[] = [
     steps: [
       {
         do: 'say',
-        text: 'Stuck on this {site} assignment? I can explain what it’s asking.',
+        text: 'Stuck on this {site} assignment? I can show you how it’s done.',
         choices: [
+          {
+            label: 'Show me how',
+            then: { do: 'show', topic: 'Show me how to start this assignment, step by step on the screen. Teach the method; do not write the answers.' },
+          },
           {
             label: 'Explain it',
             then: {
@@ -548,4 +561,6 @@ export const RETIRED_TEXT: ReadonlySet<string> = new Set([
   'Copied an error. Want it explained?',
   // agent-signal-reliability: this one only showed after 30 idle seconds.
   '{agent} is done. Want ideas for what’s next?',
-  'Five minutes on this site. Set a timer?', 'You’ve been on there a while. Even I’m bored.', 'You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?', 'Copied from {from} to {to} {rounds} times. Do the rest?'])
+  'Five minutes on this site. Set a timer?', 'You’ve been on there a while. Even I’m bored.', 'You’ve copied from {from} into {to} {rounds} times. Want me to do the rest?', 'Copied from {from} to {to} {rounds} times. Do the rest?',
+  // show-me-how: builtin-stuck and builtin-assignment now lead with "Show me".
+  'Stuck? Want a fresh pair of eyes?', 'Stuck on this {site} assignment? I can explain what it’s asking.'])

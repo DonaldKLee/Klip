@@ -70,11 +70,12 @@ class MemoryStore implements ProactiveStore {
 interface Extras {
   shortcuts?: { panel: string | null; hideAll: string | null; stopAll: string | null }
   details?: { opened: number; closed: number }
-  offRecord?: { available: boolean; started: { display: string; glance: boolean; show?: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
+  offRecord?: { available: boolean; started: { display: string; prompt?: string; glance: boolean; show?: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
   signals?: { working: number; wiped: number }
   steps?: { ran: { step: unknown; link: string | null }[] }
   idleS?: { value: number }
   routineFiles?: RoutineFiles
+  aboutMe?: { fields: Partial<Record<string, string>>; links: { label: string; url: string }[] }
 }
 
 function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
@@ -94,11 +95,12 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
     system: () => ({ idleS: x.idleS?.value ?? 8, locked: false }),
     excludePids: () => [],
     log: () => {},
+    aboutMe: x.aboutMe ? () => ({ fields: x.aboutMe!.fields as Record<string, string>, links: x.aboutMe!.links }) : undefined,
     routineFiles: x.routineFiles,
     offRecord: x.offRecord && {
       available: () => x.offRecord!.available,
-      start: (id, display, _prompt, o) => {
-        x.offRecord!.started.push({ display, glance: o.glance, show: o.show })
+      start: (id, display, prompt, o) => {
+        x.offRecord!.started.push({ display, prompt, glance: o.glance, show: o.show })
         x.offRecord!.messages[id] = [...(x.offRecord!.messages[id] ?? []), { id: `m${now}`, role: 'user', text: display, at: now }]
         return true
       },
@@ -744,7 +746,7 @@ describe('watching YouTube', () => {
 })
 
 describe('proactive phases B to D', () => {
-  const off = () => ({ available: true, started: [] as { display: string; glance: boolean }[], wiped: 0, messages: {} as Record<string, { id: string; role: 'user'; text: string; at: number }[]> })
+  const off = () => ({ available: true, started: [] as { display: string; prompt?: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} as Record<string, { id: string; role: 'user'; text: string; at: number }[]> })
 
   it('Agent finished: a Claude Code signal while you’re away offers a look, and the tap goes off the record', () => {
     const o = off()
@@ -756,7 +758,8 @@ describe('proactive phases B to D', () => {
     expect(n.text).toBe('Claude Code finished. Want ideas for what’s next?')
     expect(n.choices).toEqual(['Look at my screen'])
     h.service.choose(n.id, 0)
-    expect(o.started).toEqual([{ display: expect.stringContaining('Suggest 3 next steps'), glance: true }])
+    expect(o.started).toHaveLength(1)
+    expect(o.started[0]).toMatchObject({ display: expect.stringContaining('Suggest 3 next steps'), glance: true })
   })
 
   it('Copying by hand: four copy-and-switch rounds offer to do the rest, and the tap starts a task', () => {
@@ -780,7 +783,8 @@ describe('proactive phases B to D', () => {
     expect(n.text).toBe('Copied from Preview to Google Chrome 4 times. Take over?')
     expect(n.choices).toEqual(['Take over'])
     h.service.choose(n.id, 0)
-    expect(o.started).toEqual([{ display: expect.stringContaining('copying things from one app into another'), glance: false }])
+    expect(o.started).toHaveLength(1)
+    expect(o.started[0]).toMatchObject({ display: expect.stringContaining('copying things from one app into another'), glance: false })
     // The prompt the agent gets never carries the apps' own names.
     expect(o.started[0]!.display).not.toContain('Preview')
   })
@@ -793,6 +797,38 @@ describe('proactive phases B to D', () => {
     h.service.choose(h.service.view().nudge!.id, 0)
     expect(d.opened).toBe(0)
     expect(o.started).toHaveLength(1)
+  })
+
+  it('About you reaches the form-fill prompt and nothing else (about-you 4.1, 4.2)', () => {
+    const o = off()
+    const aboutMe = { fields: { fullName: 'Ashley Park', email: 'ashley@example.com' }, links: [{ label: 'Portfolio', url: 'ashleypark.design' }] }
+    const h = harness(new MemoryStore(), { offRecord: o, aboutMe })
+    h.turnOn()
+    // A browser form page, typed into for a while, then left quiet: the "Finish it" offer.
+    const FORM = { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 901 }
+    for (let i = 0; i < 16; i++) {
+      h.advance(2000)
+      h.service.onSample(h.sample({ app: FORM, title: 'Apply · Product Designer - Google Chrome', keyIdleS: 1 }))
+    }
+    h.advance(95_000)
+    h.service.onSample(h.sample({ app: FORM, title: 'Apply · Product Designer - Google Chrome', keyIdleS: 95 }))
+    const n = h.service.view().nudge
+    expect(n?.text).toBe('You stopped partway through a form. Want me to finish it?')
+    h.service.choose(n!.id, 0)
+    expect(o.started).toHaveLength(1)
+    const prompt = o.started[0]!.prompt!
+    expect(prompt).toContain('ashley@example.com')
+    expect(prompt).toContain('Ashley Park')
+    expect(prompt).toContain('Leave the rest blank')
+    expect(prompt).not.toContain('{about}')
+
+    // Another tip (a copy loop) carries no About-you detail.
+    const o2 = off()
+    const h2 = harness(new MemoryStore(), { offRecord: o2, aboutMe })
+    h2.turnOn()
+    h2.copyLoop()
+    h2.service.choose(h2.service.view().nudge!.id, 0)
+    expect(o2.started[0]!.prompt ?? '').not.toContain('ashley@example.com')
   })
   describe('with Ask me first on, Take over asks for direction first', () => {
     const copyLoopNudge = (opts: { skip?: boolean } = {}) => {
@@ -1488,7 +1524,7 @@ describe('breaks and welcome back (D74)', () => {
 describe('feeds and long reads (D76)', () => {
   const READ = { app: CHROME, title: 'How we scaled Postgres – Medium', domain: 'medium.com', keyIdleS: 90, scrollIdleS: 3 }
   const FEED = { app: CHROME, title: 'Threads', domain: 'threads.net', keyIdleS: 90, scrollIdleS: 2 }
-  const offRecord = () => ({ available: true, started: [] as { display: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
+  const offRecord = () => ({ available: true, started: [] as { display: string; prompt?: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
   /** Samples every 2 s for `minutes`; returns each bubble text that came up, closing it as "Not now". */
   const run = (h: ReturnType<typeof harness>, minutes: number, o: Partial<SensorSample>) => {
     const seen: string[] = []
@@ -1571,7 +1607,8 @@ describe('feeds and long reads (D76)', () => {
     const n = h.service.view().nudge!
     expect(n).toMatchObject({ text: TLDR, choices: ['TL;DR'] })
     h.service.choose(n.id, 0)
-    expect(off.started).toEqual([{ display: expect.stringContaining('read_page'), glance: false, show: undefined }])
+    expect(off.started).toHaveLength(1)
+    expect(off.started[0]).toMatchObject({ display: expect.stringContaining('read_page'), glance: false, show: undefined })
     // The same page: never again. Another page within 30 minutes: not yet.
     expect(run(h, 20, READ)).not.toContain(TLDR)
     expect(run(h, 5, { ...READ, title: 'Why we left Kubernetes – Medium' })).not.toContain(TLDR)
@@ -1600,7 +1637,7 @@ describe('feeds and long reads (D76)', () => {
 })
 
 describe('catch up on messages (D83) and study help (D84)', () => {
-  const offRecord = () => ({ available: true, started: [] as { display: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
+  const offRecord = () => ({ available: true, started: [] as { display: string; prompt?: string; glance: boolean; show?: boolean }[], wiped: 0, messages: {} })
   /** Samples every 2 s for `minutes`; returns each bubble text that came up, closing it as "Not now". */
   const run = (h: ReturnType<typeof harness>, minutes: number, o: Partial<SensorSample>) => {
     const seen: string[] = []
@@ -1670,10 +1707,12 @@ describe('catch up on messages (D83) and study help (D84)', () => {
       h.service.onSample(h.sample(CANVAS))
       n = h.service.view().nudge
     }
-    expect(n?.text).toBe('Stuck on this Canvas assignment? I can explain what it’s asking.')
+    expect(n?.text).toBe('Stuck on this Canvas assignment? I can show you how it’s done.')
+    // Choice 0 is "Show me how": a look-only show task that teaches the method, never the answer.
     h.service.choose(n!.id, 0)
     expect(o.started[0]).toMatchObject({ glance: true })
     expect(o.started[0]!.display).toMatch(/do not write the answers/i)
+    expect(o.started[0]!.prompt).toMatch(/Stop before the final answer/)
   })
 })
 

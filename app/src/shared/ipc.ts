@@ -1,5 +1,6 @@
 /** Types shared by main, preload and renderers. No runtime imports. */
 
+import type { AboutMe } from './about-me'
 import type { Progress } from './achievements'
 import type { CostumeId, HairId, ItemId } from './achievements'
 import type { PlanView } from './plan'
@@ -600,6 +601,9 @@ export interface KiroGoApi {
   acceptPact(): Promise<void>
   /** "Wipe now": forgets everything proactive mode noticed. */
   wipeProactive(): Promise<void>
+  /** About you: a few optional, local-only facts Klip uses to fill forms. */
+  getAboutMe(): Promise<AboutMe>
+  setAboutMe(raw: unknown): Promise<{ ok: true } | { ok: false; field?: string; error: string }>
   /** Forget reactions to one routine, or all of them. */
   forgetReactions(routineId?: string): Promise<void>
   chooseNudge(nudgeId: string, choice: number): Promise<void>

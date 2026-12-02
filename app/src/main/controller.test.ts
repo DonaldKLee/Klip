@@ -463,6 +463,10 @@ describe('the snapshot', () => {
 describe('crew work', () => {
   const crew = (op: unknown) => (c as unknown as { crew: { handle(s: string, m: unknown): Promise<{ ok: boolean; data: any; error: string | null }> } }).crew.handle(sid, { type: 'crew.request', id: 'q1', request: op })
 
+  it('Team up is on by default now that crew graduated from Labs (crew-out-of-labs D-CREW-1)', () => {
+    expect(c.snapshot().labs.crew).toBe(true)
+  })
+
   it('a lead hands a part to a new helper, hears back when it finishes, and can wait for it', async () => {
     c.setLab('crew', true)
     c.sendPrompt(sid, 'plan the trip', { crew: true })

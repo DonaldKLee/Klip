@@ -4,6 +4,8 @@ export const CH = {
   setProactive: 'kirogo:set-proactive',
   acceptPact: 'kirogo:accept-pact',
   wipeProactive: 'kirogo:wipe-proactive',
+  getAboutMe: 'kirogo:get-about-me',
+  setAboutMe: 'kirogo:set-about-me',
   forgetReactions: 'kirogo:forget-reactions',
   chooseNudge: 'kirogo:choose-nudge',
   dismissNudge: 'kirogo:dismiss-nudge',

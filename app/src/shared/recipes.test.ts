@@ -12,6 +12,7 @@ const choiceStepArb: fc.Arbitrary<ChoiceStep> = fc.oneof(
   fc.record({ do: fc.constant('shortcut' as const), name: fc.constantFrom('Focus On', 'Do Not Disturb') }),
   fc.record({ do: fc.constant('task' as const), prompt: fc.constantFrom('Help me triage my inbox.', 'Summarize this.') }),
   fc.record({ do: fc.constant('glance' as const), question: fc.constantFrom('What is on screen?') }),
+  fc.record({ do: fc.constant('show' as const), topic: fc.constantFrom('Show me how to solve this.', 'Mark the steps.') }),
 )
 
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
@@ -125,6 +126,16 @@ describe('step policy properties', () => {
         if (tapped.decision === 'allow') expect(eventLink?.startsWith('https://')).toBe(true)
       }),
     )
+  })
+
+  it('a show step parses, round-trips, rejects an empty topic, and never runs untapped', () => {
+    const base = { name: 'Teach', when: { on: 'state' as const, state: 'idle' as const }, steps: [{ do: 'say' as const, text: 'Stuck?', choices: [{ label: 'Show me', then: { do: 'show' as const, topic: 'Show me the method.' } }] }] }
+    const parsed = parseProposal(base)
+    const step = (parsed.steps[0] as Extract<Step, { do: 'say' }>).choices![0]!.then as Extract<ChoiceStep, { do: 'show' }>
+    expect(step).toEqual({ do: 'show', topic: 'Show me the method.' })
+    expect(() => parseProposal({ ...base, steps: [{ do: 'say', text: 'Stuck?', choices: [{ label: 'Show me', then: { do: 'show', topic: '' } }] }] })).toThrow()
+    expect(evaluateStep(step, DEFAULT_POLICY, { tapped: false, recipeAuto: true, homeDir: home, knownShortcuts: [], eventLink: null }).decision).not.toBe('allow')
+    expect(evaluateStep(step, DEFAULT_POLICY, { tapped: true, recipeAuto: false, homeDir: home, knownShortcuts: [], eventLink: null }).decision).toBe('allow')
   })
 
   it('external steps wait for a tap unless the user ticked without asking', () => {

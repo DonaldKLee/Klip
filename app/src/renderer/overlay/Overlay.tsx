@@ -18,6 +18,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { WORKING, type GhostState } from '@shared/ghost-state'
+import { tagBadge, tagStatus, tagVisible } from '@shared/status-tag'
+import { Nametag, StatusBadge } from './Nametag'
 import { DESKTOP_GHOST_SIZE, PEEK_HOVER_SHOWN, PEEK_ROTATION, PEEK_SCALE, PEEK_SHOWN, onDesktop, peekTuck, type PeekEdge } from '@shared/ghosts'
 import type { ApprovalMode } from '@shared/policy'
 import type { ApprovalRequest, SessionView, VoiceView } from '@shared/ipc'
@@ -576,6 +578,13 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
   const nearEdge = dest.to.x - area.x < EDGE_ROOM ? 'left' : area.x + area.width - dest.to.x - SIZE < EDGE_ROOM ? 'right' : undefined
   const low = dest.to.y + SIZE + CAPTION_ROOM > area.y + area.height
   const typing = ghost.status === 'acting' && ghost.actionKind === 'type'
+  // Name tag (name + status, no agent) and corner badge. The tag shows only while the Klip is out
+  // of its dock (gliding, working, returning or dragged); docked it stays silent, even on hover.
+  const lastMsg = session.messages.at(-1)
+  const streaming = lastMsg?.streaming === true && lastMsg.role === 'ghost'
+  const tag = tagStatus({ status: ghost.status, actionKind: ghost.actionKind ?? null, streaming, mood })
+  const badge = tagBadge(tag)
+  const showTag = tagVisible({ away: !tucked, dragging: Boolean(drag) })
   // Minutes left in a focus session, on the agent that nudges; updated with the clock the overlay already keeps.
   const focusLeft = focusEndsAt !== null && focusEndsAt > now ? Math.max(1, Math.ceil((focusEndsAt - now) / 60_000)) : null
 
@@ -594,6 +603,11 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
       <div ref={motion.outer} className="overlay__ghost" data-look={session.look} data-front={nudge || approval ? '' : undefined} data-peek={peeking || undefined} data-tucked={tucked ? peekEdge : undefined} data-flight={inFlight || undefined} data-edge={nearEdge} data-low={low || undefined}>
         {session.unread && !working && <span className="overlay__unread" aria-label="unread reply" />}
         {cue && !nudge && !approval && <span className="overlay__cue" role="status" title={cue} aria-label={cue} />}
+        {showTag && (
+          <span className="overlay__tag" data-low={low || undefined}>
+            <Nametag name={session.name} status={tag} look={session.look} />
+          </span>
+        )}
 
         {/* Clipped at the screen edge only while tucked: out of its edge, the whole agent shows. */}
         <div ref={motion.lean} className="overlay__lean" data-rest={tucked ? peekEdge : undefined}>
@@ -624,6 +638,7 @@ function GhostActor({ session, peeking, peekEdge, tip, cue, mode, mood, moodLine
             >
               <Ghost look={session.look} status={ghost.status} costume={session.costume} hair={session.hair} size={SIZE} pet hovered={hovered && !drag} busy={session.taskRunning && (ghost.status === 'thinking' || ghost.status === 'observing') && !say && !approval && !nudge} mood={inFlight ? 'ok' : idleMood === 'sleepy' && mood !== 'sleeping' ? 'bored' : mood} wave={Boolean(nudge)} />
             </button>
+            {badge && !tucked && <StatusBadge kind={badge} />}
           </div>
           </div>
         </div>

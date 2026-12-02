@@ -35,6 +35,8 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setProactive: [obj],
   acceptPact: [],
   wipeProactive: [],
+  getAboutMe: [],
+  setAboutMe: [obj],
   forgetReactions: [opt(id)],
   chooseNudge: [id, num],
   dismissNudge: [id, id],

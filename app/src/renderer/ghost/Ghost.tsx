@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FIDGET_MS, nextFidget, type Fidget } from '@shared/pet'
 import type { CostumeId, HairId } from '@shared/achievements'
 import { eyesFor, type GhostStatus } from '@shared/ghost-state'
+import { TAG_WORDS } from '@shared/status-tag'
 import type { LookId } from '@shared/ghosts'
 import type { Mood } from '@shared/usage'
 import alertIcon from '../assets/icons/alert.png'
@@ -52,18 +53,22 @@ const BADGES: Partial<Record<GhostStatus, string>> = {
   aborted: pauseIcon,
 }
 
-/** Short state names for the panel and name labels. */
+/**
+ * Short state names for the panel and name labels, derived from TAG_WORDS so the overlay, panel
+ * and quick bar never disagree (klip-nametags requirement 4.1). This is the base word per ghost
+ * status; the overlay refines acting→Typing and thinking→Chatting from the live action/stream.
+ */
 export const STATUS_LABELS: Record<GhostStatus, string> = {
-  offline: 'Needs setup',
-  idle: 'Ready',
-  thinking: 'Thinking',
-  observing: 'Looking',
-  moving: 'Moving',
-  acting: 'Using your mouse',
-  asking: 'Needs you',
-  done: 'Done',
-  error: 'Hit a problem',
-  aborted: 'Stopped',
+  offline: TAG_WORDS.setup,
+  idle: TAG_WORDS.ready,
+  thinking: TAG_WORDS.thinking,
+  observing: TAG_WORDS.looking,
+  moving: TAG_WORDS.moving,
+  acting: TAG_WORDS.acting,
+  asking: TAG_WORDS.asking,
+  done: TAG_WORDS.done,
+  error: TAG_WORDS.error,
+  aborted: TAG_WORDS.stopped,
 }
 
 interface GhostProps {

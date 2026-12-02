@@ -21,14 +21,15 @@ import { VoicePage } from './VoicePage'
 import { GetLocalModelLink, LocalModelsPage } from './LocalModelsPage'
 import { localAgentFor, pickModel, suitability } from '@shared/local-models'
 import { Connections } from './Connections'
-import { BoltIcon, ChevronIcon, ChipIcon, CrewIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { BoltIcon, ChevronIcon, ChipIcon, CrewIcon, FileIcon, LockIcon, MicIcon, ExternalIcon, GearIcon, PlugIcon, RefreshIcon, ShieldCheckIcon, SparkleIcon } from '../shared/icons'
+import { AboutYou } from './AboutYou'
 import { KlipLogo } from '../shared/KlipLogo'
 import { DISCLOSURE } from '@shared/privacy'
 
 const BLOCKED = FACTS.blockedApps
 const ASK_APPS = ['Mail', 'Messages', 'Slack', 'Teams', 'Discord']
 
-export type SettingsPage = 'agent' | 'app' | 'approvals' | 'connections' | 'proactive' | 'voice' | 'local' | 'mac' | 'labs'
+export type SettingsPage = 'agent' | 'app' | 'approvals' | 'connections' | 'proactive' | 'aboutyou' | 'voice' | 'local' | 'mac' | 'labs'
 
 export const PAGES: Record<SettingsPage, { title: string; about: string; Icon: () => ReactNode }> = {
   agent: { title: 'General', about: 'Switches that apply to every agent.', Icon: GearIcon },
@@ -36,6 +37,7 @@ export const PAGES: Record<SettingsPage, { title: string; about: string; Icon: (
   approvals: { title: 'Approvals', about: 'When an agent stops and waits for your OK before acting.', Icon: ShieldCheckIcon },
   connections: { title: 'Connections', about: 'Other MCP tools your agents can use. Each starts off and asks before every call unless you choose otherwise.', Icon: PlugIcon },
   proactive: { title: 'Assistant', about: `Klip offers a hand at a good moment, and offers your ${UI_NAMES.scheduledMany} at the time you set. It never starts work without a tap.`, Icon: SparkleIcon },
+  aboutyou: { title: 'About you', about: 'A few optional details Klip can use to fill in forms. Kept on this Mac, sent only when you ask it to fill one.', Icon: FileIcon },
   voice: { title: 'Voice', about: 'Talk with your agents and hear them answer while you work. Your voice is turned into text on this Mac; nothing is recorded or sent anywhere.', Icon: MicIcon },
   local: { title: 'Local models', about: 'Run private work on a model on this Mac, so what it reads never leaves it. Optional: Klip works without one.', Icon: ChipIcon },
   mac: { title: 'This Mac', about: 'What macOS lets agents do, what Klip keeps on this Mac, and how to clear it. Chat works without the permissions; Remote control and About my screen need both.', Icon: LockIcon },
@@ -44,7 +46,7 @@ export const PAGES: Record<SettingsPage, { title: string; about: string; Icon: (
 
 export const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: 'Agent settings', pages: ['agent', 'app', 'approvals', 'connections'] },
-  { label: 'App', pages: ['proactive', 'voice', 'local', 'mac', 'labs'] },
+  { label: 'App', pages: ['proactive', 'aboutyou', 'voice', 'local', 'mac', 'labs'] },
 ]
 
 export function Settings({ snap, session, page, onPage, onEditRoutine, onEditHabits, onOpenProfile, onOpenShortcuts }: { snap: AppSnapshot | null; session: SessionView | null; page: SettingsPage | null; onPage: (p: SettingsPage | null) => void; onEditRoutine: (id: string | null) => void; onEditHabits: () => void; onOpenProfile: () => void; onOpenShortcuts: () => void }) {
@@ -217,6 +219,8 @@ function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProf
       return <Connections snap={snap} />
     case 'proactive':
       return <TipsPage snap={snap} onEditRoutine={onEditRoutine} onEditHabits={onEditHabits} onOpenLocal={() => onPage('local')} />
+    case 'aboutyou':
+      return <AboutYou />
     case 'voice':
       return <VoicePage snap={snap} />
     case 'local':

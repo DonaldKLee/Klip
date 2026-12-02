@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { acknowledgement, routeRequest } from './hey-klip'
-import { showPrompt } from './show'
+import { showPrompt, teachPrompt } from './show'
 
 describe('Show me routing', () => {
   it.each([
@@ -38,5 +38,19 @@ describe('showPrompt', () => {
       expect(p).toContain('mark_screen')
       expect(p).toContain('Do not click, type or scroll')
     }))
+  })
+})
+
+describe('teachPrompt', () => {
+  it('builds on showPrompt but stops before the answer', () => {
+    fc.assert(
+      fc.property(fc.string(), (t) => {
+        const p = teachPrompt(t)
+        expect(p.startsWith(showPrompt(t))).toBe(true)
+        expect(p).toContain('Stop before the final answer')
+        expect(p).toContain('Your turn')
+        expect(p).toContain('Never write the answer')
+      }),
+    )
   })
 })

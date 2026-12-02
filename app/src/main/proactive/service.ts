@@ -29,6 +29,8 @@ import { GROUP_IDS, STARTER_TIPS, groupOf, groupsFromEnabled, type GroupId } fro
 import { PACT_KEEPS_FROM, PACT_VERSION, WAKE_GRACE_MS, allowNudge, unreadFactsAllowed, webFactsAllowed, studyActive, parseCounters, parseProactiveSettings, pauseGate, recordOutcome, isAgentFact, AGENT_HOLD_MS, HOLD_MS, shownToday, signalRank, type DurableCounters, type LedgerEntry, type Outcome, type ProactiveSettings } from '@shared/nudge'
 import { EMPTY_PREFS, dailyCap, isResting, learnedLine, parsePrefs, prefsFromSnoozes, recordReaction, type PrefsMemory, type Reaction } from '@shared/prefs-memory'
 import { DEFAULT_POLICY, evaluateStep } from '@shared/policy'
+import { showPrompt, teachPrompt } from '@shared/show'
+import { EMPTY_ABOUT, aboutBlock, type AboutMe } from '@shared/about-me'
 import { formatAccelerator } from '@shared/accelerator'
 import { EVENT_OF, NO_USE, recordUse, shouldTeach, type How, type ShortcutUse, type Teach } from '@shared/shortcut-tips'
 import { restartsAfter, type WipeReason } from '@shared/privacy'
@@ -149,6 +151,8 @@ export interface ProactiveDeps {
   /** Seconds since any input, and whether the screen is locked (Electron powerMonitor in the app). */
   system(): { idleS: number; locked: boolean }
   excludePids(): number[]
+  /** What Klip knows about the user (About you), quoted into the form-fill prompt only. */
+  aboutMe?: () => AboutMe
   /** Error codes only; never a sample, a title or a nudge. */
   log(code: string): void
   setTimer(fn: () => void, ms: number): unknown
@@ -840,7 +844,7 @@ export class ProactiveService {
   /** Whether a choice can be offered at all: never one that would be refused on tap. */
   private offerable(then: ChoiceStep | null): boolean {
     if (then === null || then.do === 'mood' || then.do === 'timer') return true
-    if (then.do === 'task' || then.do === 'glance') return Boolean(this.settings.helperId && this.deps.offRecord?.available(this.settings.helperId))
+    if (then.do === 'task' || then.do === 'glance' || then.do === 'show') return Boolean(this.settings.helperId && this.deps.offRecord?.available(this.settings.helperId))
     if (then.do === 'routine') return Boolean(this.settings.helperId && this.deps.offRecord?.available(this.settings.helperId) && this.deps.routineFiles?.has(then.id))
     if (!this.deps.steps) return false
     return evaluateStep(then, DEFAULT_POLICY, this.stepContext(true, { auto: false })).decision !== 'deny'
@@ -885,7 +889,13 @@ export class ProactiveService {
     // {app} and {site} name a messaging app or coursework site from Klip's own lists (D83, D84), never from the page.
     const clip = e.type === 'clip' ? { kind: e.kind, text: e.text } : null
     const named = (p: string) => (e.type === 'unread' || e.type === 'assignment' ? renderSay(p, { app: e.type === 'unread' ? e.app : undefined, site: e.type === 'assignment' ? e.site : undefined }) : p)
-    const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: named(fillClip(o.then.prompt, clip)) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: named(fillClip(o.then.question, clip)) } } : o)
+    // {about} becomes what Klip knows about you (About you), but ONLY in the form-fill recipe's
+    // prompt; no other task's prompt ever carries it (about-you requirement 4.2).
+    const about = r.id === 'builtin-unfinished-form' ? aboutBlock(this.deps.aboutMe?.() ?? EMPTY_ABOUT) : ''
+    // The stored prompt holds " {about}" (no line break, so it passes recipe validation); on fill,
+    // a non-empty block is set off with blank lines, and an empty one leaves no dangling marker.
+    const withAbout = (p: string) => p.split(' {about}').join(about ? `\n\n${about}` : '').split('{about}').join(about ? `\n\n${about}` : '')
+    const withClip = (o: Offer): Offer => (o.then?.do === 'task' ? { ...o, then: { ...o.then, prompt: withAbout(named(fillClip(o.then.prompt, clip))) } } : o.then?.do === 'glance' ? { ...o, then: { ...o.then, question: named(fillClip(o.then.question, clip)) } } : o)
     // A label may name the app too ("Back to Code"); one that grows too long says "Go back".
     const label = (o: Offer): Offer => {
       const l = renderSay(o.label, vars)
@@ -1077,6 +1087,13 @@ export class ProactiveService {
     if (then.do === 'routine') {
       const run = this.deps.routineFiles?.prompt(then.id, direction, localClock(this.deps.now()).date) ?? null
       const started = run ? (this.deps.offRecord?.start(helperId, run.display, run.prompt, { glance: run.glance, show: true, run: { routine: recipeIdOf(then.id), why: 'schedule' } }) ?? false) : false
+      this.outcome(recipeId, started ? 'ran' : 'failed')
+      return
+    }
+    if (then.do === 'show') {
+      const study = groupOf(recipeId) === 'study' || studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, this.deps.now(), this.last?.title ?? null)
+      const prompt = study ? teachPrompt(then.topic) : showPrompt(then.topic)
+      const started = this.deps.offRecord?.start(helperId, `Show me: ${then.topic}`, prompt, { glance: true, show: true }) ?? false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
     }

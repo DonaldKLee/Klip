@@ -202,11 +202,28 @@
   transform: translateY(-2px);
 }
 
+.ghosttab__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
 .ghosttab__name {
   max-width: 100%;
   overflow: hidden;
   font-size: var(--text-caption);
   font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ghosttab__role {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-micro, 10px);
+  font-weight: var(--weight-regular);
+  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

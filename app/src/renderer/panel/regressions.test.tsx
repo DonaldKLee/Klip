@@ -57,6 +57,9 @@ describe('docs/21 round 1', () => {
   it('#11 a locked style keeps its count in its tooltip and accessible name', async () => {
     const c = await mountPanel(snapshot())
     await click(nav(c, 'Style'))
+    // Style opens as the Properties inspector; "See all" reveals the full unlockable grid.
+    const seeAll = [...c.querySelectorAll('button')].find((b) => b.textContent?.includes('See all')) as HTMLElement
+    await click(seeAll)
     const locked = c.querySelector('.item[data-state="locked"]') as HTMLElement
     expect(locked.getAttribute('aria-label')).toMatch(/\d+ of \d+/)
   })

@@ -1,6 +1,6 @@
 # Klip: product trailer script (target 2:45, hard cap 3:00)
 
-Status: ready to record. Demos recorded in Hyperframes, driven by Claude. Narration from HeyGen. Category: Resurrection.
+Status: ready to record. Demos recorded in Hyperframes. Narration from HeyGen. Category: Resurrection.
 
 Plain spoken English. No em-dashes, no jargon. Short lines a narrator can land.
 

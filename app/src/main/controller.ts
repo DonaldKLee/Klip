@@ -54,6 +54,7 @@ import { DICTATION_PAUSE_S, acceptTidy, tidyTranscript } from '@shared/dictation
 import { VoiceHost } from './voice'
 import { HeyKlip } from './hey-klip'
 import { showPrompt, NEXT_STEP_TEXT } from '@shared/show'
+import { EMPTY_ABOUT, looksSensitive, parseAboutMe, type AboutField, type AboutMe } from '@shared/about-me'
 import type { DoodleMessage } from '@shared/doodle'
 import { DoodleHost } from './doodle-host'
 import { DesktopLease, isOwnEscape } from './lease'
@@ -361,7 +362,9 @@ export class Controller {
     const savedPeek = this.store.get<unknown>('peek', null)
     if (isPeek(savedPeek)) this.peek = savedPeek
     const savedLabs = this.store.get<Partial<Labs>>('labs', {})
-    this.labs = { crew: savedLabs.crew === true }
+    // crew-out-of-labs (D-CREW-1): Team up graduated from Labs. On by default for new installs
+    // (unset -> on); a user who saved it off keeps it off.
+    this.labs = { crew: savedLabs.crew !== false }
     this.useSkills = this.store.get<boolean>('useSkills', true) !== false
     this.notify = parseNotifyPrefs(this.store.get<unknown>('notify', {}))
     this.hideFromCapture = parseHideFromCapture(this.store.get<unknown>('hideFromCapture', DEFAULT_HIDE_FROM_CAPTURE))
@@ -491,6 +494,7 @@ export class Controller {
     this.proactive = new ProactiveService({
       store: this.store,
       habits: this.habits,
+      aboutMe: () => this.aboutMe(),
       onHabitAccepted: () => this.bump((p) => ({ ...p, habitsAccepted: p.habitsAccepted + 1 })),
       routineFiles: this.routineFiles,
       signals: new SignalWatcher(join(data, 'signals'), (signal) => this.proactive.onSignal(signal), warn),
@@ -1618,6 +1622,24 @@ export class Controller {
   }
 
   /** A tapped proactive choice: an off-the-record task (section 8.5). False if it can't run now. */
+  /** About you: local-only facts, read from the same settings store. */
+  aboutMe(): AboutMe {
+    return parseAboutMe(this.store.get<unknown>('aboutMe', EMPTY_ABOUT))
+  }
+
+  /** Validate and save About you, refusing any secret-shaped value. */
+  setAboutMe(raw: unknown): { ok: true } | { ok: false; field?: string; error: string } {
+    const me = parseAboutMe(raw)
+    for (const [field, value] of Object.entries(me.fields)) {
+      if (value && looksSensitive(value)) return { ok: false, field: field as AboutField, error: 'Klip doesn’t keep this kind of detail.' }
+    }
+    for (const link of me.links) {
+      if (looksSensitive(link.label) || looksSensitive(link.url)) return { ok: false, field: 'link', error: 'Klip doesn’t keep this kind of detail.' }
+    }
+    this.store.set('aboutMe', me)
+    return { ok: true }
+  }
+
   private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean {
     const s = this.sessions.get(helperId)
     if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false

@@ -6,6 +6,16 @@
 
 export const NEXT_STEP_TEXT = 'Next step: look at the screen again (observe_screen) and mark the next step of the route.'
 
+/**
+ * Teach, don't solve: for homework and coursework. Extends showPrompt so Klip marks the METHOD
+ * and stops before the answer, so the user learns instead of copying. Pure.
+ */
+export function teachPrompt(topic: string): string {
+  return `${showPrompt(topic)}
+
+(This is the user's own work to learn from. Mark the METHOD only: number each step with a badge and put a short note beside it ("Take 6 from both sides"). Stop before the final answer. Put a note that says "Your turn" where the answer goes. Never write the answer, the final number or a finished sentence for them, even if asked in the same message.)`
+}
+
 export function showPrompt(request: string): string {
   return `${request}
 

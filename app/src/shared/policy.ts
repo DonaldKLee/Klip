@@ -476,6 +476,7 @@ export function evaluateStep(step: ChoiceStep | Step, config: PolicyConfig, ctx:
       return { decision: 'allow', reason: '', rule: 'internal' }
     case 'task':
     case 'glance':
+    case 'show':
     case 'routine':
       return ctx.tapped ? { decision: 'allow', reason: '', rule: 'step_tapped' } : { decision: 'ask', reason: 'This asks your AI app, so it only runs when you tap.', rule: 'tokens_need_tap' }
     case 'shortcut':

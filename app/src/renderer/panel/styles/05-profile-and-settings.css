@@ -663,3 +663,56 @@
   cursor: pointer;
 }
 
+/* About you: labelled text fields, link rows, Save/Clear. Reuses the role input look. */
+.irow--field {
+  align-items: stretch;
+}
+
+.field__input {
+  width: 100%;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.field__input:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: color-mix(in srgb, var(--tint) 55%, transparent);
+}
+
+.field__input::placeholder {
+  color: var(--text-3);
+}
+
+.field__link {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field__input--label {
+  max-width: 34%;
+}
+
+.field__error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--possess-text);
+  font-size: var(--text-caption);
+}
+
+.field__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+

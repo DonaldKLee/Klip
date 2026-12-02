@@ -11,6 +11,8 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 const api: KiroGoApi = {
   getSnapshot: () => ipcRenderer.invoke(CH.getSnapshot),
   setProactive: (patch) => ipcRenderer.invoke(CH.setProactive, patch),
+  getAboutMe: () => ipcRenderer.invoke(CH.getAboutMe),
+  setAboutMe: (raw) => ipcRenderer.invoke(CH.setAboutMe, raw),
   acceptPact: () => ipcRenderer.invoke(CH.acceptPact),
   wipeProactive: () => ipcRenderer.invoke(CH.wipeProactive),
   forgetReactions: (id) => ipcRenderer.invoke(CH.forgetReactions, id),
