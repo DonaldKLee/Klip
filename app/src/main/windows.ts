@@ -83,6 +83,12 @@ export class Windows {
   /** Where the user dragged the quick bar, if they did. */
   private quickMoved: { x: number; y: number } | null = null
   private quickDragging = false
+  /**
+   * Keep Klip's ghosts and quick bar out of screenshots, screen recordings and screen sharing
+   * (NSWindowSharingNone). Also keeps the ghosts out of Klip's own screen looks. Set from the
+   * user's "Hide Klip from screenshots" setting; the panel window is never protected.
+   */
+  private hideFromCapture: boolean
   /** True while a ghost holds the desktop. The quick bar stays open then (quickbar-during-possession). */
   private desktopHeld = false
   /** Overlays (by webContents id) whose pointer is over a ghost or its bubble. */
@@ -92,6 +98,22 @@ export class Windows {
   /** Called after displays are added, removed or rearranged. */
   onDisplaysChanged: () => void = () => {}
   onPanelShownOrHidden: () => void = () => {}
+
+  constructor(hideFromCapture: boolean) {
+    this.hideFromCapture = hideFromCapture
+  }
+
+  /**
+   * The user changed "Hide Klip from screenshots": remember it for windows made later, and apply
+   * it to the ghost overlays and the quick bar now, so it takes effect with no restart. The panel
+   * is left unprotected.
+   */
+  setHideFromCapture(on: boolean): void {
+    this.hideFromCapture = on
+    for (const win of [...this.overlays.values(), this.quickBar]) {
+      if (win && !win.isDestroyed()) win.setContentProtection(on)
+    }
+  }
 
   displayBounds(): Rectangle {
     return screen.getPrimaryDisplay().bounds
@@ -179,8 +201,8 @@ export class Windows {
       webPreferences: overlayPreferences,
     })
     win.setAlwaysOnTop(true, 'screen-saver')
-    // Keep the ghosts out of screenshots and screen recordings (NSWindowSharingNone).
-    win.setContentProtection(true)
+    // Keep the ghosts out of screenshots and screen recordings (NSWindowSharingNone), when the setting is on.
+    win.setContentProtection(this.hideFromCapture)
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     win.setIgnoreMouseEvents(true, { forward: true })
     win.once('ready-to-show', () => win.showInactive())
@@ -278,8 +300,8 @@ export class Windows {
     })
     win.setAlwaysOnTop(true, 'pop-up-menu')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-    // Same as the other windows: Klip stays out of screenshots, including Glance's.
-    win.setContentProtection(true)
+    // Same as the overlay: Klip stays out of screenshots, including Glance's, when the setting is on.
+    win.setContentProtection(this.hideFromCapture)
     // Like Spotlight: clicking anywhere else puts it away. While a ghost holds the desktop the
     // bar stays open instead, so the user can add a next step while watching it work (the ghost
     // bringing its target app forward would otherwise blur and dismiss the bar).

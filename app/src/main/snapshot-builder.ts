@@ -50,6 +50,7 @@ export interface SnapshotSource {
   login: AppSnapshot['login']
   skills: AppSnapshot['skills']
   notify: AppSnapshot['notify']
+  hideFromCapture: AppSnapshot['hideFromCapture']
   voice: AppSnapshot['voice']
   models: AppSnapshot['models']
   usage: AppSnapshot['usage']
@@ -108,6 +109,7 @@ export function buildSnapshot(src: SnapshotSource): AppSnapshot {
     login: src.login,
     skills: src.skills,
     notify: src.notify,
+    hideFromCapture: src.hideFromCapture,
     voice: src.voice,
     models: src.models,
     usage: src.usage,

@@ -226,6 +226,21 @@ function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProf
         <>
           <PermissionsPage snap={snap} />
           <h3 className="ihead ihead--section">Privacy</h3>
+          <ul className="ilist">
+            <li>
+              <label className="irow irow--switch">
+                <span className="irow__text">
+                  <span className="irow__label">Hide Klip from screenshots and screen sharing</span>
+                  <span className="irow__help">
+                    {snap.hideFromCapture
+                      ? 'Your ghosts stay out of screenshots, screen recordings and shared screens, and out of what your agents see.'
+                      : 'Ghosts show up in recordings and screen shares, which is handy for demos. Agents may see their own ghosts when they look at your screen.'}
+                  </span>
+                </span>
+                <input type="checkbox" role="switch" checked={snap.hideFromCapture} onChange={(e) => void window.kirogo.setHideFromCapture(e.target.checked)} />
+              </label>
+            </li>
+          </ul>
           <DataPage session={session} snap={snap} onOpenLocal={() => onPage('local')} />
         </>
       )

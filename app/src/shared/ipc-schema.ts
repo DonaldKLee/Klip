@@ -87,6 +87,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   setOpenAtLogin: [bool],
   setUseSkills: [bool],
   setNotify: [bool, bool],
+  setHideFromCapture: [bool],
   checkSkills: [],
   openChat: [id, id],
   deleteChat: [id, id],

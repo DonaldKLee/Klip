@@ -33,6 +33,7 @@ import { breakdownPrompt, breakdownQuestion } from '@shared/breakdown'
 import { isStudySeconds, studyPrompt } from '@shared/study'
 import { notePath } from './notes'
 import { playChime, showBanner } from './notify'
+import { DEFAULT_HIDE_FROM_CAPTURE, parseHideFromCapture } from '@shared/capture'
 import { DEFAULT_NOTIFY, needsYouBanner, needsYouPlan, parseNotifyPrefs, type NotifyPrefs } from '@shared/notify'
 import { rolePrompt, template } from '@shared/templates'
 import { MAX_ANSWER_CHARS, type Action, type InboundMessage, type RecipeStatus } from '@shared/protocol'
@@ -229,6 +230,8 @@ export class Controller {
   private useSkills: boolean
   /** The sound and the banner when a helper needs the user and Klip isn't in front. */
   private notify: NotifyPrefs = DEFAULT_NOTIFY
+  /** Whether Klip hides its ghosts and quick bar from screenshots, screen recordings and screen sharing. */
+  private hideFromCapture: boolean = DEFAULT_HIDE_FROM_CAPTURE
   /** The user's skills per agent CLI, from the last look at their folders. */
   private skills: Partial<Record<BackendId, SkillInfo[]>> = {}
   /** What each agent CLI says it offers. */
@@ -361,6 +364,7 @@ export class Controller {
     this.labs = { crew: savedLabs.crew === true }
     this.useSkills = this.store.get<boolean>('useSkills', true) !== false
     this.notify = parseNotifyPrefs(this.store.get<unknown>('notify', {}))
+    this.hideFromCapture = parseHideFromCapture(this.store.get<unknown>('hideFromCapture', DEFAULT_HIDE_FROM_CAPTURE))
     this.refreshSkills()
     this.models = new ModelCatalogs(this.store.get<unknown>('modelCatalogs', {}), (all) => {
       this.store.set('modelCatalogs', all)
@@ -371,7 +375,7 @@ export class Controller {
       this.store.set('usageReports', all)
       this.emit()
     })
-    this.windows = new Windows()
+    this.windows = new Windows(this.hideFromCapture)
     this.bridge = new BridgeServer(join(data, 'run'), {
       onRequest: (sid, msg) => this.gate.onRequest(sid, msg),
       onProgress: (sid, msg) => this.gate.onProgress(sid, msg),
@@ -956,6 +960,7 @@ export class Controller {
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
       notify: this.notify,
+      hideFromCapture: this.hideFromCapture,
       voice: this.voice.view(),
       models: this.models.all(),
       usage: this.usage.all(),
@@ -1969,6 +1974,15 @@ export class Controller {
     if (typeof sound !== 'boolean' || typeof banner !== 'boolean') return
     this.notify = { sound, banner }
     this.store.set('notify', this.notify)
+    this.emit()
+  }
+
+  /** Settings → This Mac: hide the ghosts and quick bar from screenshots, recordings and screen sharing. Applies live. */
+  setHideFromCapture(on: unknown): void {
+    if (typeof on !== 'boolean') return
+    this.hideFromCapture = on
+    this.store.set('hideFromCapture', on)
+    this.windows.setHideFromCapture(on)
     this.emit()
   }
 

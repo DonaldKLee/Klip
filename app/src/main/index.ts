@@ -159,6 +159,7 @@ app.whenReady().then(async () => {
   handle('setOpenAtLogin', (_e, on) => c.setOpenAtLogin(on))
   handle('setUseSkills', (_e, on) => c.setUseSkills(on))
   handle('setNotify', (_e, sound, banner) => c.setNotify(sound, banner))
+  handle('setHideFromCapture', (_e, on) => c.setHideFromCapture(on))
   handle('checkSkills', () => c.checkSkills())
   handle('hidePanel', () => c.hidePanel())
   handle('openChat', (_e, id, chatId) => c.openChat(id, chatId))

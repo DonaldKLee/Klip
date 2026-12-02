@@ -57,6 +57,7 @@ export const CH = {
   setOpenAtLogin: 'kirogo:set-open-at-login',
   setUseSkills: 'kirogo:set-use-skills',
   setNotify: 'kirogo:set-notify',
+  setHideFromCapture: 'kirogo:set-hide-from-capture',
   checkSkills: 'kirogo:check-skills',
   openChat: 'kirogo:open-chat',
   deleteChat: 'kirogo:delete-chat',

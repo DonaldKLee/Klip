@@ -78,6 +78,7 @@ const api: KiroGoApi = {
   setOpenAtLogin: (on) => ipcRenderer.invoke(CH.setOpenAtLogin, on),
   setUseSkills: (on) => ipcRenderer.invoke(CH.setUseSkills, on),
   setNotify: (sound, banner) => ipcRenderer.invoke(CH.setNotify, sound, banner),
+  setHideFromCapture: (on) => ipcRenderer.invoke(CH.setHideFromCapture, on),
   checkSkills: () => ipcRenderer.invoke(CH.checkSkills),
   hidePanel: () => ipcRenderer.invoke(CH.hidePanel),
   openChat: (id, chatId) => ipcRenderer.invoke(CH.openChat, id, chatId),

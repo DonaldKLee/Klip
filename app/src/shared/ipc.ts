@@ -357,6 +357,8 @@ export interface AppSnapshot {
   labs: Labs
   /** The chime and the banner for "needs you" (Settings → Notifications). */
   notify: { sound: boolean; banner: boolean }
+  /** Hide the ghosts and quick bar from screenshots, recordings and screen sharing (Settings → This Mac). */
+  hideFromCapture: boolean
   voice: VoiceView
   /** Klip opens when the user logs in. `approval`: macOS wants the user to allow it in Login Items. */
   login: { on: boolean; approval: boolean }
@@ -695,6 +697,8 @@ export interface KiroGoApi {
   setUseSkills(on: boolean): Promise<void>
   /** The chime and the banner when a helper needs you and Klip isn't in front. */
   setNotify(sound: boolean, banner: boolean): Promise<void>
+  /** Hide the ghosts and quick bar from screenshots, recordings and screen sharing (applies live). */
+  setHideFromCapture(on: boolean): Promise<void>
   /** Look at the skill folders again. */
   checkSkills(): Promise<void>
   /** Start a fresh chat with this ghost. Its other chats keep their history and context. */
