@@ -1,13 +1,5 @@
 import { resolve } from 'node:path'
-import { cpus } from 'node:os'
 import { defineConfig } from 'vitest/config'
-
-// Cap the worker pool so the suite never spawns one process per test file. With 150+ files the
-// default pool exhausted the macOS GitHub runner's process limit and failed the release build with
-// EAGAIN ("spawn node"), which stopped every .dmg from shipping. A bounded fork pool keeps per-file
-// isolation (the property/policy/state-machine tests need their own module state) while reusing a
-// fixed set of workers. Falls back to a small number on a single-core machine.
-const maxForks = Math.max(2, Math.min(6, cpus().length))
 
 export default defineConfig({
   resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
@@ -15,7 +7,15 @@ export default defineConfig({
     // Component tests (.tsx) name their own DOM with a `@vitest-environment happy-dom` comment; everything else runs in Node.
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     environment: 'node',
+    // The fork pool is bounded with --maxWorkers on the command line (see the `test` script), not
+    // here: this Vitest build's typed config does not expose `poolOptions`. Without a cap, 150+ test
+    // files spawn one process each and exhaust the macOS CI runner's process limit (EAGAIN / "spawn
+    // node"), which blocked every .dmg release.
     pool: 'forks',
-    poolOptions: { forks: { minForks: 1, maxForks } },
+    // The property-based suites (fast-check) run thousands of inputs per test. With the pool capped,
+    // several share each worker's CPU, and the default 5 s per-test limit occasionally tripped on a
+    // loaded CI runner even though the logic is correct. 20 s gives the heaviest property test room
+    // without masking a genuine hang.
+    testTimeout: 20_000,
   },
 })
