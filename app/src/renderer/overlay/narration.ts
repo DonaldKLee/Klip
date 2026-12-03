@@ -4,6 +4,7 @@
  */
 
 import type { ChatMessage } from '@shared/ipc'
+import { REMOTE_MARKER } from '@shared/remote-offer'
 
 /** About three lines of the 280 px bubble, so the cut lands on a word; the CSS clamp is only the backstop. */
 export const MAX_NARRATION = 110
@@ -11,6 +12,8 @@ export const MAX_NARRATION = 110
 /** Markdown to plain text, enough for a short bubble: no marks, links as their text. */
 export function plainText(md: string): string {
   return md
+    // The permission/Remote-control marker is never spoken or shown; the chat turns it into a button instead (4.1).
+    .split(REMOTE_MARKER).join(' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')

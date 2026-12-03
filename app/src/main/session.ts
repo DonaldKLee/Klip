@@ -55,6 +55,8 @@ export interface Task {
   crew: boolean
   /** Glance: the task may only look at the screen. */
   glance: boolean
+  /** Screen access was missing when this task started, so the agent was told to offer the permission; the offer button is extracted at task end whether or not the helper is look-only (failure-explanations 4.1). */
+  screenMissing?: boolean
   /** Klip made this a glance from the wording; the user didn't pick it, so an image still asks first (D70). */
   autoGlance?: boolean
   /** A tapped glance's original question, so "take over" can re-ask it on the record with acting on. In memory only. */
