@@ -26,7 +26,7 @@ describe('Claude Code stream replay', () => {
     )
   })
 
-  it('streams text into the same bubble that the whole message then replaces', () => {
+  it('streams each text block into its own bubble by real index, and the final message adds no duplicate (B1)', () => {
     const blocks = fc.array(fc.array(fc.string({ minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 6 }), { minLength: 1, maxLength: 3 })
     fc.assert(
       fc.property(blocks, (chunksPerBlock) => {
@@ -39,12 +39,15 @@ describe('Claude Code stream replay', () => {
         const texts = replayClaude(lines).filter((s): s is Extract<typeof s, { type: 'text' }> => s.type === 'text')
         chunksPerBlock.forEach((chunks, index) => {
           const mine = texts.filter((s) => s.id === `${id}-${index}`)
-          // Every delta appends, in order, to this block's bubble...
+          // Every delta appends, in order, to this block's own bubble (keyed by the real block index)...
           expect(mine.filter((s) => s.append).map((s) => s.text).join('')).toBe(chunks.join(''))
-          // ...and the whole message, if it has visible text, replaces it last.
-          const last = mine.at(-1)!
-          if (chunks.join('').trim()) expect(last).toEqual({ type: 'text', id: `${id}-${index}`, text: chunks.join('').trim(), append: false })
+          // ...and because the text streamed, the final whole message adds NO second (append:false) bubble.
+          // That duplicate was B1: a text block after a tool call got a different id and showed twice.
+          expect(mine.some((s) => !s.append)).toBe(false)
         })
+        // No text step carries an id the deltas never used (the old bug minted `${message.id}-${arrayIndex}`).
+        const streamedIds = new Set(chunksPerBlock.map((_, index) => `${id}-${index}`))
+        expect(texts.every((s) => streamedIds.has(s.id))).toBe(true)
       }),
     )
   })
