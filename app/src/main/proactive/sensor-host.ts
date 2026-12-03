@@ -8,6 +8,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { BROWSERS, parseSensorLine, type SensorSample } from '@shared/activity'
+import { redactSecrets } from '@shared/text-budget'
+import { causeOf, CAUSE_MESSAGES } from '@shared/setup-view'
 import { childEnv } from '../env'
 import { ghostHandsDir, pythonEnv } from '../ghost-hands'
 
@@ -56,6 +58,8 @@ export class SensorHost implements SensorSource {
   private restartTimer: NodeJS.Timeout | null = null
   private badLines = 0
   private problemText: string | null = null
+  /** The last stderr lines (redacted), kept so a crash can say WHY and offer Copy details (5.2). Never sample content. */
+  private stderrTail: string[] = []
 
   constructor(
     private uv: () => string | null,
@@ -69,6 +73,11 @@ export class SensorHost implements SensorSource {
 
   problem(): string | null {
     return this.problemText
+  }
+
+  /** The redacted tail of the sensor's own stderr, for a Copy details button. Empty when healthy. */
+  details(): string {
+    return this.stderrTail.join('\n')
   }
 
   start(config: SensorConfig): void {
@@ -138,11 +147,25 @@ export class SensorHost implements SensorSource {
         if (r.value.type === 'sample') {
           this.attempt = 0
           this.problemText = null
+          this.stderrTail = []
           this.onSample(r.value)
         }
       }
     })
-    child.stderr!.resume()
+    // Keep the last 20 stderr lines, redacted, so a crash can name a cause. Never the sample content.
+    this.stderrTail = []
+    let errBuf = ''
+    child.stderr!.setEncoding('utf8')
+    child.stderr!.on('data', (chunk: string) => {
+      errBuf += chunk
+      if (errBuf.length > 16 * 1024) errBuf = errBuf.slice(-16 * 1024)
+      const lines = errBuf.split('\n')
+      errBuf = lines.pop() ?? ''
+      for (const l of lines) {
+        const line = redactSecrets(l).trim()
+        if (line) this.stderrTail = [...this.stderrTail, line].slice(-20)
+      }
+    })
     child.on('error', () => {})
     child.on('close', () => {
       if (this.child !== child) return
@@ -150,7 +173,18 @@ export class SensorHost implements SensorSource {
       if (!this.wanted) return
       const now = Date.now()
       this.failures = [...this.failures.filter((t) => now - t < 5 * 60_000), now]
-      if (this.failures.length >= 3) this.problemText = 'Proactive is paused: its sensors stopped. Klip keeps trying.'
+      if (this.failures.length >= 3) {
+        // Say why, from the sensor's own stderr, instead of a bare "its sensors stopped".
+        const detail = this.stderrTail.join('\n')
+        const why = /ModuleNotFoundError|ImportError|No module named/i.test(detail)
+          ? 'Proactive is paused: Klip’s desktop tools are incomplete. Open setup and run Check again.'
+          : /Python|command not found|ENOENT/i.test(detail)
+            ? 'Proactive is paused: Klip couldn’t start its Python tools.'
+            : CAUSE_MESSAGES[causeOf(detail)] !== CAUSE_MESSAGES.other
+              ? `Proactive is paused: ${CAUSE_MESSAGES[causeOf(detail)]}`
+              : 'Proactive is paused: its sensors stopped. Klip keeps trying.'
+        this.problemText = why
+      }
       this.log('sensor_exit')
       const wait = BACKOFF_S[Math.min(this.attempt++, BACKOFF_S.length - 1)]! * 1000
       this.restartTimer = setTimeout(() => {
