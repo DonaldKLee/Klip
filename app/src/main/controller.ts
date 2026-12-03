@@ -905,9 +905,16 @@ export class Controller {
     this.setupPoll = setInterval(() => {
       if (this.setup.checking) return
       const open = this.windows.panel?.isVisible()
+      // Permissions are cheap to re-probe, so they stay on the 3 s cadence.
       if (this.setupWatch.watchingPermissions) void this.setupWatch.refreshPermissions()
-      else if (!this.isReady() && open) void this.recheckSetup()
       else if (!this.screenAllowed() && open) void this.setupWatch.refreshPermissions()
+      // The full setup recheck runs the three CLI login checks and uv sync, which are expensive. On a
+      // fresh Mac the 3 s poll kept several processes busy continuously. Throttle it to once every 30 s
+      // (audit 6.1); panel focus and the Check again button still recheck immediately via recheckSetup().
+      if (!this.isReady() && open && Date.now() - this.lastSetupRecheck >= 30_000) {
+        this.lastSetupRecheck = Date.now()
+        void this.recheckSetup()
+      }
     }, 3000)
   }
 
@@ -1108,7 +1115,12 @@ export class Controller {
     return this.setupWatch.screenAllowed()
   }
 
+  /** When the last full setup recheck ran, so the 3 s poll can throttle the expensive checks to 30 s (6.1). */
+  private lastSetupRecheck = 0
+
   recheckSetup(promptForPermissions = false): Promise<void> {
+    // An explicit recheck (panel focus, Check again) runs now and resets the poll's throttle window.
+    this.lastSetupRecheck = Date.now()
     return this.setupWatch.recheck(promptForPermissions)
   }
 
