@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { classifyFailure } from '@shared/failure'
+import { permissionsLostOnUpdate, type PermissionSnapshot } from '@shared/permission-recovery'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
@@ -890,6 +891,10 @@ export class Controller {
     }
     this.initLoginItem()
     await this.recheckSetup()
+    // "Updated, and macOS turned the permissions off": ad-hoc signing re-keys the grants to each new
+    // build, so an update silently drops them. Tell the user with a one-click Fix it instead of letting
+    // them hunt (audit 2.3). Runs after the first probe, so permissions are known.
+    this.checkPermissionRecovery()
     // Sensing needs the desktop tools, which setup just found.
     this.proactive.start()
     // Habit memory: habits.md in step with the log, and in development a seeded history (KLIP_HABITS_SEED, never packaged).
@@ -1148,6 +1153,27 @@ export class Controller {
 
   resetPermissions(): Promise<void> {
     return this.setupWatch.resetPermissions()
+  }
+
+  /**
+   * After the first probe: if the app was updated and a permission that was on last run is now off,
+   * show a one-click Fix it (audit 2.3). Then remember this run's version and permissions. Pure
+   * decision in `shared/permission-recovery.ts`; here is the store + the card.
+   */
+  private checkPermissionRecovery(): void {
+    const now = this.setup.permissions
+    if (!now) return
+    const version = app.getVersion()
+    const lastVersion = this.store.get<string | null>('lastRunVersion', null)
+    const last = this.store.get<PermissionSnapshot | null>('lastPermissions', null)
+    if (permissionsLostOnUpdate({ version, lastVersion, now, last })) {
+      showBanner('Klip was updated', 'macOS turned off its permissions. Click to turn them back on.', () => void this.resetPermissions())
+      // A session is guaranteed by now; put a Fix it card in the primary ghost's chat too.
+      const primary = [...this.sessions.values()][0]
+      if (primary) this.addMessage(primary, 'system', 'Klip was updated, and macOS turned off its permissions. Open Settings → This Mac → Reset and try again to turn them back on.')
+    }
+    this.store.set('lastRunVersion', version)
+    this.store.set('lastPermissions', now)
   }
 
   private setPractice(v: 'offered' | 'skipped' | 'done' | null): void {
