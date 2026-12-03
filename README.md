@@ -16,9 +16,18 @@ Remember the 1997 paperclip that offered to help and then couldn't do anything? 
 
 - A Mac with an Apple chip (M1 or newer). Check:  → About This Mac → **Chip** says "Apple M…".
 - macOS 14 (Sonoma) or newer.
-- A free Kiro account. Klip uses Kiro to do its thinking.
+- An internet connection the first time you open Klip. It downloads its tools once (a managed Python and a few packages, about 150 MB), then works offline for the parts that don't need the AI.
+- **One** AI app, installed and signed in. Klip uses it to think. Pick any one:
 
-You don't need to install anything else. Klip brings its own tools.
+| AI app | Install (paste into Terminal) | Sign in |
+|---|---|---|
+| **Kiro CLI** (free account) | `curl -fsSL https://cli.kiro.dev/install \| bash` | `kiro-cli login` |
+| **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | run `claude` once and follow the steps |
+| **Codex** | `brew install codex` or `npm i -g @openai/codex` | `codex login` |
+
+You can install more than one and pick which one each ghost uses later. Optional: [Ollama](https://ollama.com) to run a model on your own Mac, so nothing leaves your computer.
+
+Klip brings the rest of its tools itself.
 
 There are two ways to install it. **Way A is the easiest.** Pick one.
 
@@ -133,8 +142,23 @@ Click a ghost at the edge of your screen (or press ⌥⌘G), type what you want,
 | "Kiro isn't signed in" in the checklist | Open Terminal, run `kiro-cli login`, sign in, then click **Check again** in Klip. |
 | The ghost doesn't move or click | Make sure **Klip** is switched on under both **Accessibility** and **Screen Recording** in System Settings → Privacy & Security. Then quit Klip and open it again. |
 | The permission switches are on, but Klip still asks | In Klip, open **Settings → This Mac** and click **Reset and try again**. |
+| Permissions were on, now Klip asks again (after updating) | An update can reset macOS permissions. Click **Fix it** when Klip offers it, or open **Settings → This Mac → Reset and try again**. |
+| "Claude Code is not installed" but `claude` works in Terminal | You installed it with nvm, volta or mise. Update Klip (it now reads your shell's PATH), or run `ln -s "$(which claude)" ~/.local/bin/claude`. |
+| Setup is stuck on "Setting up tools" | Klip needs the internet once to download its tools. Connect and click **Check again**. **Copy details** shows what failed. |
 | "Apple could not verify Klip" | See step 4 of **[Way B](#way-b-download-the-app-from-the-website)**. |
 | "The download is for Apple silicon" | You have an Intel Mac. See **[For developers](#for-developers)** to run it from source. |
+
+---
+
+## Updating Klip
+
+Run the install line from **[Way A](#way-a-copy-and-paste-into-terminal-easiest)** again, or download the newest `Klip-arm64.dmg` from **[Way B](#way-b-download-the-app-from-the-website)** and drag it over the old one. If Klip says macOS turned off its permissions after an update, click **Fix it** (or **Settings → This Mac → Reset and try again**).
+
+---
+
+## Uninstalling
+
+Quit Klip, then drag **Klip** from your Applications folder to the Trash. To also clear its settings, delete `~/Library/Application Support/Klip`. To remove its permissions, open System Settings → Privacy & Security → Accessibility (and Screen Recording), select Klip, and click **−**.
 
 ---
 
