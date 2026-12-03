@@ -14,6 +14,7 @@ import { homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } from 'electron'
 import { chatAfterDelete, chatTitle } from '@shared/chats'
+import { classifyFailure } from '@shared/failure'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
@@ -1571,11 +1572,13 @@ export class Controller {
     this.habits.endRun(task.id, outcome === 'ok' ? 'done' : outcome === 'cancelled' ? 'stopped' : 'failed')
     this.finishPractice(s.id, outcome)
     if (outcome === 'error') {
-      // A picked model the CLI refuses: say how to fix it, instead of only the raw error.
-      const badModel = s.record.model && /model_not_found|model[^.]{0,60}(not supported|not found|unavailable|does not exist)/i.test(result.message ?? '')
-      const hint = badModel ? ` Pick another model, or Default, in ${s.name}’s profile.` : ''
+      // Classify the raw failure into one plain sentence instead of surfacing the CLI's own text (4.3).
+      const classified = s.backendId ? classifyFailure(s.backendId, { message: result.message, stderr: result.cause === 'crash' ? 'crashed' : undefined }) : null
+      // A picked model the CLI refuses: say how to fix it in this ghost's profile.
+      const hint = classified?.kind === 'model' && s.record.model ? ` Pick another model, or Default, in ${s.name}’s profile.` : ''
       const crash = result.cause === 'crash' && !off && s.lastSend !== null
-      const text = (result.message ? `The agent stopped: ${result.message}${hint}` : `The agent stopped unexpectedly.${hint}`) + (crash ? ` It may already have done part of this.${s.lastSend!.hadFiles ? ' Attached files are not sent again.' : ''}` : '')
+      const base = classified ? classified.words : result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.'
+      const text = `${base}${hint}` + (crash ? ` It may already have done part of this.${s.lastSend!.hadFiles ? ' Attached files are not sent again.' : ''}` : '')
       if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
       else this.addMessage(s, 'system', text, randomUUID(), [], crash ? { retry: true } : {})
     }
