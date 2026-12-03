@@ -80,6 +80,34 @@ def test_the_tool_sends_only_display_messages_and_asks_for_no_decision():
     assert bridge.doodles[-1] is None
 
 
+def first_set_window_id():
+    """The window id of the first mark set a fresh ghost-hands process (a new chat) sends."""
+    bridge = FakeBridge()
+    desktop = FakeDesktop()
+    a = Actuator(desktop, bridge, sleep=lambda s: None, exclude_pids=set())
+    a.mark_watch = False
+    a.snapshots.add(desktop.display(), ImageGeometry(100, 100), None, [el(1)])
+    a.mark_screen("s1", [{"kind": "circle", "element": "e1"}])
+    return bridge.doodles[-1]["windowId"]
+
+
+def test_each_chat_sends_its_first_marks_under_a_new_window_id():
+    # Klip hides a set the user cleared by its window id. Snapshot ids and revisions start over in every
+    # process, so without a per-run part every chat's first set was "s1.1" and stayed hidden after one clear.
+    first, second = first_set_window_id(), first_set_window_id()
+    assert first != second
+    assert first.endswith(".s1.1") and second.endswith(".s1.1")
+    assert len(first) <= 80
+
+
+def test_the_run_prefixes_the_window_id_and_is_optional():
+    s = snap([el(1)])
+    with_run = marking.build(s, [{"kind": "circle", "element": "e1"}], 3, run="ab12cd34")
+    without = marking.build(s, [{"kind": "circle", "element": "e1"}], 3)
+    assert with_run.message["windowId"] == "ab12cd34.s1.3"
+    assert without.message["windowId"] == "s1.3"
+
+
 def test_a_stale_snapshot_is_refused():
     a = Actuator(FakeDesktop(), FakeBridge(), sleep=lambda s: None, exclude_pids=set())
     with pytest.raises(ToolError) as e:

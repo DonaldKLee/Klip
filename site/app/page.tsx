@@ -26,7 +26,7 @@ const FEATURES: { icon: IconId; look: LookId; name: string; text: string }[] = [
   { icon: 'ask', look: 'dusk', name: 'Asks first', text: 'Send, Submit, Pay and Delete wait for your OK.' },
   { icon: 'esc', look: 'ember', name: 'Esc stops it', text: 'It lets go of your Mac within a second.' },
   { icon: 'mark', look: 'rose', name: 'Shows, doesn’t click', text: 'Circles, arrows and numbered steps on your screen.' },
-  { icon: 'notice', look: 'moss', name: 'Notices when you’re stuck', text: 'Offers once, then leaves you alone.' },
+  { icon: 'notice', look: 'moss', name: 'Notices when you’re stuck', text: 'Offers once. Say no and it rests a day, 3 days, a week, then a month.' },
   { icon: 'read', look: 'frost', name: 'Reads for you', text: 'Whole pages and PDFs, summed up.' },
   { icon: 'voice', look: 'dusk', name: 'Talk to it', text: 'Say “Hey Klip.” Your voice is turned into text on your Mac.' },
   { icon: 'routine', look: 'moss', name: 'Routines', text: 'Save work you repeat. Run it now or on a schedule.' },
@@ -170,16 +170,27 @@ export default function Home() {
           <div className="safety">
             <div className="safety__copy">
               <h2 id="safety-title" className="h2">Press Esc. It lets go.</h2>
-              <p className="lead">You’re always in charge. Try it on Cinder.</p>
+              <p className="lead">
+                You’re always in charge. <span className="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>.</kbd></span> stops every Klip at once. Try it on Cinder.
+              </p>
               <ul className="rules2" data-roam="These rules are in code. I can’t talk my way past them either.">
                 <li>
-                  <b>Asks first</b>Before Send, Submit, Pay or Delete. No answer means no.
+                  <b>Asks first</b>Before Send, Submit, Pay or Delete. No answer in 60 seconds counts as no.
                 </li>
                 <li>
                   <b>Never touches</b>Passwords, Keychain, Terminal or System Settings.
                 </li>
                 <li>
                   <b>Rules in code</b>The AI suggests. Klip decides what’s safe.
+                </li>
+                <li>
+                  <b>Limits on every task</b>
+                  <ul className="limits2">
+                    <li>200 actions</li>
+                    <li>15 minutes</li>
+                    <li>8 failures in a row</li>
+                    <li>10 sends</li>
+                  </ul>
                 </li>
               </ul>
             </div>

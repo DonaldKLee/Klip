@@ -1640,13 +1640,15 @@ export class Controller {
     return { ok: true }
   }
 
-  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean {
+  private startProactiveTask(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; marks?: boolean; run?: { routine: string; why: RunWhy } }): boolean {
     const s = this.sessions.get(helperId)
     if (!s || s.task || !this.isReady() || !this.uv || (opts.glance && !this.screenAllowed())) return false
     const agent = this.agentOf(s)
     if (!this.offRecord.available(agent)) return false
     // A routine's report is the point of it: when it ends, the chat comes up with the answer (like About my screen).
-    if (opts.show) this.chatAfterLook.add(s.id)
+    // Not for Show me: its answer is the marks, and the panel would cover them and take the front from their app,
+    // which clears them. Its words still show in the agent's bubble, like a Show me asked from the chat.
+    if (opts.show && !opts.marks) this.chatAfterLook.add(s.id)
     // Every tapped suggestion or routine is its own incognito chat: a new CLI conversation, so an earlier answer can't leak into it.
     // A tapped offer is about what Klip noticed; a routine or action the user wrote (show) is the user's own task.
     const task = this.startTask(s, display, prompt, { glance: opts.glance, offRecord: true, freshChat: true, tappedOffer: opts.show !== true })

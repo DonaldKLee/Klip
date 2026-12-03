@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+import secrets
 import threading
 import time
 from dataclasses import dataclass
@@ -128,7 +129,9 @@ class Actuator:
         # The agent's own plan, shown to the user as a checklist (core/plan.py). Display only.
         self.plan: planning.Plan | None = None
         # Doodle marks (core/marks.py): a counter so each set has its own id, and the watcher that keeps them in place.
+        # The run id makes those ids unique across processes too: the counter starts over in every chat.
         self._mark_revision = 0
+        self._mark_run = secrets.token_hex(4)
         self._marks_stop: threading.Event | None = None
         self.mark_watch = True
         self._pending_kind: object = None
@@ -683,7 +686,7 @@ class Actuator:
         try:
             app = snap.app
             find = (lambda needle, limit: self.desktop.text_ranges(app, needle, limit)) if app is not None else None
-            built = marking.build(snap, marks, self._mark_revision, find, self._in_call())
+            built = marking.build(snap, marks, self._mark_revision, find, self._in_call(), run=self._mark_run)
         except ValueError as exc:
             raise ToolError(ErrorCode.INVALID_ARGUMENT, str(exc)) from exc
         if isinstance(built, tuple):

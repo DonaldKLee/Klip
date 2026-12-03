@@ -16,7 +16,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest --run",
+    "test": "vitest --run --maxWorkers=6",
     "hero:eval": "node scripts/hero-eval.mjs",
     "dist": "node scripts/fetch-uv.mjs && electron-vite build && electron-builder --mac --arm64 -c.directories.output=$HOME/Klip-dist"
   },

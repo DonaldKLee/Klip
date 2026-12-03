@@ -70,7 +70,7 @@ class MemoryStore implements ProactiveStore {
 interface Extras {
   shortcuts?: { panel: string | null; hideAll: string | null; stopAll: string | null }
   details?: { opened: number; closed: number }
-  offRecord?: { available: boolean; started: { display: string; prompt?: string; glance: boolean; show?: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
+  offRecord?: { available: boolean; started: { display: string; prompt?: string; glance: boolean; show?: boolean; marks?: boolean }[]; wiped: number; messages: Record<string, { id: string; role: 'user'; text: string; at: number }[]> }
   signals?: { working: number; wiped: number }
   steps?: { ran: { step: unknown; link: string | null }[] }
   idleS?: { value: number }
@@ -100,7 +100,7 @@ function harness(store: ProactiveStore = new MemoryStore(), x: Extras = {}) {
     offRecord: x.offRecord && {
       available: () => x.offRecord!.available,
       start: (id, display, prompt, o) => {
-        x.offRecord!.started.push({ display, prompt, glance: o.glance, show: o.show })
+        x.offRecord!.started.push({ display, prompt, glance: o.glance, show: o.show, ...(o.marks ? { marks: true } : {}) })
         x.offRecord!.messages[id] = [...(x.offRecord!.messages[id] ?? []), { id: `m${now}`, role: 'user', text: display, at: now }]
         return true
       },
@@ -1710,7 +1710,8 @@ describe('catch up on messages (D83) and study help (D84)', () => {
     expect(n?.text).toBe('Stuck on this Canvas assignment? I can show you how it’s done.')
     // Choice 0 is "Show me how": a look-only show task that teaches the method, never the answer.
     h.service.choose(n!.id, 0)
-    expect(o.started[0]).toMatchObject({ glance: true })
+    // It answers with marks on the screen, so it asks for the chat not to open over them.
+    expect(o.started[0]).toMatchObject({ glance: true, show: true, marks: true })
     expect(o.started[0]!.display).toMatch(/do not write the answers/i)
     expect(o.started[0]!.prompt).toMatch(/Stop before the final answer/)
   })

@@ -104,7 +104,9 @@ export interface RoutineFilesPort {
 /** Off-the-record chats (OffRecordChats, wired through the controller). `run` marks a Routine or Scheduled run for habit memory. */
 export interface OffRecordPort {
   available(helperId: string): boolean
-  start(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; run?: { routine: string; why: RunWhy } }): boolean
+  /** `marks`: the answer is drawn on the screen (Show me), so the chat must not open over it. Opening the
+   * panel takes the front from the app the marks are on, and marks go away when another app comes forward. */
+  start(helperId: string, display: string, prompt: string, opts: { glance: boolean; show?: boolean; marks?: boolean; run?: { routine: string; why: RunWhy } }): boolean
   all(): Record<string, ChatMessage[]>
   wipe(): void
 }
@@ -1093,7 +1095,7 @@ export class ProactiveService {
     if (then.do === 'show') {
       const study = groupOf(recipeId) === 'study' || studyActive({ studyUntil: null, studyTerms: this.settings.studyTerms }, this.deps.now(), this.last?.title ?? null)
       const prompt = study ? teachPrompt(then.topic) : showPrompt(then.topic)
-      const started = this.deps.offRecord?.start(helperId, `Show me: ${then.topic}`, prompt, { glance: true, show: true }) ?? false
+      const started = this.deps.offRecord?.start(helperId, `Show me: ${then.topic}`, prompt, { glance: true, show: true, marks: true }) ?? false
       this.outcome(recipeId, started ? 'ran' : 'failed')
       return
     }

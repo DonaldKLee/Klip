@@ -27,7 +27,7 @@ export interface CrewDeps {
   /** Open a new helper ghost, or null if there is no room. */
   createGhost(): Session | null
   /** Start a task for a helper; null when it could not start. */
-  startTask(helper: Session, display: string, prompt: string, kind: { jobId: string }): Task | null
+  startTask(helper: Session, display: string, prompt: string, kind: { jobId: string; skills?: boolean }): Task | null
   notice(s: Session, text: string): void
   abort(sessionId: string, reason: string): void
   releaseDesktop(sessionId: string): void
@@ -79,7 +79,9 @@ export class CrewJobs {
       const job: CrewJob = { id: `j${randomUUID().slice(0, 8)}`, leadId: s.id, helperId: helper.id, leadTaskId: task.id, taskId: '', task: r.task, status: 'running', result: '', startedAt: Date.now() }
       this.jobs.set(job.id, job)
       task.delegated += 1
-      const started = this.d.startTask(helper, `From ${s.name}: ${r.task}`, helperPrompt(s.name, r.task), { jobId: job.id })
+      // A helper's part is a plain task, so it may use the user's skills (a design skill for the designer, say),
+      // under the same Settings switch as a task asked from the chat.
+      const started = this.d.startTask(helper, `From ${s.name}: ${r.task}`, helperPrompt(s.name, r.task), { jobId: job.id, skills: true })
       if (!started) {
         this.jobs.delete(job.id)
         task.delegated -= 1

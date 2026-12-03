@@ -68,8 +68,12 @@ def _rel(r: Rect, d: DisplayGeometry) -> dict[str, float]:
     return {"x": r.x - d.origin_x, "y": r.y - d.origin_y, "width": r.width, "height": r.height}
 
 
-def build(snapshot: Snapshot, marks: Any, revision: int = 1, text_find: TextFind | None = None, call: bool = False) -> Placed | tuple[None, list[str]]:
+def build(snapshot: Snapshot, marks: Any, revision: int = 1, text_find: TextFind | None = None, call: bool = False, run: str = "") -> Placed | tuple[None, list[str]]:
     """The wire message for the marks that could be placed, and a line for each that could not.
+
+    `run` prefixes the set's window id. Snapshot ids and revisions start over in every ghost-hands
+    process (each chat), so without it a new chat's first set reuses an id ("s1.1") that Klip may
+    still remember as cleared by the user, and the new marks would be hidden.
 
     A bad list (not a list, too long, not objects) raises ValueError for the caller; a single mark that
     can't be placed is reported and skipped, so the rest still show. A mark names `element` (an id from
@@ -146,7 +150,7 @@ def build(snapshot: Snapshot, marks: Any, revision: int = 1, text_find: TextFind
     placed = placed[:MAX_MARKS]
     anchors = {k: v for k, v in anchors.items() if any(p["id"] == k for p in placed)}
     message: dict[str, Any] = {
-        "windowId": f"{snapshot.id}.{revision}",
+        "windowId": f"{run}.{snapshot.id}.{revision}" if run else f"{snapshot.id}.{revision}",
         "window": {"x": d.origin_x, "y": d.origin_y, "width": d.width_pt, "height": d.height_pt},
         "marks": placed,
         "unplaced": [u[:160] for u in unplaced[:MAX_UNPLACED]],
