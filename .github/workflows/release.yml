@@ -88,7 +88,7 @@ jobs:
       - name: Name the file the website links to, and checksum it
         id: dmg
         run: |
-          FILE=$(ls dist/*.dmg | head -n 1)
+          FILE=$(find dist -maxdepth 1 -name '*.dmg' | head -n 1)
           test -n "$FILE" || { echo "::error::no .dmg was produced"; exit 1; }
           cp "$FILE" dist/Klip-arm64.dmg
           shasum -a 256 dist/Klip-arm64.dmg | awk '{print $1}' > dist/Klip-arm64.dmg.sha256
