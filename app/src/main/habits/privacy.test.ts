@@ -20,7 +20,11 @@ const S = {
   clip: 'KIROGO-SENTINEL-clip 1Z999AA10123456784',
   file: 'KIROGO-SENTINEL-file receipt.pdf',
 }
-const NEEDLE = /sentinel/i
+// This test's own sentinels all carry the KIROGO-SENTINEL token (S below and the kirogo-sentinel URL).
+// The shared OS temp dir is scanned for leaks, and other test files legitimately write the bare word
+// "sentinel" into their own temp dirs at the same time, so a generic /sentinel/i match flags theirs and
+// flakes under parallel runs. Match only this test's token so the scan stays exact without false hits.
+const NEEDLE = /kirogo-sentinel/i
 const CHROME = { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 901 }
 const HELPER = 'helper-1'
 
