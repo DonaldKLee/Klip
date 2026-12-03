@@ -237,8 +237,8 @@ function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProf
                   <span className="irow__label">Hide Klip from screenshots and screen sharing</span>
                   <span className="irow__help">
                     {snap.hideFromCapture
-                      ? 'Your ghosts stay out of screenshots, screen recordings and shared screens, and out of what your agents see.'
-                      : 'Ghosts show up in recordings and screen shares, which is handy for demos. Agents may see their own ghosts when they look at your screen.'}
+                      ? 'Klip stays out of screenshots, screen recordings and shared screens, and out of what your agents see.'
+                      : 'Klip shows up in recordings and screen shares, which is handy for demos. Agents may see Klip when they look at your screen.'}
                   </span>
                 </span>
                 <input type="checkbox" role="switch" checked={snap.hideFromCapture} onChange={(e) => void window.kirogo.setHideFromCapture(e.target.checked)} />

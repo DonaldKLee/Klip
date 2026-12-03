@@ -1,101 +1,181 @@
 # 👻 Klip
 
-Up to five ghosts live at the edge of your Mac's screen. Give one a task and it does the work in your apps while you watch: it looks at the screen, glides to each button, and clicks and types for you. Anything risky waits for your approval. Press **Esc**, or **Stop** in the top right corner, and it lets go.
+**A friendly ghost that does the boring work on your Mac while you watch.**
 
-Klip has no AI of its own. It drives the agent app you already use (Kiro CLI, Claude Code or Codex CLI) and gives it hands through **ghost-hands**, our open-source tool server.
+You tell Klip what you want ("fill in this form", "file this receipt"). A little ghost floats over to each button, then clicks and types for you in your real apps. Before anything important, like Submit, Send, Pay or Delete, it stops and asks you first. Press **Esc** at any time and it lets go.
 
-Built for Kiroween 2026, Resurrection category: the 1990s desktop assistant, finally doing the work.
+Remember the 1997 paperclip that offered to help and then couldn't do anything? Klip is that idea brought back, and this time it actually does the work. Built for Kiroween 2026 (Resurrection category).
 
-## Install it
+**Website:** [donaldlee.xyz/Klip](https://donaldlee.xyz/Klip/) · **Download:** [latest release](https://github.com/DonaldKLee/Klip/releases/latest) · **License:** MIT
 
-You need a Mac with Apple silicon (M1 or later) on macOS 14 or later, and a Kiro account. If you use Kiro or Kiro Crew, you already have one.
+---
 
-### The easy way: ask Kiro to do it
+## Set it up (about 5 minutes)
 
-Open a chat in **Kiro Crew** or **Kiro**, paste this, and press Return:
+### What you need
 
-> Install Klip on my Mac. First install Kiro CLI with `curl -fsSL https://cli.kiro.dev/install | bash` if `kiro-cli` isn't there yet, and sign me in with `kiro-cli login`. Then install Klip with `curl -fsSL https://raw.githubusercontent.com/DonaldKLee/Klip/main/scripts/install.sh | bash`.
+- A Mac with an Apple chip (M1 or newer). Check:  → About This Mac → **Chip** says "Apple M…".
+- macOS 14 (Sonoma) or newer.
+- A free Kiro account. Klip uses Kiro to do its thinking.
 
-Kiro may ask before each command. Say yes. When `kiro-cli login` opens your browser, sign in with your Kiro account. Then go to **Step 3** below.
+You don't need to install anything else. Klip brings its own tools.
 
-### Or do it yourself in three steps
+There are two ways to install it. **Way A is the easiest.** Pick one.
 
-**1. Open Terminal.** Press ⌘Space, type `Terminal`, and press Return.
+---
 
-**2. Paste these lines one at a time, pressing Return after each.**
+### Way A: copy and paste into Terminal (easiest)
+
+**1. Open Terminal.** Press **⌘ Space**, type `Terminal`, and press **Return**.
+
+**2. Copy this line, paste it into Terminal, and press Return.** It installs Kiro (the AI Klip uses).
 
 ```sh
 curl -fsSL https://cli.kiro.dev/install | bash
+```
+
+**3. Sign in to Kiro.** Paste this and press Return. Your web browser opens. Sign in, then come back to Terminal.
+
+```sh
 kiro-cli login
+```
+
+> If Terminal says `command not found: kiro-cli`, close the Terminal window, open a new one, and try step 3 again.
+
+**4. Install Klip.** Paste this and press Return. It downloads Klip, puts it in your Applications folder, and opens it.
+
+```sh
 curl -fsSL https://raw.githubusercontent.com/DonaldKLee/Klip/main/scripts/install.sh | bash
 ```
 
-The first line installs Kiro CLI. The second opens your browser so you can sign in. The third downloads Klip, puts it in Applications and opens it. Skip the first two if you already have Kiro CLI.
+This way skips the "Apple can't check this app" warning, because the installer tells your Mac you trust it.
 
-**3. Open Klip and follow the checklist.** Klip checks that Kiro CLI is ready, then sets up its tools (a minute or two the first time). When macOS asks, allow the two permissions below. Then click **Try a practice task**: a ghost fills in a practice expense form from a practice receipt, using made-up files, and asks before the last step.
+Now go to **[First time you open Klip](#first-time-you-open-klip)**.
 
-After that, click a ghost (or press ⌥⌘G), type a task, and press Return.
+---
 
-**If macOS says it can't open Klip:** this early build isn't notarized by Apple yet. Open System Settings → Privacy & Security, scroll down, and click **Open Anyway**. You only need to do this once. You can also [download the DMG](https://github.com/DonaldKLee/Klip/releases/latest) and drag Klip into Applications yourself.
+### Way B: download the app from the website
+
+Use this if you clicked **Download for Mac** on the website or on GitHub.
+
+**1. Install Kiro and sign in.** Do steps 1 to 3 of **Way A** above. Klip needs Kiro to work.
+
+**2. Download Klip.** Go to the [latest release](https://github.com/DonaldKLee/Klip/releases/latest) and click **Klip-arm64.dmg** under **Assets**. Wait for it to finish (about 140 MB).
+
+**3. Install it.** Open your **Downloads** folder and double-click **Klip-arm64.dmg**. A window opens. Drag the **Klip** icon onto the **Applications** folder in that window.
+
+**4. Open it the first time (Apple will block it, that's expected).**
+
+Klip is free and open source, but this early version isn't registered with Apple yet. So the first time, your Mac stops it. Here's how to let it through. You only do this once.
+
+1. Open your **Applications** folder and double-click **Klip**.
+2. A message says something like *"Klip" Not Opened* or *Apple could not verify "Klip" is free of malware*. Click **Done** (or **OK**). Don't click Move to Trash.
+3. Open **System Settings** ( menu → System Settings).
+4. Click **Privacy & Security** in the left sidebar.
+5. Scroll down to the **Security** section. You'll see *"Klip" was blocked to protect your Mac.* Click **Open Anyway**.
+6. Type your Mac password (or use Touch ID) if it asks.
+7. One more message appears. Click **Open Anyway** (or **Open**).
+
+Klip opens. From now on it opens normally, like any other app.
+
+> **Don't see "Open Anyway"?** It only shows up for about an hour after you try to open Klip. Double-click Klip again, then go straight back to **Privacy & Security**.
+>
+> **Still stuck?** Paste this into Terminal and press Return, then open Klip again:
+>
+> ```sh
+> xattr -dr com.apple.quarantine /Applications/Klip.app
+> ```
+>
+> This only removes the "downloaded from the internet" flag from Klip. It changes nothing else on your Mac.
+
+---
+
+### First time you open Klip
+
+A setup checklist opens. Just follow it from top to bottom.
+
+1. **Klip finds Kiro.** If you signed in earlier, this turns green by itself.
+2. **Klip sets up its tools.** This takes a minute or two the first time. Leave it running.
+3. **Two permissions.** Klip needs to see your screen and move the mouse. When your Mac asks:
+   - Click **Open System Settings**.
+   - Turn on the switch next to **Klip** under **Accessibility**.
+   - Do the same under **Screen & System Audio Recording** (called **Screen Recording** on older macOS).
+   - If your Mac says Klip needs to restart, click **Quit & Reopen**.
+
+   The checklist updates on its own when the switches are on.
+4. **Click "Try a practice task".** A ghost fills in a practice expense form from a practice receipt, using made-up files. Watch it move from field to field. Right before the last step, it shows a card asking you to approve. Click **Approve**.
+
+That's it. You're set up. 🎉
+
+---
+
+## Things to try
+
+Click a ghost at the edge of your screen (or press ⌥⌘G), type what you want, and press **Return**.
+
+| Try this | What you'll see |
+|---|---|
+| "Fill in this form with my details" on any web form | The ghost moves to each box and types. It stops before **Submit** and asks you. |
+| Press **Esc** while it's working | It lets go right away and tells you it stopped. |
+| "What does this error mean?" with an error on screen | It looks at your screen and answers. It doesn't click anything. |
+| "Show me where to click to change my wallpaper" | It draws circles and numbered steps on your screen instead of clicking. |
+| Ask it to type in Terminal or a password box | It refuses. Some things are always off limits. |
+| Press ⌥Space from any app | A quick bar for giving Klip a task without leaving what you're doing. |
+
+**To stop it:** Esc stops the ghost that's working. ⌥⌘. stops every helper at once (that's Option, Command, period). Quitting Klip stops everything.
+
+---
+
+## If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| "Kiro isn't signed in" in the checklist | Open Terminal, run `kiro-cli login`, sign in, then click **Check again** in Klip. |
+| The ghost doesn't move or click | Make sure **Klip** is switched on under both **Accessibility** and **Screen Recording** in System Settings → Privacy & Security. Then quit Klip and open it again. |
+| The permission switches are on, but Klip still asks | In Klip, open **Settings → This Mac** and click **Reset and try again**. |
+| "Apple could not verify Klip" | See step 4 of **[Way B](#way-b-download-the-app-from-the-website)**. |
+| "The download is for Apple silicon" | You have an Intel Mac. See **[For developers](#for-developers)** to run it from source. |
+
+---
+
+## Is it safe?
+
+- **It asks before anything important.** Submit, Send, Pay, Delete and pressing Return show a card first. If you don't answer within 60 seconds, the answer is no.
+- **You can always stop it.** Esc works at any time, in under a second.
+- **Some things are always off limits:** passwords, password managers, Keychain, Terminal and System Settings.
+- **The AI can't change the rules.** The AI only suggests what to do. Klip's own code decides whether it's allowed, before every single click.
+- **Nothing is saved without you knowing.** Screenshots stay in memory and are never saved. Klip has no account, no tracking and no analytics.
+
+---
 
 ## What Klip can do
 
-- **Do tasks in your apps.** "Copy the totals from this receipt into the expense form, then file the PDF in Receipts." It works across Preview, your browser and Finder, none of which has an API for the others.
-- **Ask before anything risky.** Send, Submit, Pay, Delete and pressing Return show a card first. No answer in 60 seconds counts as no.
-- **Answer questions about your screen.** "What does this error mean?" It can look, read a page or document, and draw on the screen to point the way, without clicking anything.
-- **Ask you when it isn't sure.** One short question with two or three answers to tap, or type your own, and it carries on.
-- **Leave a receipt.** Every task that used your apps ends with what it did, step by step. History lists them all.
-- **Notice when to help** (off until you turn it on): a copy-paste loop, a stuck dialog, a pile of unread messages, a long article, an assignment you seem stuck on, or 50 minutes without a break. It offers once and learns from a "no".
-- **Save Routines.** Keep a task you repeat as a Routine, run it with one click, or schedule it.
+- **Do tasks in your apps**, like filling forms, copying numbers from a PDF into a website, or filing documents into folders.
+- **Help without doing it for you.** Stuck on homework? It points at the steps and never gives the answer.
+- **Notice when you might want help** (off until you turn it on). It offers once and backs off if you say no.
 - **Talk to it.** Press ⌥⇧Space to talk, or say "Hey Klip".
-- **Up to five ghosts**, each with its own name, color, costume and chat. Only one uses your mouse and keyboard at a time.
-- **Run on your Mac** (optional): private work can use a local model through [Ollama](https://ollama.com).
+- **Save routines** for jobs you repeat, and run them with one click or on a schedule.
+- **Keep it private.** It can use an AI model that runs on your own Mac (with [Ollama](https://ollama.com)), so nothing leaves your computer.
+- **Up to five ghosts**, each with its own name, color and outfit. Only one uses your mouse at a time.
+- **Bring your own AI.** Klip works with Kiro CLI, and also with Claude Code or Codex if you have them.
 
 The full list is in [docs/features.md](docs/features.md).
 
-## Requirements
+---
 
-- macOS 14 or later. The app download is for Apple silicon; on an Intel Mac use "Run it from source".
-- One agent app, installed and signed in:
-  - [Kiro CLI](https://kiro.dev/cli): `kiro-cli login`, or set `KIRO_API_KEY`
-  - or Claude Code: `claude` (sign in on first run)
-  - or Codex CLI: `codex login`
+## For developers
 
-Klip asks for two macOS permissions, only when an agent first needs your screen:
+### Requirements
 
-- **Accessibility**, so the ghost can read button names and move the mouse.
-- **Screen Recording**, so it can see the screen. Screenshots stay in memory and are never saved.
+- macOS 14 or later. The download is for Apple silicon; on an Intel Mac, run it from source.
+- One AI agent app, installed and signed in. Klip works with any of these:
+  - [Kiro CLI](https://kiro.dev/cli): `kiro-cli login`
+  - Claude Code: `claude` (sign in on first run)
+  - Codex: `codex login`
 
-## Safe by design
+### Run it from source
 
-- **The model proposes, the policy decides.** Before every click or keystroke, ghost-hands asks Klip for a decision. The policy engine (`app/src/shared/policy.ts`) is code the model cannot change. With no connection to Klip, there is no input.
-- **You stay in control.** Esc, the Stop button or ⌥⌘. stops every helper in under a second, and Klip never takes your real mouse.
-- **Risky steps ask first,** and wait for your OK for 60 seconds, then count as declined.
-- **Some things are always off limits:** terminals, password managers, System Settings, password fields, and Klip itself.
-- **Private by default.** Screenshots stay in memory. An agent gets the text and controls of the front app, and an image only after you say yes. Typed text is logged only as a character count.
-
-## What's in this repo
-
-| Folder or file | What it is |
-|---|---|
-| [`app/`](app) | The Mac app: Electron, React and TypeScript |
-| [`app/src/main/`](app/src/main) | The main process: windows, the policy check for every action, approvals, the agent apps, storage |
-| [`app/src/renderer/`](app/src/renderer) | What you see: the ghosts on the desktop (`overlay`), the chat panel (`panel`) and the quick bar (`quickbar`) |
-| [`app/src/shared/`](app/src/shared) | Pure logic with tests: the policy engine, the message formats, the ghost's states, proactive tips |
-| [`ghost-hands/`](ghost-hands) | The tool server that gives agents eyes and hands on macOS (Python, MCP) |
-| [`.kiro/`](.kiro) | How Klip was built with Kiro: 21 specs, 4 steering files, 3 hooks and 3 custom agents |
-| [`docs/`](docs) | The product and design documents, numbered in the order they were written |
-| [`docs/01-project-overview.md`](docs/01-project-overview.md) | The project overview: press release, FAQ and goals |
-| [`docs/02-high-level-design.md`](docs/02-high-level-design.md) | The design, the threat model and every decision (D1 to D84) |
-| [`docs/features.md`](docs/features.md) | Everything Klip does, in detail |
-| [`site/`](site) | The website |
-| [`scripts/`](scripts) | The installer and test checks |
-| [`devpost.md`](devpost.md) | The Kiroween submission write-up |
-| [`PRODUCT.md`](PRODUCT.md) | The product in one page |
-
-## Run it from source
-
-For developers. You need Node.js 22.13 or later and [uv](https://docs.astral.sh/uv/) (`brew install uv`). uv installs Python 3.12 for ghost-hands on first run.
+You need [Node.js](https://nodejs.org) 22.13 or newer and [uv](https://docs.astral.sh/uv/) (`brew install uv`).
 
 ```sh
 git clone https://github.com/DonaldKLee/Klip.git
@@ -104,10 +184,29 @@ npm install
 npm run dev
 ```
 
-In development, macOS lists the permissions under **Electron**. The setup checklist updates on its own once you flip the switches. `npm run dist` builds the app and writes a DMG to `~/Klip-dist`.
+When you run from source, macOS lists the permissions under **Electron** instead of Klip. `npm run dist` builds the app.
 
-Tests: `cd app && npm test` and `cd ghost-hands && uv run pytest`. No test moves your mouse or captures your screen.
+### Run the tests
+
+```sh
+cd app && npm test
+cd ../ghost-hands && uv run pytest
+```
+
+No test moves your mouse or takes a screenshot.
+
+### What's in this repo
+
+| Folder | What it is |
+|---|---|
+| [`app/`](app) | The Mac app (Electron, React, TypeScript) |
+| [`ghost-hands/`](ghost-hands) | The tool that gives the AI eyes and hands on your Mac (Python, MCP server) |
+| [`.kiro/`](.kiro) | How Klip was built with Kiro: specs, steering docs, hooks and custom agents |
+| [`docs/`](docs) | Design documents, in the order they were written |
+| [`site/`](site) | The website |
+| [`scripts/`](scripts) | The installer |
+| [`devpost.md`](devpost.md) | The Kiroween write-up, including how we used Kiro |
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Free to use, change and share.
