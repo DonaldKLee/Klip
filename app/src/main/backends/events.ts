@@ -15,7 +15,7 @@ export type BackendStep =
   | { type: 'segment'; id: string }
   | { type: 'usage'; tokens: number }
   | { type: 'limits'; report: NonNullable<ReturnType<typeof parseClaudeRateLimit>> }
-  | { type: 'end'; outcome: 'ok' | 'error'; message?: string }
+  | { type: 'end'; outcome: 'ok' | 'error'; message?: string; errors?: string[] }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 
@@ -75,7 +75,10 @@ export function parseClaudeEvent(ev: Json, newId: () => string = randomId): Back
     case 'result':
       steps.push({ type: 'usage', tokens: claudeFreshTokens(ev.usage) })
       if (ev.is_error || (typeof ev.subtype === 'string' && ev.subtype !== 'success')) {
-        steps.push({ type: 'end', outcome: 'error', message: typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code stopped (${String(ev.subtype ?? 'error')}).` })
+        // Carry ev.errors (e.g. "No conversation found with session ID…") so the classifier can tell a
+        // stale session from a generic crash; ev.result is often null in that case (audit #2 B4).
+        const errors = Array.isArray(ev.errors) ? ev.errors.filter((e: unknown): e is string => typeof e === 'string') : undefined
+        steps.push({ type: 'end', outcome: 'error', message: typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code stopped (${String(ev.subtype ?? 'error')}).`, ...(errors && errors.length ? { errors } : {}) })
       } else steps.push({ type: 'end', outcome: 'ok' })
       break
   }
@@ -199,7 +202,7 @@ export function applyStep(step: BackendStep, handlers: TurnHandlers, hooks: { se
       handlers.onLimits?.(step.report)
       break
     case 'end':
-      hooks.end(step.message === undefined ? { outcome: step.outcome } : { outcome: step.outcome, message: step.message })
+      hooks.end({ outcome: step.outcome, ...(step.message === undefined ? {} : { message: step.message }), ...(step.errors ? { errors: step.errors } : {}) })
       break
   }
 }

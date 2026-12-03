@@ -53,8 +53,16 @@ export interface Classified {
 
 const CLI_NAMES: Record<BackendId, string> = { kiro: 'Kiro CLI', claude: 'Claude Code', codex: 'Codex' }
 
-/** Every scrap of text the raw failure carries, lower-cased, so one set of patterns can match. */
-function haystack(raw: RawFailure): string {
+/**
+ * Two channels. `diag` is what the CLI itself reported (stderr, a structured stop reason, the
+ * errors array): a sign-out or a 401 here is real. `message` is often the AGENT's prose, where
+ * "the page said 401 Unauthorized" is just something it read on screen, not a CLI auth failure.
+ * System-error kinds (signed out, offline, bad key) match `diag` only, so agent prose can't trip them.
+ */
+function diagOf(raw: RawFailure): string {
+  return [raw.stderr, raw.stop, ...(raw.errors ?? [])].filter(Boolean).join('\n').toLowerCase()
+}
+function allOf(raw: RawFailure): string {
   return [raw.message, raw.stderr, raw.stop, ...(raw.errors ?? [])].filter(Boolean).join('\n').toLowerCase()
 }
 
@@ -62,16 +70,19 @@ const has = (h: string, ...needles: string[]) => needles.some((n) => h.includes(
 
 export function classifyFailure(agent: BackendId, raw: RawFailure): Classified {
   const name = CLI_NAMES[agent]
-  const h = haystack(raw)
+  const h = allOf(raw)
+  const diag = diagOf(raw)
   const stop = (raw.stop ?? '').toLowerCase()
 
   // Stale resumed conversation: recover silently (reset session, retry once in a fresh conversation).
-  if (has(h, 'no conversation found', 'thread not found', 'session not found', 'conversation not found')) {
+  // A CLI diagnostic, so match diag (the errors array carries it) — never agent prose.
+  if (has(diag, 'no conversation found', 'thread not found', 'session not found', 'conversation not found')) {
     return { kind: 'stale_session', words: `Started a fresh conversation with ${name}; the old one was gone.`, action: { do: 'auto_retry_fresh' } }
   }
 
-  // Signed out / bad key.
-  if (has(h, 'please run /login', 'not logged in', 'invalid api key', 'unauthorized', 'authentication', ' 401', 'login status', 'run `claude /login`')) {
+  // Signed out / bad key — only the CLI's own auth strings, only in diag, so agent prose that quotes
+  // "401 Unauthorized" or "authentication" from a page it read never trips it (audit #2 B4.1).
+  if (has(diag, 'please run /login', 'not logged in', 'invalid api key', 'invalid_api_key', 'oauth token has expired', 'kiro-cli login', 'codex login', 'run `claude /login`', 'login status failed')) {
     return { kind: 'signed_out', words: `${name} is signed out.`, action: { do: 'sign_in' } }
   }
 
@@ -80,8 +91,8 @@ export function classifyFailure(agent: BackendId, raw: RawFailure): Classified {
     return { kind: 'usage_limit', words: `${name} hit its usage limit.`, action: { do: 'switch_backend' } }
   }
 
-  // Offline / DNS.
-  if (has(h, 'enotfound', 'econnrefused', 'eai_again', 'getaddrinfo', 'fetch failed', 'network error', 'etimedout', 'socket hang up')) {
+  // Offline / DNS — a process-level error, so diag only (agent prose about a site being down is not it).
+  if (has(diag, 'enotfound', 'econnrefused', 'eai_again', 'getaddrinfo', 'fetch failed', 'etimedout', 'socket hang up')) {
     return { kind: 'offline', words: `You're offline, so ${name} can't reach its servers.`, action: { do: 'retry_when_online' } }
   }
 
@@ -120,9 +131,10 @@ export function classifyFailure(agent: BackendId, raw: RawFailure): Classified {
     return { kind: 'remote_off', words: `Remote control is off, so Klip can only look.`, action: { do: 'turn_on_remote' } }
   }
 
-  // Crash with nothing recognizable above.
-  if (has(h, 'exited with code', 'crashed', 'sigsegv', 'sigkill', 'killed')) {
-    return { kind: 'crash', words: `${name} crashed. It may have done part of this.`, action: { do: 'try_again' } }
+  // Crash with nothing recognizable above. The "may have done part of this" line is added by the
+  // caller (endTask) when cause==='crash', so it is NOT repeated here (audit #2 B4.3).
+  if (has(diag, 'exited with code', 'crashed', 'sigsegv', 'sigkill', 'killed')) {
+    return { kind: 'crash', words: `${name} crashed.`, action: { do: 'try_again' } }
   }
 
   // Fall back to the raw message if it is a short, human-readable sentence; otherwise a generic line.

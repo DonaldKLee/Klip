@@ -705,3 +705,25 @@ describe('the screen-permission offer (failure-explanations 4.1)', () => {
     expect(last.offerRemote).toBeFalsy()
   })
 })
+
+describe('stale session auto-recovery (failure-explanations 4.2 / audit #2 B4)', () => {
+  it('a stale-session error resets, re-runs once, and says it started fresh', () => {
+    c.sendPrompt(sid, 'what is on my screen?')
+    expect(fake.turns).toHaveLength(1)
+    fake.turn.h.onEnd({ outcome: 'error', message: 'Claude Code stopped (error_during_execution).', errors: ['No conversation found with session ID: 11111111-2222-3333-4444-555555555555'] })
+    // It re-ran the same prompt once in a fresh conversation.
+    expect(fake.turns).toHaveLength(2)
+    expect(fake.turns[1]!.text).toContain('what is on my screen')
+    expect(snap().messages.some((m) => m.role === 'system' && /fresh conversation/i.test(m.text))).toBe(true)
+    // A second stale failure on the retry is NOT retried again (no third turn), and is reported.
+    fake.turn.h.onEnd({ outcome: 'error', message: 'stopped', errors: ['No conversation found with session ID: y'] })
+    expect(fake.turns).toHaveLength(2)
+  })
+
+  it('does not falsely retry a normal error', () => {
+    c.sendPrompt(sid, 'go')
+    fake.turn.h.onEnd({ outcome: 'error', message: 'Something odd happened.' })
+    expect(fake.turns).toHaveLength(1)
+    expect(snap().messages.some((m) => m.role === 'system' && /fresh conversation/i.test(m.text))).toBe(false)
+  })
+})
