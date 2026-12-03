@@ -240,6 +240,8 @@ export class ProactiveService {
   // ---- not context ----
   private lastWipe: { at: number; reason: WipeReason } | null = null
   private wipeProblem: string | null = null
+  /** Consecutive samples reporting Accessibility off. The sensor can only read the front window, titles, dialogs and Dock badges with it, so most triggers go dark without it (proactive-health 5.1). */
+  private a11yOff = 0
   private retryTimer: unknown = null
   /** Guesses stay quiet until this time, after the Mac wakes or unlocks. */
   private graceUntil = 0
@@ -475,6 +477,10 @@ export class ProactiveService {
       return
     }
     if (!this.active()) return
+    // Accessibility off means the sensor can't see the front window, so most triggers never fire and the
+    // helper just looks quiet. Count consecutive off samples and surface a fixable problem after two, so a
+    // flicker doesn't flap the message (proactive-health 5.1).
+    this.a11yOff = raw.accessibility === false ? this.a11yOff + 1 : 0
     this.deps.routineFiles?.reloadIfStale()
     const now = this.deps.now()
     const sys = this.deps.system()
@@ -1330,7 +1336,7 @@ export class ProactiveService {
       hooks: this.deps.hooks?.() ?? NO_HOOKS,
       agentsWorking: this.deps.signals?.working(now) ?? 0,
       lastWipe: this.lastWipe,
-      problem: this.wipeProblem ?? this.deps.sensors.problem(),
+      problem: this.wipeProblem ?? (this.a11yOff >= 2 ? 'Proactive can’t see which window you’re in: Klip needs Accessibility.' : null) ?? this.deps.sensors.problem(),
       sensing: this.deps.sensors.running(),
       shownToday: shownToday(this.counters, date),
       details: this.details?.req ?? null,

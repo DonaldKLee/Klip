@@ -1867,4 +1867,20 @@ describe('error tips say which error, or nothing (error-nudge-names-the-error)',
     expect(r.enabled).toBe(true)
     expect(JSON.stringify(r.steps)).toContain('{error}')
   })
+
+  describe('Accessibility off (proactive-health 5.1)', () => {
+    it('names a fixable problem after two off samples, and clears it when it comes back', () => {
+      const h = harness()
+      h.turnOn()
+      // One off sample is a flicker: no problem yet.
+      h.service.onSample(h.sample({ accessibility: false }))
+      expect(h.service.view().problem).toBeNull()
+      // Two in a row: name it.
+      h.service.onSample(h.sample({ accessibility: false }))
+      expect(h.service.view().problem).toContain('Accessibility')
+      // Back on: cleared.
+      h.service.onSample(h.sample({ accessibility: true }))
+      expect(h.service.view().problem).toBeNull()
+    })
+  })
 })
