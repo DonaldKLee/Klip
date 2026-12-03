@@ -19,6 +19,7 @@ import type { ActionFileView, ApprovalRequest, DetailsRequest, AppSnapshot, Sess
 import { UI_NAMES } from '@shared/ui-names'
 import { visibleTools, type ToolId } from '@shared/tools'
 import { STUDY_LIMIT, STUDY_SECONDS, type StudySeconds } from '@shared/study'
+import { extractRemoteOffer } from '@shared/remote-offer'
 import { ApprovalPreview, previewKind } from '../shared/ApprovalPreview'
 import { ActionRunForm, needsRunBox } from '../shared/ActionRunForm'
 import { Ghost, STATUS_LABELS } from '../ghost/Ghost'
@@ -682,7 +683,7 @@ function Feed({ session: s, since }: { session: SessionView; since: number | nul
             </p>
           ) : (
             <div key={m.id} className="qb__reply message__prose" data-streaming={m.streaming || undefined}>
-              <Markdown text={m.text} />
+              <Markdown text={extractRemoteOffer(m.text).text} />
             </div>
           ),
         )}

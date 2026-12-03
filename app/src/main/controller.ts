@@ -1467,7 +1467,9 @@ export class Controller {
     const personality = parsePersonality(s.record.personality)
     // ghost-hands refuses desktop tools before Klip sees them, so the agent hears about it here.
     // The Remote control offer covers the screen too: when only the permission is missing, the agent asks for it the same way.
-    const noScreen = this.screenAllowed() ? '' : screenOfferInstruction()
+    // Remember it on the task: endTask extracts the offer button whether or not the helper is look-only (4.1).
+    task.screenMissing = !this.screenAllowed()
+    const noScreen = task.screenMissing ? screenOfferInstruction() : ''
     // A tapped glance only looks, but after it suggests next steps it may offer to carry one out:
     // it ends with the marker, and the user's own click turns Remote control on and runs the step (D61).
     const glanceOffer = task.glance === true && off && this.screenAllowed() ? glanceOfferInstruction() : ''
@@ -1534,8 +1536,10 @@ export class Controller {
     this.releaseDesktop(s.id)
     s.approvals.cancelAll()
     s.messages = s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
-    // An agent that could only look or point may end with the marker: strip it, and offer the button (D61).
-    if (!off && !task.aborted && result.outcome === 'ok' && s.record.lookOnly === true) {
+    // An agent that could only look or point, OR a normal helper that was missing screen access, may end
+    // with the marker: strip it, and offer the button (D61; failure-explanations 4.1). The renderer picks the
+    // right label (Remote control vs "Let Klip see your screen") from the live permission snapshot.
+    if (!off && !task.aborted && result.outcome === 'ok' && (s.record.lookOnly === true || task.screenMissing === true)) {
       const lastGhost = [...s.messages].reverse().find((m) => m.role === 'ghost')
       const last = s.messages.at(-1)
       if (lastGhost && last === lastGhost) {

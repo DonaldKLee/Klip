@@ -677,3 +677,31 @@ describe('an image sent to the AI app shows in the chat (sent-image-preview)', (
     expect(view).toEqual({ state: 'gone', why: 'deleted' })
   })
 })
+
+describe('the screen-permission offer (failure-explanations 4.1)', () => {
+  const watchOf = () => (c as unknown as { setupWatch: { patch(p: Record<string, unknown>): void } }).setupWatch
+  const MARKER = '[[needs-remote-control]]'
+
+  it('a normal helper missing Screen Recording turns the marker into an offer button', () => {
+    // Remote control is on (not look-only), but macOS hasn't granted Screen Recording.
+    watchOf().patch({ permissions: { accessibility: true, screenRecording: false } })
+    c.setGhostLookOnly(sid, false)
+    c.sendPrompt(sid, 'what is on my screen?')
+    fake.turn.h.onAgentText('s1', `Klip needs permission to see your screen.\n${MARKER}`, true)
+    fake.turn.h.onEnd({ outcome: 'ok' })
+    const last = snap().messages.filter((m) => m.role === 'ghost').at(-1)!
+    expect(last.offerRemote).toBe(true)
+    expect(last.text).not.toContain(MARKER)
+    expect(last.text).toContain('Klip needs permission to see your screen.')
+  })
+
+  it('with the screen allowed, a stray marker is not turned into an offer', () => {
+    watchOf().patch({ permissions: { accessibility: true, screenRecording: true } })
+    c.setGhostLookOnly(sid, false)
+    c.sendPrompt(sid, 'help')
+    fake.turn.h.onAgentText('s1', `Done.\n${MARKER}`, true)
+    fake.turn.h.onEnd({ outcome: 'ok' })
+    const last = snap().messages.filter((m) => m.role === 'ghost').at(-1)!
+    expect(last.offerRemote).toBeFalsy()
+  })
+})
