@@ -333,6 +333,9 @@ export class Controller {
       },
       // The practice task may be waiting for macOS to allow the screen.
       permissionsChanged: () => {
+        // Record the current grants whenever they change, so a first-session grant is remembered and the
+        // next update can tell a permission was lost (audit #2 B3). Only write a real probe result.
+        this.rememberPermissions()
         if (Date.now() < this.practiceWaitsUntil && this.screenAllowed()) void this.startPractice()
       },
     })
@@ -1160,6 +1163,12 @@ export class Controller {
    * show a one-click Fix it (audit 2.3). Then remember this run's version and permissions. Pure
    * decision in `shared/permission-recovery.ts`; here is the store + the card.
    */
+  /** Save the current grants, so the next launch can tell a permission was lost. Only a real probe. */
+  private rememberPermissions(): void {
+    const now = this.setup.permissions
+    if (now) this.store.set('lastPermissions', now)
+  }
+
   private checkPermissionRecovery(): void {
     const now = this.setup.permissions
     if (!now) return
@@ -1167,11 +1176,13 @@ export class Controller {
     const lastVersion = this.store.get<string | null>('lastRunVersion', null)
     const last = this.store.get<PermissionSnapshot | null>('lastPermissions', null)
     if (permissionsLostOnUpdate({ version, lastVersion, now, last })) {
+      // One-click: the banner runs resetPermissions directly. The chat note points at the same control
+      // in Settings for anyone who dismissed the banner (Settings → This Mac → Reset and try again).
       showBanner('Klip was updated', 'macOS turned off its permissions. Click to turn them back on.', () => void this.resetPermissions())
-      // A session is guaranteed by now; put a Fix it card in the primary ghost's chat too.
       const primary = [...this.sessions.values()][0]
       if (primary) this.addMessage(primary, 'system', 'Klip was updated, and macOS turned off its permissions. Open Settings → This Mac → Reset and try again to turn them back on.')
     }
+    // Record this run's version now; lastPermissions is kept current by rememberPermissions() on every change.
     this.store.set('lastRunVersion', version)
     this.store.set('lastPermissions', now)
   }

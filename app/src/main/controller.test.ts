@@ -727,3 +727,18 @@ describe('stale session auto-recovery (failure-explanations 4.2 / audit #2 B4)',
     expect(snap().messages.some((m) => m.role === 'system' && /fresh conversation/i.test(m.text))).toBe(false)
   })
 })
+
+describe('permission recovery remembers grants (audit #2 B3)', () => {
+  it('saves lastPermissions whenever they change, not only at launch', () => {
+    const watch = (c as unknown as { setupWatch: { patch(p: Record<string, unknown>): void; d: { permissionsChanged(): void } } }).setupWatch
+    const store = (c as unknown as { store: { get<T>(k: string, f: T): T } }).store
+    // Simulate the user granting both permissions during the first session (the common case).
+    watch.patch({ permissions: { accessibility: true, screenRecording: true } })
+    watch.d.permissionsChanged()
+    expect(store.get('lastPermissions', null)).toEqual({ accessibility: true, screenRecording: true })
+    // And a later change is tracked too.
+    watch.patch({ permissions: { accessibility: true, screenRecording: false } })
+    watch.d.permissionsChanged()
+    expect(store.get('lastPermissions', null)).toEqual({ accessibility: true, screenRecording: false })
+  })
+})
