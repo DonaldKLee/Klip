@@ -19,7 +19,9 @@ export function buildServerSpec(uv: string, dir: string, bridge: BridgeEndpoint,
   return {
     name: 'ghost-hands',
     command: uv,
-    args: ['run', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands'],
+    // --frozen: never rewrite uv.lock. In a signed bundle the lock is read-only, and a rewrite
+    // attempt both fails and is a needless per-launch cost; setup already synced the environment (audit 6.2).
+    args: ['run', '--frozen', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands'],
     env: {
       KIROGO_BRIDGE_SOCKET: bridge.socketPath,
       KIROGO_BRIDGE_TOKEN_FILE: bridge.tokenFile,
