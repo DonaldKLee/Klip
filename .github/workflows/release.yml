@@ -1,10 +1,19 @@
 # Builds the Mac app (.dmg, Apple silicon) and attaches it to a GitHub Release, so the website's
-# Download button (site/lib/site.ts → releases/latest/download/Klip-arm64.dmg) always gets the newest build.
+# Download button (site/lib/site.ts -> releases/latest/download/Klip-arm64.dmg) always gets the
+# newest build.
 #
 # Runs on every push to main that changes the app or ghost-hands, and by hand from the Actions tab.
-# The release is named after app/package.json's version (v0.1.0): a push re-uploads the .dmg to that
-# release; bumping the version makes a new one. The build is not signed or notarized (no Apple
-# certificate), so macOS asks people to click Open Anyway the first time, as the site says.
+#
+# Why two jobs: the full Vitest suite spawns one worker per file AND some tests spawn child node
+# processes (the backend CLI tests). On the macOS runner that exhausts the per-process limit and
+# fails with `spawn ... EAGAIN` before the build runs. So the tests run once on Ubuntu (where they
+# already pass in ci.yml) and the macOS job only typechecks and builds. The macOS job `needs` the
+# Ubuntu job, so a red test never ships a DMG.
+#
+# Each build gets its own version (0.<minor>.<run_number>) and its own release, marked Latest, so
+# builds are distinguishable and `releases/latest/download/Klip-arm64.dmg` always resolves to the
+# newest one. The build is not signed or notarized (no Apple certificate), so macOS asks people to
+# click Open Anyway the first time, as the site says.
 name: Release app
 
 on:
@@ -24,7 +33,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Tests run once, on Ubuntu, exactly as ci.yml does. The macOS build depends on this.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.13"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - run: npm run typecheck
+        working-directory: app
+      - run: npm test
+        working-directory: app
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv run --quiet pytest -q
+        working-directory: ghost-hands
+
   dmg:
+    needs: test
     # Apple silicon runner: the app is built for arm64 only.
     runs-on: macos-15
     defaults:
@@ -38,32 +68,49 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
-      # Don't ship a build that fails its own checks.
+      # Typecheck is cheap and catches a build-only type error; the tests already ran on Ubuntu.
       - run: npm run typecheck
-      - run: npm test
+      - name: Stamp a unique version
+        id: version
+        run: |
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          VERSION="$BASE.${{ github.run_number }}"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Build the .dmg
         env:
           # No signing certificate on the runner; don't look for one, and never auto-publish.
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"  # ad-hoc signing ("-") still happens via package.json
+          CSC_IDENTITY_AUTO_DISCOVERY: "false" # ad-hoc signing ("-") still happens via package.json
         run: |
           node scripts/fetch-uv.mjs
           npx electron-vite build
           npx electron-builder --mac --arm64 --publish never
-      - name: Name the file the website links to
+      - name: Name the file the website links to, and checksum it
         id: dmg
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          FILE=$(ls dist/*.dmg | head -n 1)
+          FILE=$(find dist -maxdepth 1 -name '*.dmg' | head -n 1)
+          test -n "$FILE" || { echo "::error::no .dmg was produced"; exit 1; }
           cp "$FILE" dist/Klip-arm64.dmg
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Upload to the release
+          shasum -a 256 dist/Klip-arm64.dmg | awk '{print $1}' > dist/Klip-arm64.dmg.sha256
+          echo "sha256=$(cat dist/Klip-arm64.dmg.sha256)" >> "$GITHUB_OUTPUT"
+      - name: Publish a new release, marked Latest
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ steps.dmg.outputs.version }}
+          TAG: v${{ steps.version.outputs.version }}
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Klip $TAG" --target "$GITHUB_SHA" \
-              --notes "Apple silicon, macOS 14 or later. Not notarized yet: the first time, open System Settings → Privacy & Security and click Open Anyway."
-          fi
-          gh release upload "$TAG" dist/Klip-arm64.dmg --clobber
-          echo "Built from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" \
+            dist/Klip-arm64.dmg dist/Klip-arm64.dmg.sha256 \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Klip $TAG" \
+            --notes "Apple silicon, macOS 14 or later. Not notarized yet: the first time, open System Settings -> Privacy & Security and click Open Anyway. SHA-256: ${{ steps.dmg.outputs.sha256 }}"
+          echo "Released $TAG from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep only the newest 10 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[10:] | .[].tagName' \
+            | while read -r old; do
+                [ -n "$old" ] && gh release delete "$old" --cleanup-tag --yes || true
+              done
