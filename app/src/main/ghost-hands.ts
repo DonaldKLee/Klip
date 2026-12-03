@@ -90,7 +90,9 @@ export function prepareEnvironment(uv: string, onLine: (line: string) => void, t
     }
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(uv, ['sync', '--directory', ghostHandsDir()], { env: childEnv(pythonEnv()), stdio: ['ignore', 'ignore', 'pipe'] })
+      // --frozen: treat uv.lock as the truth and never rewrite it (read-only in a signed bundle).
+      // --no-dev: ship only runtime deps, not the test group (pytest, hypothesis) every user would otherwise install (audit 6.2).
+      child = spawn(uv, ['sync', '--frozen', '--no-dev', '--directory', ghostHandsDir()], { env: childEnv(pythonEnv()), stdio: ['ignore', 'ignore', 'pipe'] })
     } catch (err) {
       resolvePromise({ ok: false, output: err instanceof Error ? err.message : String(err) })
       return
