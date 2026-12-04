@@ -7,8 +7,9 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_LINE_BYTES, PROTOCOL_VERSION, parseLine, tokensEqual, type InboundMessage, type OutboundMessage, type QuestionStatus, type RecipeStatus } from '@shared/protocol'
 import type { BridgeEndpoint } from './ghost-hands'
@@ -54,7 +55,12 @@ export class BridgeServer {
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     chmodSync(dir, 0o700)
-    this.socketPath = join(dir, 'bridge.sock')
+    // macOS caps a Unix socket path at ~104 bytes. The data home can be long (a long username, or a
+    // test's sandbox dir), so the socket goes in a short per-run temp directory, mode 0700, not in the
+    // data home. Tokens stay in the data home (audit #2 B6).
+    const sockDir = mkdtempSync(join(tmpdir(), 'klip-'))
+    chmodSync(sockDir, 0o700)
+    this.socketPath = join(sockDir, 'b.sock')
     // Tokens live in private files here, never in a command line. Whatever a crash left is gone.
     this.tokenDir = join(dir, 'tokens')
     rmSync(this.tokenDir, { recursive: true, force: true })

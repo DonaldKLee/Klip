@@ -10,6 +10,7 @@ import type { AppSnapshot, BackendInfo } from '@shared/ipc'
 import { DISCLOSURE, disclosureTo } from '@shared/privacy'
 import { PHASE_WORDS, recommended, setupView, SLOW_PREPARE_MS, type SetupStepView, type StepId } from '@shared/setup-view'
 import { Ghost } from '../ghost/Ghost'
+import { missingPermissions } from '../shared/RemoteToggle'
 import { CheckIcon, CopyIcon, RefreshIcon, WarnIcon } from '../shared/icons'
 import appIcon from '../assets/klip/app-icon.png'
 
@@ -264,6 +265,8 @@ function Finale({ snap, out, onDone }: { snap: AppSnapshot; out: boolean; onDone
   const root = useRef<HTMLDivElement>(null)
   const agent = snap.setup.backends.find((b) => b.id === snap.setup.selected)
   const look = snap.sessions[0]?.look ?? 'mist'
+  // Only mention the permissions macOS hasn't granted yet; if both are on, say nothing (audit #2 B8).
+  const missing = missingPermissions(snap)
   // Focus goes to the main button if it was on this screen (or nowhere), never pulled from elsewhere.
   useEffect(() => {
     const a = document.activeElement
@@ -286,13 +289,15 @@ function Finale({ snap, out, onDone }: { snap: AppSnapshot; out: boolean; onDone
         <>
           <p className="setup__sub">Watch an agent work first?</p>
           <p className="setup__intro">It opens a practice form and a practice receipt, fills in the form, and asks before the last step. Nothing of yours is touched.</p>
-          <div className="setup__intro">
-            <p>macOS will ask for two permissions when it starts:</p>
-            <ul className="sstep__list">
-              <li>Accessibility, to read button names and move the mouse</li>
-              <li>Screen Recording, to see the screen</li>
-            </ul>
-          </div>
+          {missing.length > 0 && (
+            <div className="setup__intro">
+              <p>macOS will ask for {missing.length === 2 ? 'two permissions' : 'one permission'} when it starts:</p>
+              <ul className="sstep__list">
+                {missing.includes('accessibility') && <li>Accessibility, to read button names and move the mouse</li>}
+                {missing.includes('screenRecording') && <li>Screen Recording, to see the screen</li>}
+              </ul>
+            </div>
+          )}
           <div className="setup__buttons">
             <button
               type="button"

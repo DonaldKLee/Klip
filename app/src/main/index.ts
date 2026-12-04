@@ -237,7 +237,16 @@ app.whenReady().then(async () => {
   on('overlayInteractive', (e, v) => c.setOverlayInteractive(e.sender.id, v))
   on('dockGhosts', (_e, x, y) => c.dockGhosts(x, y))
 
-  await c.start()
+  try {
+    await c.start()
+  } catch (e) {
+    // A start failure (e.g. the bridge socket couldn't listen) otherwise leaves a silent, window-less
+    // app running forever. Say what happened and quit (audit #2 B6).
+    const reason = e instanceof Error ? e.message : String(e)
+    dialog.showErrorBox("Klip couldn't start", `Klip ran into a problem starting up and has to quit.\n\n${reason}`)
+    app.quit()
+    return
+  }
 
   // Development aid (unpackaged builds only): screenshots of Klip's own windows, in its own module.
   if (!app.isPackaged && process.env.KIROGO_CAPTURE_DIR) void import('./dev-capture').then((m) => m.runCapture(c))
