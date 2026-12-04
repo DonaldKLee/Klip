@@ -45,7 +45,20 @@ export function claudeFreshTokens(usage: unknown): number {
   return num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.output_tokens)
 }
 
-export function parseClaudeEvent(ev: Json, newId: () => string = randomId): BackendStep[] {
+/**
+ * Per-turn state for the Claude parser, so a line can know what earlier lines did. One is made per
+ * turn by the backend. `streamed` holds the api_message_ids whose text arrived as deltas: for those,
+ * the whole `assistant` message is a repeat of bubbles already on screen, so its text is skipped.
+ */
+export interface ClaudeParseState {
+  streamed: Set<string>
+}
+
+export function newClaudeParseState(): ClaudeParseState {
+  return { streamed: new Set() }
+}
+
+export function parseClaudeEvent(ev: Json, newId: () => string = randomId, state: ClaudeParseState = newClaudeParseState()): BackendStep[] {
   const steps: BackendStep[] = []
   if (typeof ev.session_id === 'string') steps.push({ type: 'session', id: ev.session_id })
   switch (ev.type) {
@@ -54,12 +67,18 @@ export function parseClaudeEvent(ev: Json, newId: () => string = randomId): Back
       if (ev.parent_tool_use_id != null || typeof ev.api_message_id !== 'string') break
       const e: Json = ev.event ?? {}
       if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta' && typeof e.delta.text === 'string' && e.delta.text && Number.isInteger(e.index)) {
+        state.streamed.add(ev.api_message_id)
         steps.push({ type: 'text', id: `${ev.api_message_id}-${e.index}`, text: e.delta.text, append: true })
       }
       break
     }
     case 'assistant': {
       const message: Json = ev.message ?? {}
+      // If this message's text already streamed as deltas, the bubbles are on screen keyed by the real
+      // block index; re-emitting the whole message here keyed by its array position would make a second
+      // bubble whenever a text block isn't block 0 (text after a thinking block or a tool call). So skip
+      // it. Only emit when nothing streamed for this message (older CLI, or partial messages off).
+      if (typeof message.id === 'string' && state.streamed.has(message.id)) break
       const blocks: unknown[] = Array.isArray(message.content) ? message.content : []
       blocks.forEach((block, i) => {
         const b = block as Json

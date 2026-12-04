@@ -1,0 +1,78 @@
+[
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "text",
+    "id": "msg_7-0",
+    "text": "Let me look at the screen.",
+    "append": true
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "text",
+    "id": "msg_7-2",
+    "text": "You are on the Settings page.",
+    "append": true
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "session",
+    "id": "sess-7"
+  },
+  {
+    "type": "usage",
+    "tokens": 14
+  },
+  {
+    "type": "end",
+    "outcome": "ok"
+  }
+]

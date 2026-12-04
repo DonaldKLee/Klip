@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import type { BackendInfo } from '@shared/ipc'
 import { PACES } from '@shared/traits'
 import { childEnv, which } from '../env'
-import { applyStep, parseClaudeEvent, parseJsonLine } from './events'
+import { applyStep, newClaudeParseState, parseClaudeEvent, parseJsonLine } from './events'
 import type { Backend, LocalTarget, TurnContext, TurnHandlers } from './types'
 import { ephemeralArgs, ghostBrief, lead } from './types'
 
@@ -160,6 +160,8 @@ export class ClaudeBackend implements Backend {
     // The prompt goes on stdin: the variadic flags above would swallow a trailing argument.
     child.stdin!.end(lead(ctx, this.sessionId && !ctx.ephemeral ? text : ghostBrief(ctx.ghostName) + text))
     let buffer = ''
+    // One parse state per turn, so the final assistant message can tell which text already streamed.
+    const parseState = newClaudeParseState()
     let ended = false
     let stderrTail = ''
 
@@ -179,7 +181,7 @@ export class ClaudeBackend implements Backend {
         const ev = parseJsonLine(buffer.slice(0, nl))
         buffer = buffer.slice(nl + 1)
         if (!ev) continue
-        for (const step of parseClaudeEvent(ev)) applyStep(step, handlers, { session: (id) => (this.sessionId = id), end })
+        for (const step of parseClaudeEvent(ev, undefined, parseState)) applyStep(step, handlers, { session: (id) => (this.sessionId = id), end })
       }
     })
     child.stderr!.setEncoding('utf8')

@@ -1,21 +1,24 @@
 /** Test support: replay a fixture through a backend's pure parser and collect what it would do. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { kiroPermissionReply, parseClaudeEvent, parseCodexEvent, parseJsonLine, parseKiroUpdate } from './events'
+import { kiroPermissionReply, newClaudeParseState, parseClaudeEvent, parseCodexEvent, parseJsonLine, parseKiroUpdate } from './events'
 
 const DIR = join(__dirname, '../__fixtures__/backends')
 
 export const fixtureLines = (name: string): string[] => readFileSync(join(DIR, name), 'utf8').split('\n').filter((l) => l.trim())
 export const expectedFor = (name: string): unknown => JSON.parse(readFileSync(join(DIR, name.replace(/\.jsonl$/, '.expected.json')), 'utf8'))
-export const fixtureNames = (prefix: string): string[] => ['text', 'tool', 'error', 'nopermission', 'stream'].map((k) => `${prefix}-${k}.jsonl`).filter((n) => { try { readFileSync(join(DIR, n)); return true } catch { return false } })
+export const fixtureNames = (prefix: string): string[] => ['text', 'tool', 'error', 'nopermission', 'stream', 'text-after-tool'].map((k) => `${prefix}-${k}.jsonl`).filter((n) => { try { readFileSync(join(DIR, n)); return true } catch { return false } })
 
 let n = 0
 const newId = () => `gen${n++}`
 
 export function replayClaude(lines: string[]) {
+  // One state across the whole turn, as the real backend does, so a streamed message's final
+  // assistant text is recognised as a repeat and skipped.
+  const state = newClaudeParseState()
   return lines.flatMap((l) => {
     const ev = parseJsonLine(l)
-    return ev ? parseClaudeEvent(ev, newId) : []
+    return ev ? parseClaudeEvent(ev, newId, state) : []
   })
 }
 
