@@ -15,7 +15,7 @@ export interface TurnHandlers {
   /** Usage-limit numbers the CLI reported during the turn (Claude Code's rate_limit_event). */
   onLimits?(parsed: Omit<UsageReport, 'agent' | 'fetchedAt' | 'error'>): void
   /** `cause: 'crash'`: the CLI process exited before the turn finished, so part of the task may have happened. */
-  onEnd(result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash' }): void
+  onEnd(result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash'; errors?: string[] }): void
 }
 
 export interface TurnContext {

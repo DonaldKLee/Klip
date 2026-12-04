@@ -7,8 +7,11 @@
   - [x] 1.4 Tests: controller 4.1 cases.
 - [ ] 2. (4.2) Notice mid-session permission loss: bridge `permission.missing` → Fix-it card; re-probe on resume/unlock/focus.
 - [x] 3. (4.3) `shared/failure.ts classifyFailure()` + per-kind fixtures (incl. the Appendix B stale-resume line); used in `endTask` to replace the hand-built "The agent stopped: <raw>". Stale-session auto-recovery retry wiring is the remaining piece of 4.3.
+- [x] 3a. (audit #2 B4) Wire the classifier into `endTask`: pass `ev.errors` through (new `errors` on the end step / `onEnd`), auto-recover a stale session (reset, drop resume, re-run once, guarded by `task.staleRetried`), and show a retry button for retryable kinds. Tests: stale-session re-runs once and says "fresh conversation"; a normal error does not.
+- [x] 3b. (audit #2 B4.1) Match CLI auth/offline strings only in the diagnostic channel (stderr/stop/errors), never agent prose; negative tests for "401 Unauthorized" and "authentication" in a message.
+- [x] 3c. (audit #2 B4.3) Drop the duplicated crash sentence (the classifier no longer appends "may have done part of this"; endTask still does).
 - [ ] 4. (4.4) Idle watchdog "Stop and try again"; end as `crash` on silent process exit.
-- [ ] 5. (4.5) One-click asks for every missing-access case (disabled MCP connection, Calendar, Microphone, CLI missing/signed out).
+- [ ] 5. (4.5) One-click asks for disabled MCP connection, Calendar, Microphone; Sign in / Install buttons. (B4.5 refinement: thread each backend's real `stderrTail` into `onEnd` so the classifier sees it directly; today the crash `message` already carries it.)
 
 ## Done when (task 1)
 

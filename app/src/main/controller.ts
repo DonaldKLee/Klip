@@ -1418,11 +1418,11 @@ export class Controller {
       this.startTask(s, text, showPrompt(text), { attachments })
       return
     }
-    this.startTask(s, text, text, { attachments, skills: true })
+    this.startTask(s, text, text, { attachments, skills: true, staleRetried: o.staleRetried === true })
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; autoGlance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; autoGlance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean; staleRetried?: boolean } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1477,6 +1477,7 @@ export class Controller {
       // A tapped glance keeps the question it was asked, so "take over" can re-run it on the record with acting on.
       ...(kind.glance === true && off && display.startsWith(GLANCE_RUN_PREFIX) ? { glanceQuestion: display.slice(GLANCE_RUN_PREFIX.length).replace(/\s*\([^)]*\)\s*$/, '').trim() } : {}),
       breakdown: kind.breakdown === true,
+      ...(kind.staleRetried === true ? { staleRetried: true } : {}),
       delegated: 0,
       approved: 0,
       typed: false,
@@ -1560,7 +1561,7 @@ export class Controller {
     this.store.set('tokenLedger', this.tokenLedger)
   }
 
-  private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash' }): void {
+  private endTask(s: Session, task: Task, result: { outcome: 'ok' | 'error' | 'cancelled'; message?: string; cause?: 'crash'; errors?: string[] }): void {
     if (s.task !== task) return
     // A local model holds several GB while loaded, and Ollama keeps it for five minutes: free it now,
     // unless another task is still using the same model (D75).
@@ -1610,15 +1611,36 @@ export class Controller {
     this.habits.endRun(task.id, outcome === 'ok' ? 'done' : outcome === 'cancelled' ? 'stopped' : 'failed')
     this.finishPractice(s.id, outcome)
     if (outcome === 'error') {
-      // Classify the raw failure into one plain sentence instead of surfacing the CLI's own text (4.3).
-      const classified = s.backendId ? classifyFailure(s.backendId, { message: result.message, stderr: result.cause === 'crash' ? 'crashed' : undefined }) : null
+      // Classify the raw failure into one plain sentence and a fixable action (4.3, audit #2 B4).
+      // The real crash text is already in result.message (the backends build it from their stderr tail);
+      // a crash is flagged with result.cause, so the classifier sees the message, not a literal "crashed".
+      const classified = s.backendId
+        ? classifyFailure(s.backendId, { message: result.message, errors: result.errors, stop: result.cause === 'crash' ? 'crashed' : undefined })
+        : null
+      // Stale session: reset the CLI, drop the dead resume, and re-run once in a fresh conversation,
+      // guarded so a persistent failure can't loop. Only then is the "started fresh" note shown.
+      if (classified?.action?.do === 'auto_retry_fresh' && !off && s.lastSend && !task.staleRetried && s.backend) {
+        s.backend.reset()
+        this.touchChat(s, { agent: s.backendId, resume: null })
+        const send = s.lastSend
+        this.finishPractice(s.id, outcome)
+        this.crew.finish(s, task, outcome)
+        s.task = null
+        task.staleRetried = true
+        this.addMessage(s, 'system', classified.words)
+        this.sendPrompt(s.id, send.text, { ...send.options, staleRetried: true })
+        return
+      }
       // A picked model the CLI refuses: say how to fix it in this ghost's profile.
       const hint = classified?.kind === 'model' && s.record.model ? ` Pick another model, or Default, in ${s.name}’s profile.` : ''
       const crash = result.cause === 'crash' && !off && s.lastSend !== null
       const base = classified ? classified.words : result.message ? `The agent stopped: ${result.message}` : 'The agent stopped unexpectedly.'
       const text = `${base}${hint}` + (crash ? ` It may already have done part of this.${s.lastSend!.hadFiles ? ' Attached files are not sent again.' : ''}` : '')
+      // Offer a retry button for the kinds a plain re-run can fix. sign_in/offline/usage need the user
+      // to act outside Klip first, so no button there (the words say what to do).
+      const retryable = crash || classified?.action?.do === 'try_again' || classified?.action?.do === 'continue' || classified?.action?.do === 'retry_when_online'
       if (off) this.offRecord.put(s.id, { id: randomUUID(), role: 'system', text, at: Date.now() })
-      else this.addMessage(s, 'system', text, randomUUID(), [], crash ? { retry: true } : {})
+      else this.addMessage(s, 'system', text, randomUUID(), [], retryable && !off && s.lastSend ? { retry: true } : {})
     }
     // A look that never got to read the screen still shows its answer in the chat.
     if (this.chatAfterLook.delete(s.id)) this.openPanel(s.id)
