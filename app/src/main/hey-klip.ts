@@ -7,6 +7,11 @@
  * or sent anywhere. If so, what follows goes to the selected helper as an ordinary chat
  * message, so it shows in the chat and passes the same policy and approvals as a typed one.
  *
+ * Nothing shows while it waits (macOS's own microphone dot still does). The helper's partial
+ * transcripts are checked for the phrase as they arrive: once one starts with "hey Klip", the
+ * overlay shows the words after it live (`heard`) until the utterance ends. A partial without
+ * the phrase is dropped like a final one: never kept, logged or shown.
+ *
  * Nothing here can approve a card, turn Remote control on or change a setting; see
  * shared/hey-klip.ts. Side effects are injected, so this is tested with fakes.
  */
@@ -69,6 +74,8 @@ export class HeyKlip {
   private phase: HeyPhase = 'off'
   private listening = false
   private problem: string | null = null
+  /** The request's words so far, after the phrase. Empty until the phrase is heard. */
+  private heard = ''
   private cancelTimer: (() => void) | null = null
   private lastSentAt = -Infinity
   /** Bumped on every start and stop, so a late callback from an old round does nothing. */
@@ -82,7 +89,20 @@ export class HeyKlip {
   ) {}
 
   view(): HeyView {
-    return { on: this.enabled, phase: this.phase, problem: this.problem }
+    const v: HeyView = { on: this.enabled, phase: this.phase, problem: this.problem }
+    if (this.phase === 'hearing' || this.phase === 'asking' || this.phase === 'sending') v.heard = this.heard
+    return v
+  }
+
+  /** The user pressed Stop on the pill: drop this request and go back to waiting for the phrase. */
+  cancelRequest(): void {
+    if (!this.enabled || (this.phase !== 'hearing' && this.phase !== 'asking')) return
+    this.round++
+    this.clearTimer()
+    if (this.listening) this.listener.cancel()
+    this.listening = false
+    this.actions.hush()
+    this.backToWaiting()
   }
 
   setEnabled(on: boolean): void {
@@ -100,6 +120,7 @@ export class HeyKlip {
     if (this.listening) this.listener.cancel()
     this.listening = false
     this.phase = 'off'
+    this.heard = ''
     this.onChange()
   }
 
@@ -111,7 +132,7 @@ export class HeyKlip {
   preempted(): void {
     if (!this.enabled || !this.listening) return
     this.listening = false
-    if (this.phase === 'asking') this.phase = 'waiting'
+    this.dropRequest()
     this.later()
   }
 
@@ -123,8 +144,16 @@ export class HeyKlip {
     if (!this.enabled || !this.listening) return
     this.listener.cancel()
     this.listening = false
-    if (this.phase === 'asking') this.phase = 'waiting'
+    this.dropRequest()
     this.later()
+  }
+
+  /** A request in progress was cut off: back to waiting, with nothing shown. */
+  private dropRequest(): void {
+    if (this.phase !== 'asking' && this.phase !== 'hearing') return
+    this.phase = 'waiting'
+    this.heard = ''
+    this.onChange()
   }
 
   /** Dictation events that belong to this loop. */
@@ -148,10 +177,32 @@ export class HeyKlip {
     // Quiet room, or another owner took the microphone: listen again soon.
     if (e.state === 'idle') {
       this.listening = false
-      // Nobody answered "yes?": back to waiting for the phrase.
-      if (this.phase === 'asking') return this.backToWaiting()
+      // Nobody answered "yes?", or the request trailed off: back to waiting for the phrase.
+      if (this.phase === 'asking' || this.phase === 'hearing') return this.backToWaiting()
       this.later()
+      return
     }
+    if (e.text) this.onPartial(e.text)
+  }
+
+  /**
+   * The transcript so far. While waiting it is only checked for the phrase, then dropped; once
+   * the phrase is there, the words after it are shown as they come.
+   */
+  private onPartial(text: string): void {
+    const was = this.phase
+    let next: string
+    if (this.phase === 'asking') next = text.trim()
+    else {
+      if (this.phase !== 'waiting' && this.phase !== 'hearing') return
+      const wake = parseWake(text)
+      if (!wake.woke) return
+      this.phase = 'hearing'
+      next = wake.rest
+    }
+    if (next === this.heard && was === this.phase) return
+    this.heard = next
+    this.onChange()
   }
 
   // ---- the loop ----------------------------------------------------------------------
@@ -181,6 +232,7 @@ export class HeyKlip {
 
   private backToWaiting(): void {
     this.phase = this.enabled ? 'waiting' : 'off'
+    this.heard = ''
     this.onChange()
     this.later(300)
   }
@@ -191,8 +243,9 @@ export class HeyKlip {
     // Asked "yes?" and now has the request: it needs no wake phrase.
     if (this.phase === 'asking') return this.dispatch(heard.trim())
     const wake = parseWake(heard)
-    // Not for Klip: dropped here, never kept.
-    if (!wake.woke) return this.later(0)
+    // Not for Klip: dropped here, never kept. (A partial may have looked like the phrase and the
+    // final transcript disagreed: then nothing is sent and the pill goes away.)
+    if (!wake.woke) return this.phase === 'hearing' ? this.backToWaiting() : this.later(0)
     if (wake.rest) return this.dispatch(wake.rest)
     this.ask()
   }
@@ -201,6 +254,7 @@ export class HeyKlip {
   private ask(): void {
     const round = this.round
     this.phase = 'asking'
+    this.heard = ''
     this.onChange()
     void this.actions.say('Yes?').finally(() => {
       if (round !== this.round || !this.enabled) return
@@ -209,6 +263,7 @@ export class HeyKlip {
   }
 
   private dispatch(request: string): void {
+    this.heard = request
     const target = this.actions.target()
     const mode = routeRequest(request, target?.remoteOn ?? false)
     if (mode.kind === 'cancel') {

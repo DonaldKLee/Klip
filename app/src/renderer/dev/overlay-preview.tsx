@@ -42,6 +42,12 @@ function scene(name: string): AppSnapshot {
       return snapshot({ ...base, sessions: [working({ home: { x: w / 2, y: h / 2 }, messages: [message('user', 'Copy the totals'), message('ghost', 'I found the receipt in Preview. The subtotal is $171.40, tax is $12.80 and the total is $184.20. I am now typing the total into the Amount field of the expense form in Safari, and after that I will file the PDF into Receipts/2026 so it is easy to find next month when you do your taxes.', { streaming: true })] })] })
     case 'say':
       return snapshot({ ...base, sessions: [session({ home: { x: w / 2, y: h / 2 }, ghost: { status: 'done', taskActive: false, actionId: null, target: null, perch: null, glideMs: null, actionKind: null, actionDetail: null, scan: null, message: 'Done. The form shows $184.20 and the receipt is in Receipts/2026. I did not press Return because you said no.' } })] })
+    case 'hey-waiting':
+    case 'hey-hearing': {
+      const s = snapshot({ ...base, sessions: [session({ home: at })] })
+      const hearing = name === 'hey-hearing'
+      return { ...s, voice: { ...s.voice!, hey: { on: true, phase: hearing ? 'hearing' : 'waiting', problem: null, ...(hearing ? { heard: 'open my email and reply to Sam saying I will be ten minutes late' } : {}) } } }
+    }
     default:
       return snapshot({ ...base, desktopHolderId: 'g1', sessions: [working({ queued: ['File the PDF in Receipts'], taskAllowed: [{ key: 'ask_app|slack', label: 'Not asking in Slack' }] })] })
   }

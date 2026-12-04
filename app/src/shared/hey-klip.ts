@@ -10,13 +10,41 @@
  * look-only path, with its Turn on Remote control button (D61), takes over.
  */
 
-export type HeyPhase = 'off' | 'waiting' | 'asking' | 'sending'
+/**
+ * `waiting`: listening for the phrase, nothing shown. `hearing`: the phrase was heard mid-sentence
+ * and the rest is coming in. `asking`: a bare "hey Klip" got a "Yes?" and the request is coming in.
+ * `sending`: the request went to the helper.
+ */
+export type HeyPhase = 'off' | 'waiting' | 'hearing' | 'asking' | 'sending'
 
 /** What the screens show about the wake-phrase loop. */
 export interface HeyView {
   on: boolean
   phase: HeyPhase
   problem: string | null
+  /**
+   * The words of the request so far, after "hey Klip". Only set once the phrase was heard
+   * (`hearing`, `asking`, `sending`); speech before it is never kept or shown.
+   */
+  heard?: string
+}
+
+/**
+ * Whether the overlay shows the "Hey Klip" pill. Nothing shows while it waits for the phrase
+ * (macOS's microphone dot still shows the mic is open, and Settings → Voice turns it off); the
+ * pill appears once the phrase is heard.
+ */
+export function heyBadgeShows(phase: HeyPhase): boolean {
+  return phase === 'hearing' || phase === 'asking' || phase === 'sending'
+}
+
+/** The newest words of a long request, so the live line shows what is being said now. */
+export function heardTail(heard: string, max = 60): string {
+  const t = heard.trim()
+  if (t.length <= max) return t
+  const cut = t.slice(-max)
+  const space = cut.indexOf(' ')
+  return '…' + (space > 0 && space < 15 ? cut.slice(space + 1) : cut)
 }
 
 /** A request longer than this is cut; a spoken question is never longer in practice. */
