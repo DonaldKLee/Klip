@@ -130,7 +130,7 @@ That's it. You're set up. 🎉
 
 ## Things to try
 
-Press **⌥Space** (Option + Space) from any app to open the quick bar, type what you want, and press **Return**. You can also click a ghost resting at the edge of your screen.
+Press **⌥Space** (Option + Space) from any app to open the quick bar, type what you want, and press **Return**. You can also click a ghost resting at the edge of your screen, or press **⌥⌘G** to summon one.
 
 | Try this | What you'll see |
 |---|---|

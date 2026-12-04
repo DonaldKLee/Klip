@@ -1,6 +1,6 @@
 # 👻 Klip: the desktop helper, back from the dead, and this time it does the work
 
-> **Category:** Resurrection · **Also entering:** Best Demo, Bonus Blog, Social Blitz
+> **Category:** Resurrection
 > **The dead tech:** the 1997 paperclip assistant. It noticed what you were doing, interrupted, never took no for an answer, and could only point you at a help page. It was switched off by default in 2001.
 > **Klip in one line:** a friendly ghost that lives on your Mac, notices when you could use a hand, offers once, and then clicks and types in your real apps while you watch. Anything risky waits for your OK. Esc takes control back in under a second.
 > **Try it:** [download for Mac](https://github.com/DonaldKLee/Klip/releases/latest) · [setup in 5 minutes](https://github.com/DonaldKLee/Klip#set-it-up-about-5-minutes) · [website](https://donaldlee.xyz/Klip/) · [repo](https://github.com/DonaldKLee/Klip)
@@ -11,7 +11,7 @@
 
 - **What it is:** a finished macOS app. Up to five ghosts sit at the edge of your screen. Give one a task and it does it in any Mac app, moving to each button before it clicks, so you see every step coming.
 - **Who it's for:** anyone who wastes time moving information between apps that don't talk to each other: students, job seekers, anyone filing expenses.
-- **Why it's safe:** the AI only suggests actions. A policy engine in Klip's own code decides each one, over a locked channel the AI can't reach. Submit, Send, Pay and Delete always ask first.
+- **Why it's safe:** the AI only suggests actions. A policy engine in Klip's own code decides each one, over a locked channel the AI can't reach. Submit, Send, Pay and Delete always ask first (unless you enable full-access for Klip).
 - **How Kiro built it:** 41 Kiro specs (over 570 tasks done), 4 steering docs, 3 hooks, 3 custom read-only agents, and property-based tests on every safety rule. I built it across Kiro IDE, Kiro Crew and Kiro CLI, by myself.
 - **Kiro runs inside it too:** Klip's first and default brain is Kiro CLI. Kiro is how I built Klip *and* the engine that does the work.
 
@@ -39,9 +39,15 @@ Bringing back the paperclip as a chatbot would be a remake. I brought back the *
 
 ## 🎃 What it does
 
-**It shows you how, without doing your homework.** Stop typing on a math problem and the ghost offers once: *"You seem stuck on this one. Want me to show you how?"* Say yes and it floats to each step and leaves a short note beside it. It never writes the answer.
+Press **⌥Space** from any app, type what you want, and press Return. Here's the kind of thing people ask:
 
-**It takes the boring forms off your plate.** "Fill in this job application." It types what it knows about you, leaves blank anything it isn't sure of, and stops before **Submit** with a card that waits for you. No answer in 60 seconds counts as no.
+**"Summarize this page for me."** It reads the whole article or PDF and hands back the short version. It only reads; it never clicks.
+
+**"Circle the unsubscribe link."** It draws right on your screen, circles, arrows, numbered steps and sticky notes, to show you exactly where to look and in what order. It shows you where; it never clicks for you. (This is one of my favourite features: Klip can guide you through anything without touching it.)
+
+**"Open iMessage and reply to my unread messages."** It opens Messages, drafts a reply to each one, and stops before it sends with a card that waits for you. No answer in 60 seconds counts as no.
+
+**"Teach me how to do this."** Stuck on something, like a math problem or a setting you can't find? It walks you through it step by step on your own screen. In homework mode it shows the method and leaves the last step to you; it never writes the answer.
 
 **It works with the AI you already have, even a private one.** Klip has no AI of its own. It runs on Kiro CLI, and can drive other agent apps too. No paid plan? Point a ghost at a model running on your own Mac, and nothing leaves your computer.
 
@@ -49,7 +55,7 @@ Bringing back the paperclip as a chatbot would be a remake. I brought back the *
 
 **You can always take over.** Press Esc and it lets go in under a second. ⌥⌘. stops every ghost at once. Some things are always off limits: passwords, password managers, Keychain, Terminal and System Settings.
 
-**And more:** it draws circles and numbered steps on your screen to show you where to click; reads whole pages and PDFs; you can talk to it ("Hey Klip"); it saves repeated work as Routines you can schedule; and every task ends with a receipt of exactly what it did. Ghosts earn costumes as they help, with thirty to unlock.
+**And more:** it fills in forms and leaves what it isn't sure of blank; you can talk to it ("Hey Klip"); it saves repeated work as Routines you can schedule; and every task ends with a receipt of exactly what it did. Ghosts earn costumes as they help, with thirty to unlock.
 
 ---
 
