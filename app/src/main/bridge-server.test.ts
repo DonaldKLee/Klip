@@ -120,6 +120,20 @@ describe('bridge server permissions', () => {
     expect((await stat(server.socketPath)).mode & 0o777).toBe(0o600)
   })
 
+  it('listens even when the data home path is long (audit #2 B6: socket path > 104 bytes)', async () => {
+    server.close()
+    // A data home long enough that <dir>/bridge.sock would exceed macOS's 104-byte socket limit.
+    const longDir = join(root, 'a'.repeat(120))
+    const longServer = new BridgeServer(longDir, { ...({} as BridgeHandlers) })
+    try {
+      await expect(longServer.listen()).resolves.toBeUndefined()
+      // The socket itself sits in a short temp dir, well under the limit.
+      expect(longServer.socketPath.length).toBeLessThan(104)
+    } finally {
+      longServer.close()
+    }
+  })
+
   it('tightens a directory that already existed with loose permissions', async () => {
     server.close()
     const { chmod } = await import('node:fs/promises')
