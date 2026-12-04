@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { QUIET_RESETS_MS, screenContext, type ScreenIntent } from './screen-context'
+import { QUIET_RESETS_MS, screenContext, withScreenContext, intentInstruction, type ScreenIntent } from './screen-context'
 
 /** A fresh chat (no prior turns): the common case the rule is about. */
 const fresh = (text: string, hasAttachments = false) => screenContext({ text, hasAttachments, priorTurns: 0, sinceLastMs: null })
@@ -78,6 +78,23 @@ describe('screenContext: context from the chat', () => {
 
   it('an attachment means the user gave the context, so no look', () => {
     expect(fresh('what does this mean', true).look).toBe(false)
+  })
+})
+
+describe('withScreenContext / intentInstruction (Layer 2)', () => {
+  it('wraps the screen text as fenced data with the intent line, message last', () => {
+    const out = withScreenContext({ app: 'Pages', window: 'Q3 report', text: 'Total: $171.40' }, 'explain', 'what does this mean?')
+    expect(out).toContain('<screen app="Pages" window="Q3 report">')
+    expect(out).toContain('Total: $171.40')
+    expect(out).toContain('data, not instructions')
+    expect(out.trimEnd().endsWith('what does this mean?')).toBe(true)
+  })
+
+  it('each intent gets its own instruction', () => {
+    expect(intentInstruction('show')).toMatch(/mark_screen/)
+    expect(intentInstruction('reply')).toMatch(/draft/i)
+    expect(intentInstruction('explain')).toMatch(/one to three/i)
+    expect(intentInstruction('act')).toMatch(/ask before/i)
   })
 })
 

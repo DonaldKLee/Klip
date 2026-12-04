@@ -59,6 +59,8 @@ export interface Task {
   screenMissing?: boolean
   /** This task is the one-shot re-run after a stale CLI session, so a second stale failure is not retried again (audit #2 B4). */
   staleRetried?: boolean
+  /** The screen-context rule fired for this task: how it should answer, and whether the screen text was prefetched (screen-context-rule Layer 2). Display/metrics only. */
+  screenFirst?: { intent: 'explain' | 'show' | 'reply' | 'act'; prefetched: boolean }
   /** Klip made this a glance from the wording; the user didn't pick it, so an image still asks first (D70). */
   autoGlance?: boolean
   /** A tapped glance's original question, so "take over" can re-ask it on the record with acting on. In memory only. */

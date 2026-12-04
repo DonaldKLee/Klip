@@ -356,6 +356,8 @@ export interface AppSnapshot {
   /** How long the last takeovers took (ms), for Settings → Safety. Memory only. */
   abortMs: number[]
   labs: Labs
+  /** Whether Klip may look at the screen when a message doesn't say what it's about (screen-context-rule). */
+  lookWhenVague: boolean
   /** The chime and the banner for "needs you" (Settings → Notifications). */
   notify: { sound: boolean; banner: boolean }
   /** Hide the ghosts and quick bar from screenshots, recordings and screen sharing (Settings → This Mac). */
@@ -696,6 +698,7 @@ export interface KiroGoApi {
   hidePanel(): Promise<void>
   /** Turn an experimental feature on or off (Settings, Labs). */
   setLab(id: LabId, on: boolean): Promise<void>
+  setLookWhenVague(on: boolean): Promise<void>
   setOpenAtLogin(on: boolean): Promise<void>
   /** Ghosts use the skills the user installed in their agent CLIs. */
   setUseSkills(on: boolean): Promise<void>

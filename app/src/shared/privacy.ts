@@ -48,6 +48,8 @@ export const WIPE_WORDS: Record<WipeReason, string> = {
  */
 export const DISCLOSURE = {
   sent: 'Your messages, and the text and controls of the app in front.',
+  /** screen-context-rule Layer 2: a vague message makes Klip read the front window first. Toggle in Settings -> This Mac. */
+  lookWhenVague: 'When a message doesn’t say what it’s about, Klip reads the front window’s text first so it can answer. On a cloud agent that text goes to the model; on a model on this Mac it stays here. Turn it off in Settings → This Mac.',
   sentAfterYes: 'A picture of your screen, only after you say yes, once per task.',
   staysHere: 'Your chats and history stay on this Mac. Typed text is logged only as a character count, and screenshots are never saved.',
   neverRead: 'Password fields are never read or typed into.',

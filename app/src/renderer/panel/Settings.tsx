@@ -244,6 +244,19 @@ function PageBody({ page, snap, session, onEditRoutine, onEditHabits, onOpenProf
                 <input type="checkbox" role="switch" checked={snap.hideFromCapture} onChange={(e) => void window.kirogo.setHideFromCapture(e.target.checked)} />
               </label>
             </li>
+            <li>
+              <label className="irow irow--switch">
+                <span className="irow__text">
+                  <span className="irow__label">Look at my screen when I don’t say what I mean</span>
+                  <span className="irow__help">
+                    {snap.lookWhenVague
+                      ? 'For a vague message like “how do I do this?”, Klip reads the front window’s text first so it can answer. On a cloud agent that text goes to the model; on a model on this Mac it stays here.'
+                      : 'Klip won’t read the screen on its own for a vague message; it will ask what you mean.'}
+                  </span>
+                </span>
+                <input type="checkbox" role="switch" checked={snap.lookWhenVague} onChange={(e) => void window.kirogo.setLookWhenVague(e.target.checked)} />
+              </label>
+            </li>
           </ul>
           <DataPage session={session} snap={snap} onOpenLocal={() => onPage('local')} />
         </>

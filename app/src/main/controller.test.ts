@@ -80,6 +80,9 @@ beforeEach(async () => {
   fakes.set(sid, fake)
   // Remote control on: the first agent starts look-only.
   c.setGhostLookOnly(sid, false)
+  // Off by default here so a vague prompt starts the task synchronously; the screen-context prefetch
+  // path (which is async) has its own tests that turn it on.
+  c.setLookWhenVague(false)
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -740,5 +743,32 @@ describe('permission recovery remembers grants (audit #2 B3)', () => {
     watch.patch({ permissions: { accessibility: true, screenRecording: false } })
     watch.d.permissionsChanged()
     expect(store.get('lastPermissions', null)).toEqual({ accessibility: true, screenRecording: false })
+  })
+})
+
+describe('screen-context prefetch (screen-context-rule Layer 2)', () => {
+  const watchOf = () => (c as unknown as { setupWatch: { patch(p: Record<string, unknown>): void; uv: string | null } }).setupWatch
+
+  it('a vague message with the screen allowed goes through the look-first path and records screenFirst', async () => {
+    watchOf().patch({ permissions: { accessibility: true, screenRecording: true } })
+    c.setLookWhenVague(true)
+    c.sendPrompt(sid, 'how do i do this?')
+    // The prefetch is async (bounded); wait for the task to start.
+    await new Promise((r) => setTimeout(r, 50))
+    const task = (c as unknown as { sessions: Map<string, { task: { screenFirst?: { intent: string } } | null }> }).sessions.get(sid)!.task
+    expect(task?.screenFirst?.intent).toBe('explain')
+    // The agent was told to answer from the screen (prefetch may have failed in the test env; the
+    // intent instruction is added either way).
+    expect(fake.turns.at(-1)?.text.toLowerCase()).toContain('screen')
+  })
+
+  it('with the toggle off, a vague message starts immediately and does not prefetch', () => {
+    watchOf().patch({ permissions: { accessibility: true, screenRecording: true } })
+    c.setLookWhenVague(false)
+    c.sendPrompt(sid, 'how do i do this?')
+    // Synchronous (no prefetch round trip); the intent is still noted for metrics, but prefetched is false.
+    expect(fake.turns).toHaveLength(1)
+    const task = (c as unknown as { sessions: Map<string, { task: { screenFirst?: { prefetched: boolean } } | null }> }).sessions.get(sid)!.task
+    expect(task?.screenFirst?.prefetched).toBe(false)
   })
 })

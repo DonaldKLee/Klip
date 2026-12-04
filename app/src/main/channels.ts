@@ -56,6 +56,7 @@ export const CH = {
   panelShown: 'kirogo:panel-shown',
   hidePanel: 'kirogo:hide-panel',
   setLab: 'kirogo:set-lab',
+  setLookWhenVague: 'kirogo:set-look-when-vague',
   setOpenAtLogin: 'kirogo:set-open-at-login',
   setUseSkills: 'kirogo:set-use-skills',
   setNotify: 'kirogo:set-notify',

@@ -77,6 +77,7 @@ const api: KiroGoApi = {
   newChat: (id) => ipcRenderer.invoke(CH.newChat, id),
   onPanelShown: (listener) => subscribe<{ view: 'chat' | 'settings' }>(CH.panelShown, listener),
   setLab: (id, on) => ipcRenderer.invoke(CH.setLab, id, on),
+  setLookWhenVague: (on) => ipcRenderer.invoke(CH.setLookWhenVague, on),
   setOpenAtLogin: (on) => ipcRenderer.invoke(CH.setOpenAtLogin, on),
   setUseSkills: (on) => ipcRenderer.invoke(CH.setUseSkills, on),
   setNotify: (sound, banner) => ipcRenderer.invoke(CH.setNotify, sound, banner),

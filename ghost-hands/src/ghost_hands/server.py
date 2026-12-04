@@ -441,11 +441,65 @@ def probe(prompt: bool | str = False) -> dict:
     }
 
 
+def build_snapshot_text(desktop, sensors, exclude: set[int], blocked: frozenset[str], max_chars: int = 3000) -> dict:
+    """Pure-ish core of the text snapshot, with the macOS desktop/sensors passed in so a test can use
+    fakes (testing rule: macOS calls sit behind an interface). Secure fields are never read; Klip's own
+    pids are excluded; a blocked front app returns {"blocked": name} and no text."""
+    from .core.snapshot import MAX_ELEMENTS
+
+    if not desktop.permissions().get("accessibility"):
+        return {"error": "PERMISSION_MISSING"}
+    front = desktop.frontmost_app(exclude)
+    if front is None:
+        return {"app": None, "window": None, "focused": None, "text": ""}
+    if front.bundle_id in blocked:
+        return {"blocked": front.name}
+    title = sensors.window_title(front)
+    parts: list[str] = []
+    focused_label: str | None = None
+    total = 0
+    for el in desktop.elements(front, limit=MAX_ELEMENTS * 4):
+        if el.secure:  # never read a password field's value or placeholder
+            continue
+        piece = (el.label or "").strip()
+        value = (el.value or "").strip()
+        if value and value != piece:
+            piece = f"{piece}: {value}" if piece else value
+        if not piece:
+            continue
+        if focused_label is None and not el.terminal and el.role in ("AXTextField", "AXTextArea"):
+            focused_label = piece[:120]
+        if total + len(piece) > max_chars:
+            parts.append(piece[: max(0, max_chars - total)])
+            break
+        parts.append(piece)
+        total += len(piece) + 1
+    return {"app": front.name, "window": title, "focused": focused_label, "text": "\n".join(parts)[:max_chars]}
+
+
+def snapshot_text(max_chars: int = 3000) -> dict:
+    """Read-only text of the frontmost window, for Klip's "look first when the message is vague"
+    prefetch (screen-context-rule Layer 2). No bridge, no input: it only reads the AX tree."""
+    from .actions import _blocked_from_env, _pids_from_env
+    from .macos.quartz import QuartzDesktop
+    from .macos.sensors import QuartzSensors
+
+    return build_snapshot_text(QuartzDesktop(), QuartzSensors(), _pids_from_env(), _blocked_from_env(), max_chars)
+
+
 def main() -> None:
     if "--sense" in sys.argv[1:]:
         from .sense import main as sense
 
         sense()
+        return
+    if "--snapshot-text" in sys.argv[1:]:
+        import json
+
+        try:
+            print(json.dumps(snapshot_text()))
+        except Exception as e:  # never hang Klip's prefetch: a failure is just "no text"
+            print(json.dumps({"error": type(e).__name__}))
         return
     if "--dictate" in sys.argv[1:]:
         # Default: the on-device speech model (needs the `voice` extra). `--engine=apple` is the

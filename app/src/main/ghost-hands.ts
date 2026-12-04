@@ -74,6 +74,37 @@ export function probe(uv: string, prompt: keyof Permissions | boolean = false): 
   })
 }
 
+/** The front window's visible text, for the "look first when the message is vague" prefetch. */
+export interface ScreenText {
+  app: string | null
+  window: string | null
+  focused: string | null
+  text: string
+}
+
+/**
+ * One read-only text snapshot of the frontmost window (screen-context-rule Layer 2). Runs
+ * `--snapshot-text`, which reads the AX tree, redacts secure fields and refuses a blocked front app.
+ * Returns null on any failure, a blocked app, or missing permission: the caller then just doesn't
+ * prefetch. Bounded to 2 s so a slow read never delays the turn.
+ */
+export function snapshotText(uv: string, selfPids: number[]): Promise<ScreenText | null> {
+  const dir = ghostHandsDir()
+  const args = ['run', '--frozen', '--no-sync', '--quiet', '--directory', dir, 'python', '-m', 'ghost_hands', '--snapshot-text']
+  return new Promise((resolvePromise) => {
+    execFile(uv, args, { env: childEnv({ ...pythonEnv(), KIROGO_APP_PIDS: selfPids.join(',') }), timeout: 2000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      if (err) return resolvePromise(null)
+      try {
+        const o = JSON.parse(lastLine(stdout)) as Partial<ScreenText> & { blocked?: string; error?: string }
+        if (o.blocked || o.error || typeof o.text !== 'string') return resolvePromise(null)
+        resolvePromise({ app: o.app ?? null, window: o.window ?? null, focused: o.focused ?? null, text: o.text })
+      } catch {
+        resolvePromise(null)
+      }
+    })
+  })
+}
+
 /**
  * Build ghost-hands' Python environment with `uv sync`, one line of its output at a time, so the
  * first launch can show progress. An environment that is up to date prints little and returns at once.

@@ -158,6 +158,7 @@ app.whenReady().then(async () => {
   handle('setGhostLook', (_e, id, look) => c.setGhostLook(id, look))
   handle('newChat', (_e, id) => c.newChat(id))
   handle('setLab', (_e, id, on) => c.setLab(id, on))
+  handle('setLookWhenVague', (_e, on) => c.setLookWhenVague(on))
   handle('setOpenAtLogin', (_e, on) => c.setOpenAtLogin(on))
   handle('setUseSkills', (_e, on) => c.setUseSkills(on))
   handle('setNotify', (_e, sound, banner) => c.setNotify(sound, banner))

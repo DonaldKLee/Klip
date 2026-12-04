@@ -47,6 +47,7 @@ export interface SnapshotSource {
   doodle: AppSnapshot['doodle']
   doodleCalls: boolean
   labs: AppSnapshot['labs']
+  lookWhenVague: boolean
   login: AppSnapshot['login']
   skills: AppSnapshot['skills']
   notify: AppSnapshot['notify']
@@ -106,6 +107,7 @@ export function buildSnapshot(src: SnapshotSource): AppSnapshot {
     doodle: src.doodle,
     doodleCalls: src.doodleCalls,
     labs: src.labs,
+    lookWhenVague: src.lookWhenVague,
     login: src.login,
     skills: src.skills,
     notify: src.notify,
