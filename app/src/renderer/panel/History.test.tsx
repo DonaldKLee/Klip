@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HistoryTask } from '@shared/history'
 import { buildReceipt } from '@shared/receipt'
 import { session, snapshot } from '../dev/fixture'
@@ -7,9 +7,16 @@ import { click, installKirogo, render, type Mounted } from '../test/harness'
 import { History } from './History'
 
 let mounted: Mounted | null = null
+// Pin the clock to midday, so "Date.now() - 60s" is always Today. Without this, a run within a minute
+// of midnight (CI runs at any hour) put the task on the previous day and the "Today" heading flaked.
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-06-15T12:00:00'))
+})
 afterEach(async () => {
   await mounted?.unmount()
   mounted = null
+  vi.useRealTimers()
 })
 
 const receipt = buildReceipt([{ id: 'i1', sessionId: 'g1', at: 5, action: { kind: 'wait', seconds: 1, app: null } as never, decision: 'allow', rule: 'r', reason: '', status: 'ok', summary: '', taskId: 't1' }], { id: 't1', startedAt: 0, endedAt: 9000, outcome: 'done', plan: null })!
