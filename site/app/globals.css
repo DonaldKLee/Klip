@@ -3297,14 +3297,25 @@ kbd {
 }
 
 .keys-row kbd {
-  padding: 5px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 28px;
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 3px;
   border-radius: 8px;
   background: var(--frame);
-  font: 700 15px var(--font-ui);
+  font: 700 15px/1 var(--font-ui);
   color: var(--text-1);
   transition: transform 120ms var(--ease-out), border-bottom-width 120ms var(--ease-out), background 120ms;
+}
+
+/* Keep the option glyph optically centred with the Latin text beside it. */
+.keys-row kbd:first-child {
+  font-size: 16px;
+  padding-top: 1px;
 }
 
 .keys-row kbd[data-down] {
@@ -4805,5 +4816,675 @@ kbd {
   .pv__files li,
   .cr__one {
     animation: none;
+  }
+}
+
+/* =====================================================================================
+ * Added: loading screen, scroll-driven use cases, trailer spot, reel auto-advance,
+ * reading roamers. Keeps the brief's canvas world; nothing above is changed.
+ * ===================================================================================== */
+
+/* ---- Loading screen: the crew bursts in, huddles, then blasts out to the edges ---- */
+
+html[data-loading] {
+  overflow: hidden;
+}
+
+.loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--dot) 1.3px, transparent 1.6px);
+  background-size: 24px 24px;
+  /* A smooth fade reveal. */
+  animation: loader-out 600ms 1.35s var(--ease-out) forwards;
+}
+
+.loader[data-phase='scatter'] {
+  pointer-events: none;
+}
+
+@keyframes loader-out {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}
+
+/* A soft colored glow that eases in under the huddle and fades as they part. */
+.loader__glow {
+  position: absolute;
+  width: 440px;
+  height: 440px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--dusk) 42%, transparent), transparent 64%);
+  filter: blur(26px);
+  opacity: 0;
+  animation: loader-glow 1.2s var(--ease-out) forwards;
+}
+
+@keyframes loader-glow {
+  from { opacity: 0; scale: 0.7; }
+  to { opacity: 0.6; scale: 1; }
+}
+
+.loader[data-phase='scatter'] .loader__glow {
+  animation: loader-glow-out 760ms var(--ease-out) forwards;
+}
+
+@keyframes loader-glow-out {
+  to { opacity: 0; scale: 1.25; }
+}
+
+.loader__crowd {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 0;
+  height: 0;
+}
+
+.loader__klip {
+  position: absolute;
+  translate: calc((var(--n) - 2.5) * 34px) 0;
+  opacity: 0;
+  /* Ease in gently, no overshoot, lightly staggered. */
+  animation: loader-in 720ms calc(var(--n) * 70ms) var(--ease-out) forwards;
+}
+
+.loader[data-phase='scatter'] .loader__klip {
+  /* Drift apart to the edges and fade, calmly. */
+  animation: loader-scatter 820ms var(--d) var(--ease-out) forwards;
+}
+
+@keyframes loader-in {
+  from {
+    opacity: 0;
+    scale: 0.82;
+    translate: calc((var(--n) - 2.5) * 18px) 14px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: calc((var(--n) - 2.5) * 34px) 0;
+  }
+}
+
+@keyframes loader-scatter {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    translate: var(--x) var(--y);
+    rotate: var(--r);
+    scale: 0.82;
+  }
+}
+
+.loader__mark {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--s-3);
+  margin-top: 250px;
+  opacity: 0;
+  animation: loader-mark 720ms 380ms var(--ease-out) forwards;
+}
+
+.loader__tag {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.loader__tag::after {
+  content: '';
+  display: inline-block;
+  width: 1.4em;
+  text-align: left;
+  animation: loader-dots 1.2s steps(4) infinite;
+}
+
+@keyframes loader-dots {
+  0% { content: ''; }
+  25% { content: '·'; }
+  50% { content: '··'; }
+  75% { content: '···'; }
+}
+
+.loader[data-phase='scatter'] .loader__mark {
+  animation: loader-mark-out 360ms var(--ease-out) forwards;
+}
+
+@keyframes loader-mark {
+  from { opacity: 0; translate: 0 12px; scale: 0.92; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@keyframes loader-mark-out {
+  to { opacity: 0; translate: 0 -10px; scale: 1.04; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader {
+    animation: loader-out-plain 240ms 0.25s linear forwards;
+  }
+
+  @keyframes loader-out-plain {
+    to { opacity: 0; visibility: hidden; }
+  }
+
+  .loader__glow,
+  .loader__ring,
+  .loader__trail,
+  .loader__tag::after {
+    display: none;
+  }
+
+  .loader__klip,
+  .loader[data-phase='scatter'] .loader__klip,
+  .loader__mark,
+  .loader[data-phase='scatter'] .loader__mark {
+    animation: none;
+    opacity: 1;
+    translate: calc((var(--n) - 2.5) * 34px) 0;
+  }
+}
+
+/* ---- Scroll-driven use cases: a tall section that pins its panel ---- */
+
+.cases-scroll {
+  position: relative;
+}
+
+.cases-scroll__pin {
+  position: sticky;
+  top: 0;
+  display: grid;
+  align-content: center;
+  min-height: 100vh;
+  padding: var(--s-9) 0;
+}
+
+/* The panel swap is smoother: fade + lift + a hair of blur, slightly longer. */
+.cases__panel {
+  transition: background 500ms var(--ease-out);
+}
+
+.cases__copy {
+  animation: cases-in 560ms var(--ease-out) backwards;
+}
+
+.cases__stage {
+  animation: cases-in 560ms 80ms var(--ease-out) backwards;
+}
+
+/* Progress dots under the copy, so the reader knows how far through the set they are. */
+.cases__dots {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  list-style: none;
+}
+
+.cases__dots li {
+  width: 26px;
+  height: 5px;
+  border-radius: var(--r-full);
+  background: var(--line-strong);
+  transition: background 300ms var(--ease-out), width 300ms var(--ease-out);
+}
+
+.cases__dots li[data-on] {
+  width: 40px;
+  background: var(--c);
+}
+
+/* The held-tab marker in scroll mode: a steady underline rather than a countdown. */
+.cases__held {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 3px;
+  border-radius: var(--r-full);
+  background: var(--c);
+}
+
+/* ---- Trailer spot ---- */
+
+.video {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.video__frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: #05030c;
+  box-shadow: var(--shadow-2);
+}
+
+.video__player,
+.video__play {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.video__play {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: #05030c;
+  cursor: pointer;
+}
+
+.video__poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 500ms var(--ease-out), filter 300ms var(--ease-out);
+}
+
+.video__play:hover .video__poster {
+  transform: scale(1.03);
+  filter: brightness(1.05);
+}
+
+.video__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(5 3 12 / 0.55), rgb(5 3 12 / 0.1) 45%, transparent);
+}
+
+.video__btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 10px 30px rgb(100 72 214 / 0.5);
+  transition: transform 160ms var(--ease-spring), background 160ms var(--ease-out);
+}
+
+.video__btn svg {
+  margin-left: 4px;
+}
+
+.video__play:hover .video__btn {
+  transform: scale(1.08);
+  background: var(--accent-hover);
+}
+
+.video__label {
+  position: absolute;
+  left: var(--s-6);
+  bottom: var(--s-5);
+  padding: 6px 14px;
+  border-radius: var(--r-full);
+  background: rgb(5 3 12 / 0.6);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+/* ---- Reel: the auto-advance countdown on the live tab ---- */
+
+.reel__tab {
+  position: relative;
+}
+
+.reel__tab-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: cases-timer linear forwards;
+}
+
+/* ---- Roamers that read before they speak ---- */
+
+.roamer__read {
+  position: absolute;
+  top: 34px;
+  left: calc(100% - 6px);
+  width: 54px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent);
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  animation: roamer-read 1.3s var(--ease-wave) infinite;
+}
+
+@keyframes roamer-read {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+.roamer[data-reading] .klip__pose {
+  animation: roamer-scan 1.3s var(--ease-wave) 2;
+}
+
+@keyframes roamer-scan {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(4deg);
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reel__tab-timer,
+  .roamer__read,
+  .roamer[data-reading] .klip__pose {
+    animation: none;
+  }
+
+  .roamer__read {
+    display: none;
+  }
+}
+
+/* ---- Responsive: the scroll-pinned use cases collapse to normal flow ---- */
+
+@media (max-width: 760px) {
+  .cases-scroll {
+    height: auto !important;
+  }
+
+  .cases-scroll__pin {
+    position: static;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .video__btn {
+    width: 64px;
+    height: 64px;
+  }
+
+  .video__label {
+    left: var(--s-4);
+    bottom: var(--s-4);
+    font-size: 0.875rem;
+  }
+}
+
+/* ---- Interactive use-case stages (buttons that actually do something) ---- */
+
+.hw__blank[data-filled] {
+  border-bottom-style: solid;
+  border-bottom-color: var(--frost);
+  color: var(--done-text);
+  font-weight: 800;
+}
+
+.hw__steps[data-shown] li {
+  border-style: solid;
+}
+
+.cases__said {
+  max-width: 230px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-m);
+  background: var(--frame);
+  box-shadow: var(--shadow-1);
+  color: var(--text-1);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  animation: pop 280ms var(--ease-spring);
+}
+
+.cases__again {
+  padding: var(--s-2) var(--s-4);
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--frame);
+  box-shadow: inset 0 0 0 2px var(--line-strong), 0 3px 0 var(--line-strong);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 90ms var(--ease-out), box-shadow 90ms var(--ease-out);
+}
+
+.cases__again:hover {
+  background: var(--surface-2);
+}
+
+.cases__again:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 0 0 2px var(--line-strong), 0 1px 0 var(--line-strong);
+}
+
+.ap__result {
+  margin-top: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+  animation: pop 260ms var(--ease-spring);
+}
+
+.ap__result[data-ok] {
+  background: color-mix(in srgb, var(--done-text) 16%, var(--frame));
+  color: var(--done-text);
+}
+
+/* Scheduled confirmation on the routine button */
+.rbtn--quiet[data-on] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--frame));
+  color: var(--accent-text);
+  font-weight: 800;
+}
+
+/* ---- Klip reading + acting inside the use-case windows ---- */
+
+/* A light sweep that passes over the window content while Klip "reads" it. */
+.scan {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 22%, transparent) 46%, color-mix(in srgb, var(--accent) 22%, transparent) 54%, transparent);
+  background-size: 100% 46%;
+  background-repeat: no-repeat;
+  mix-blend-mode: multiply;
+  animation: scan-sweep 1.4s var(--ease-wave) infinite;
+}
+
+@media (prefers-color-scheme: dark) {
+  .scan {
+    mix-blend-mode: screen;
+  }
+}
+
+@keyframes scan-sweep {
+  from { background-position: 0 -60%; }
+  to { background-position: 0 160%; }
+}
+
+/* Homework: the problem area holds the sweep; steps reveal as Klip explains them. */
+.hw__scanwrap {
+  position: relative;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.hw__steps li {
+  opacity: 0.28;
+  filter: saturate(0.5);
+  transition: opacity 360ms var(--ease-out), filter 360ms var(--ease-out), border-color 360ms var(--ease-out);
+}
+
+.hw__steps li[data-on] {
+  opacity: 1;
+  filter: none;
+  border-style: solid;
+}
+
+/* Job application: the form reads, then the cursor fills each field in turn. */
+.ap__fields {
+  position: relative;
+}
+
+.ap__field b[data-typed] {
+  animation: pop 220ms var(--ease-spring);
+}
+
+.ap__field[data-active] b {
+  border-color: var(--moss);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--moss) 24%, transparent);
+}
+
+.ap__caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: var(--moss);
+  animation: caret 1s steps(1) infinite;
+}
+
+/* The cursor glides between field rows. Row height ≈ label + field + gap. */
+.ap__cursor {
+  position: absolute;
+  right: 18px;
+  top: 30px;
+  z-index: 3;
+  translate: 0 calc(var(--row) * 58px);
+  transition: translate 650ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan,
+  .ap__caret {
+    animation: none;
+  }
+
+  .scan {
+    display: none;
+  }
+
+  .ap__cursor {
+    transition: none;
+  }
+
+  .hw__steps li {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+/* ---- "Keep scrolling" pill on the scroll-driven sections ---- */
+
+.cases-scroll__pin {
+  position: sticky;
+}
+
+.scroll-pill {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(16px, 4vh, 40px);
+  translate: -50%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--frame) 86%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  transition: opacity 400ms var(--ease-out);
+}
+
+.scroll-pill svg {
+  color: var(--accent-text);
+  animation: pill-bob 1.6s var(--ease-wave) infinite;
+}
+
+.scroll-pill[data-dim] {
+  opacity: 0.5;
+}
+
+.scroll-pill[data-dim] svg {
+  animation: none;
+}
+
+@keyframes pill-bob {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(2px); }
+}
+
+/* Reel active-tab marker when scroll-driven: a steady bar, not a countdown. */
+.reel__tab-held {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-pill svg {
+    animation: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .reel-scroll {
+    height: auto !important;
+  }
+
+  .reel-scroll .cases-scroll__pin {
+    position: static;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .reel-scroll .scroll-pill {
+    display: none;
   }
 }

@@ -11,6 +11,15 @@ export const DMG_NAME = 'Klip-arm64.dmg'
 /** GitHub serves the newest release's asset with this name. */
 export const DOWNLOAD_URL = `${RELEASES_URL}/latest/download/${DMG_NAME}`
 export const DMG_SIZE = '128 MB'
+/**
+ * The product trailer on YouTube. Set the ID (the part after `watch?v=`) here or in
+ * NEXT_PUBLIC_YOUTUBE_ID once the video is public, and the "Watch the trailer" section
+ * renders a click-to-play embed. Left empty, that section shows the live demo instead,
+ * so the page never ships an empty video box.
+ */
+export const YOUTUBE_ID = process.env.NEXT_PUBLIC_YOUTUBE_ID ?? ''
+/** True once a trailer ID is set, so the page can render the "Watch the trailer" section. */
+export const hasVideo = () => YOUTUBE_ID.trim().length > 0
 /** Where the site is hosted, for share previews. Set NEXT_PUBLIC_SITE_URL when you deploy. */
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:5310'
 /** Next adds this to links and its own files, but not to a plain <img>. */

@@ -267,6 +267,11 @@ class MarkWatcher:
         self._until = clock() + WATCH_S
         self._last: tuple | None = None
         self._first = True
+        # Front-loss only drops marks once the marked app has actually been in front. Right after a
+        # draw the frontmost app is often still Klip or the agent surface (focus has not settled), and
+        # dropping then would wipe the marks the instant they appear. Until the app is first seen in
+        # front, a not-in-front tick leaves the marks be and waits.
+        self._seen_front = False
 
     @property
     def done(self) -> bool:
@@ -285,9 +290,13 @@ class MarkWatcher:
         placed = self._placed
         assert placed is not None
         if not self._front_ok():
-            self._placed = None
-            self._send(None)
+            # Only a real app switch, after the marked app has been in front, drops the marks. A
+            # transient not-yet-front state right after the draw is ignored so the marks stay up.
+            if self._seen_front:
+                self._placed = None
+                self._send(None)
             return
+        self._seen_front = True
         raw = self._read()
         if raw is None:
             return

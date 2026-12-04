@@ -1,3 +1,4 @@
+import { DemoVideo } from '@/components/DemoVideo'
 import { DownloadButton } from '@/components/DownloadButton'
 import { FeatureIcon, type IconId } from '@/components/FeatureIcon'
 import { Footer } from '@/components/Footer'
@@ -10,7 +11,7 @@ import { TopBar } from '@/components/TopBar'
 import { Cursor, Nametag, StatusBadge, type Badge, type Status } from '@/components/Ui'
 import { UseCases } from '@/components/UseCases'
 import { Wardrobe } from '@/components/Wardrobe'
-import { AGENTS, ISSUES_URL, LATEST_URL, REPO_URL, type AgentId, type CostumeId, type HairId, type LookId } from '@/lib/site'
+import { AGENTS, ISSUES_URL, LATEST_URL, REPO_URL, hasVideo, type AgentId, type CostumeId, type HairId, type LookId } from '@/lib/site'
 
 /** What happens in the hero demo, in order. */
 const BEATS: { icon: IconId; text: string }[] = [
@@ -27,12 +28,12 @@ const FEATURES: { icon: IconId; look: LookId; name: string; text: string }[] = [
   { icon: 'esc', look: 'ember', name: 'Esc stops it', text: 'It lets go of your Mac within a second.' },
   { icon: 'mark', look: 'rose', name: 'Shows, doesn’t click', text: 'Circles, arrows and numbered steps on your screen.' },
   { icon: 'notice', look: 'moss', name: 'Notices when you’re stuck', text: 'Offers once. Say no and it rests a day, 3 days, a week, then a month.' },
-  { icon: 'read', look: 'frost', name: 'Reads for you', text: 'Whole pages and PDFs, summed up.' },
-  { icon: 'voice', look: 'dusk', name: 'Talk to it', text: 'Say “Hey Klip.” Your voice is turned into text on your Mac.' },
-  { icon: 'routine', look: 'moss', name: 'Routines', text: 'Save work you repeat. Run it now or on a schedule.' },
-  { icon: 'agent', look: 'ember', name: 'Bring your own AI', text: 'Runs on Kiro CLI, Claude Code or Codex.' },
-  { icon: 'local', look: 'rose', name: 'Private mode', text: 'Use a model on your Mac. Nothing leaves it.' },
-  { icon: 'receipt', look: 'frost', name: 'Receipts', text: 'A step-by-step record of what it did.' },
+  { icon: 'read', look: 'frost', name: 'Reads for you', text: 'Long pages and PDFs, boiled down to the point.' },
+  { icon: 'voice', look: 'dusk', name: 'Talk to it', text: 'Just say “Hey Klip.” Your voice becomes text on your Mac.' },
+  { icon: 'routine', look: 'moss', name: 'Saved routines', text: 'Teach it work you repeat. Run it now, or set a time.' },
+  { icon: 'agent', look: 'ember', name: 'Bring your own AI', text: 'Works with Kiro CLI, Claude Code or Codex.' },
+  { icon: 'local', look: 'rose', name: 'Keep it private', text: 'Use a free AI on your own Mac. Nothing you do leaves it.' },
+  { icon: 'receipt', look: 'frost', name: 'See what it did', text: 'A plain, step-by-step record of every move.' },
   { icon: 'crew', look: 'dusk', name: 'Up to five Klips', text: 'Each with its own chat, color and job.' },
 ]
 
@@ -45,10 +46,10 @@ const LINEUP: { look: LookId; name: string; agent: AgentId; status: Status; badg
 ]
 
 const FAQ: [string, React.ReactNode][] = [
-  ['Does Klip have its own AI?', 'No. It drives the agent you already use: Kiro CLI, Claude Code or Codex. Or a local model, with Ollama.'],
+  ['Does Klip come with its own AI?', 'No, and that’s on purpose. Klip uses the AI you already have — Kiro CLI, Claude Code or Codex — or a free one that runs on your own Mac.'],
   ['Is it watching my screen all the time?', 'No. It looks only when you ask, or while it works on a task you gave it.'],
   ['Can it see my passwords?', 'No. It never touches password fields, password managers, Keychain, Terminal or System Settings.'],
-  ['Why does macOS warn me when I open it?', 'This early build isn’t notarized yet. Open System Settings → Privacy & Security and click Open Anyway once.'],
+  ['Why did my Mac warn me when I opened it?', <>Klip is new and not yet signed with Apple, so your Mac asks first. Open it once from System Settings → Privacy &amp; Security → Open Anyway. Apple’s guide walks you through it: <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener">Open an app from an unknown developer</a>.</>],
   ['What does it cost?', 'Nothing. Klip is free and open source under the MIT License.'],
   ['Intel Mac?', <>The download is for Apple silicon. On Intel, <a href={REPO_URL}>build it from source</a>.</>],
 ]
@@ -125,10 +126,22 @@ export default function Home() {
           </ul>
         </section>
 
+        {/* ---- The trailer (only when a video is set) ---- */}
+        {hasVideo() && (
+          <section className="section" id="trailer" aria-labelledby="trailer-title">
+            <div className="section__head section__head--center">
+              <h2 id="trailer-title" className="h2">Watch the trailer.</h2>
+              <p className="lead">Ninety seconds of Klip working, start to finish.</p>
+            </div>
+            <DemoVideo />
+          </section>
+        )}
+
         {/* ---- Watch it work ---- */}
         <section className="section" id="watch" aria-labelledby="watch-title">
           <div className="section__head section__head--center">
             <h2 id="watch-title" className="h2">See it work.</h2>
+            <p className="lead">Pick one. Each scene is drawn from what the app really does.</p>
           </div>
           <Reel />
         </section>

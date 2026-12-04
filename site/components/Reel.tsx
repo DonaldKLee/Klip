@@ -50,7 +50,7 @@ const SCENES: { id: SceneId; name: string; blurb: string; window: string; alt: s
   {
     id: 'routine',
     name: 'Repeats your routines',
-    blurb: 'A short Markdown file for work you repeat. It runs only after you approve that exact text.',
+    blurb: 'A short note for work you repeat. It only runs once you’ve read and approved it.',
     window: 'weekly-report.md',
     alt: 'A routine written as a Markdown document. Run now is unavailable until you approve the text; then the run shows its steps and that sends still ask first.',
   },
@@ -91,22 +91,88 @@ function Stage({ children }: { children: ReactNode }) {
   )
 }
 
+/** How long each scene holds before the reel moves on by itself (ms). */
+const REEL_AUTO_MS = 9000
+
 export function Reel() {
   const [id, setId] = useState<SceneId>('mark')
+  const [auto, setAuto] = useState(true)
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const [scrollMode, setScrollMode] = useState(false)
+  const [atEnd, setAtEnd] = useState(false)
+  const reduced = useReducedMotion()
+  const sceneRef = useRef<HTMLDivElement>(null)
   const scene = SCENES.find((s) => s.id === id)!
+
+  // Same rule as the use cases: scroll-drive on tall desktop viewports, else tabs + auto.
+  useEffect(() => {
+    const decide = () => setScrollMode(window.innerHeight >= 620 && window.innerWidth >= 900 && !reduced)
+    decide()
+    window.addEventListener('resize', decide)
+    return () => window.removeEventListener('resize', decide)
+  }, [reduced])
+
+  // Map how far the tall section has scrolled to a scene index.
+  useEffect(() => {
+    if (!scrollMode) return
+    const sec = sceneRef.current
+    if (!sec) return
+    let raf = 0
+    const onScroll = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const r = sec.getBoundingClientRect()
+        const travel = r.height - window.innerHeight
+        if (travel <= 0) return
+        const p = Math.min(1, Math.max(0, -r.top / travel))
+        const next = Math.min(SCENES.length - 1, Math.floor(p * SCENES.length))
+        setId((prev) => (prev === SCENES[next].id ? prev : SCENES[next].id))
+        setAtEnd(p > 0.82)
+      })
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(raf)
+    }
+  }, [scrollMode])
+
+  // Auto-advance only when not scroll-driven. Stops once the visitor interacts.
+  useEffect(() => {
+    if (scrollMode || !auto || reduced) return
+    const t = setTimeout(() => {
+      const next = (SCENES.findIndex((s) => s.id === id) + 1) % SCENES.length
+      setId(SCENES[next].id)
+    }, REEL_AUTO_MS)
+    return () => clearTimeout(t)
+  }, [id, auto, reduced, scrollMode])
+
+  const select = (next: SceneId) => {
+    setAuto(false)
+    setId(next)
+    if (scrollMode && sceneRef.current) {
+      const sec = sceneRef.current
+      const r = sec.getBoundingClientRect()
+      const travel = sec.offsetHeight - window.innerHeight
+      const n = SCENES.findIndex((s) => s.id === next)
+      const target = window.scrollY + r.top + (travel * (n + 0.5)) / SCENES.length
+      window.scrollTo({ top: target, behavior: 'smooth' })
+    }
+  }
 
   const onKey = (e: React.KeyboardEvent) => {
     const i = SCENES.findIndex((s) => s.id === id)
     const n = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (i + 1) % SCENES.length : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? (i + SCENES.length - 1) % SCENES.length : -1
     if (n < 0) return
     e.preventDefault()
-    setId(SCENES[n].id)
+    select(SCENES[n].id)
     refs.current[SCENES[n].id]?.focus()
   }
 
-  return (
-    <div className="reel">
+  const reel = (
+    <div className="reel" onPointerEnter={() => setAuto(false)}>
       <div className="reel__tabs" role="tablist" aria-label="What Klip does" aria-orientation="vertical" onKeyDown={onKey}>
         {SCENES.map((s) => (
           <button
@@ -121,10 +187,12 @@ export function Reel() {
             aria-controls="reel-panel"
             tabIndex={id === s.id ? 0 : -1}
             className="reel__tab"
-            onClick={() => setId(s.id)}
+            onClick={() => select(s.id)}
           >
             <span className="reel__tab-name">{s.name}</span>
             <span className="reel__tab-blurb">{s.blurb}</span>
+            {id === s.id && !scrollMode && auto && !reduced && <span className="reel__tab-timer" style={{ animationDuration: `${REEL_AUTO_MS}ms` }} aria-hidden="true" />}
+            {id === s.id && scrollMode && <span className="reel__tab-held" aria-hidden="true" />}
           </button>
         ))}
       </div>
@@ -147,6 +215,23 @@ export function Reel() {
         </div>
         <p className="sr-only">{scene.alt}</p>
         <p className="reel__fine">An example, drawn for this page. The names, documents and replies are made up; what Klip does and says is the app’s own.</p>
+      </div>
+    </div>
+  )
+
+  if (!scrollMode) return reel
+
+  // Tall wrapper: one viewport of scroll per scene, the reel pinned, plus a scroll hint.
+  return (
+    <div ref={sceneRef} className="cases-scroll reel-scroll" style={{ height: `${SCENES.length * 100}vh` }}>
+      <div className="cases-scroll__pin">
+        {reel}
+        <p className="scroll-pill" data-dim={atEnd || undefined} aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path d="M8 3v8M4.5 7.5L8 11l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {atEnd ? 'That’s the reel' : 'Keep scrolling'}
+        </p>
       </div>
     </div>
   )
@@ -506,26 +591,51 @@ function RoutineScene() {
   const [phase, setPhase] = useState<'draft' | 'approved' | 'running'>('draft')
   const [n, setN] = useState(0)
   const [replay, setReplay] = useState(0)
+  const [scheduled, setScheduled] = useState(false)
+  const [manual, setManual] = useState(false) // the visitor took over by clicking
   const reduced = useReducedMotion()
 
+  // The demo plays itself, unless the visitor starts clicking the buttons.
   useEffect(() => {
     if (reduced) {
       setPhase('running')
       setN(RUN_STEPS.length)
       return
     }
+    if (manual) return
     setPhase('draft')
     setN(0)
+    setScheduled(false)
     const a = setTimeout(() => setPhase('approved'), 2300)
     const b = setTimeout(() => setPhase('running'), 3700)
     return () => (clearTimeout(a), clearTimeout(b))
-  }, [reduced, replay])
+  }, [reduced, replay, manual])
 
   useEffect(() => {
     if (phase !== 'running' || reduced) return
     const t = setInterval(() => setN((x) => Math.min(RUN_STEPS.length, x + 1)), 900)
     return () => clearInterval(t)
   }, [phase, reduced])
+
+  const approve = () => {
+    setManual(true)
+    setScheduled(false)
+    setPhase((p) => (p === 'draft' ? 'approved' : p))
+  }
+  const runNow = () => {
+    if (phase === 'draft') return
+    setManual(true)
+    setScheduled(false)
+    setN(0)
+    setPhase('running')
+  }
+  const replayDemo = () => {
+    setManual(false)
+    setPhase('draft')
+    setN(0)
+    setScheduled(false)
+    setReplay((r) => r + 1)
+  }
 
   return (
     <>
@@ -538,13 +648,15 @@ function RoutineScene() {
       </div>
 
       <div className="rside">
-        <button type="button" tabIndex={-1} className="rbtn" data-state={phase === 'draft' ? 'ask' : 'done'}>
+        <button type="button" tabIndex={-1} className="rbtn" data-state={phase === 'draft' ? 'ask' : 'done'} onClick={approve}>
           {phase === 'draft' ? 'Approve this text' : 'Approved'}
         </button>
-        <button type="button" tabIndex={-1} className="rbtn rbtn--run" disabled={phase === 'draft'} title={phase === 'draft' ? 'Approve the text first' : undefined}>
+        <button type="button" tabIndex={-1} className="rbtn rbtn--run" disabled={phase === 'draft'} title={phase === 'draft' ? 'Approve the text first' : undefined} onClick={runNow}>
           Run now
         </button>
-        <button type="button" tabIndex={-1} className="rbtn rbtn--quiet">Schedule it…</button>
+        <button type="button" tabIndex={-1} className="rbtn rbtn--quiet" data-on={scheduled || undefined} onClick={() => (setManual(true), setScheduled((s) => !s))}>
+          {scheduled ? 'Scheduled · every Monday 9am' : 'Schedule it…'}
+        </button>
 
         <ol className="runlist" data-on={phase === 'running' || undefined}>
           {RUN_STEPS.map((s, k) => (
@@ -554,7 +666,7 @@ function RoutineScene() {
             </li>
           ))}
         </ol>
-        <button type="button" tabIndex={-1} className="rside__replay" onClick={() => setReplay((r) => r + 1)}>Replay</button>
+        <button type="button" tabIndex={-1} className="rside__replay" onClick={replayDemo}>Replay</button>
       </div>
 
       <span className="stage__klip" style={{ left: '91%', top: '86%' }}>

@@ -181,10 +181,24 @@ def test_the_watcher_sends_only_when_the_view_changed():
     assert sent[-1]["marks"][0]["rect"]["y"] == 70
 
 
-def test_the_watcher_clears_marks_when_another_app_comes_to_the_front_and_then_stops():
+def test_the_watcher_keeps_marks_until_the_marked_app_has_been_in_front():
+    # Right after a draw the marked app may not be frontmost yet (focus settling, Klip's own
+    # surface). The marks must NOT be dropped then, or they vanish the instant they appear.
     p = placed_for(raw("Sign up", 100))
-    w, sent, _ = watcher(p, [[raw("Sign up", 100)]], front=lambda: False)
-    w.step()
+    w, sent, _ = watcher(p, [[raw("Sign up", 100)], [raw("Sign up", 100)]], front=lambda: False)
+    w.step(); w.step()
+    assert sent == [] and not w.done
+
+
+def test_the_watcher_clears_marks_when_another_app_comes_to_the_front_and_then_stops():
+    # Once the marked app has been in front, a switch away drops the marks.
+    p = placed_for(raw("Sign up", 100))
+    front = [True]
+    w, sent, _ = watcher(p, [[raw("Sign up", 100)], [raw("Sign up", 100)]], front=lambda: front[0])
+    w.step()  # baseline, app in front
+    assert sent == []
+    front[0] = False
+    w.step()  # app switched away
     assert sent == [None] and w.done
     w.step()
     assert sent == [None]

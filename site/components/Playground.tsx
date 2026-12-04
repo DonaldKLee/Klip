@@ -75,9 +75,13 @@ const ROAMERS: { name: string; look: LookId; agent: AgentId; costume: CostumeId 
   { name: 'Bramble', look: 'moss', agent: 'kiro', costume: 'scarf' },
 ]
 
+type RoamStatus = 'looking' | 'chatting' | null
+
 function Roamers() {
   const [on, setOn] = useState(false)
-  const [spots, setSpots] = useState<{ x: number; y: number; say: string | null; flip: boolean }[]>(ROAMERS.map(() => ({ x: -200, y: -200, say: null, flip: false })))
+  const [spots, setSpots] = useState<{ x: number; y: number; say: string | null; flip: boolean; status: RoamStatus; reading: boolean }[]>(
+    ROAMERS.map(() => ({ x: -200, y: -200, say: null, flip: false, status: null, reading: false })),
+  )
 
   useEffect(() => {
     const ok = () => innerWidth >= 1000 && !reduced()
@@ -105,9 +109,13 @@ function Roamers() {
         const x = (right ? r.right - 10 : r.left - 70) + scrollX
         const y = r.top + scrollY - 40 + Math.random() * Math.min(60, r.height)
         const say = Math.random() < 0.6 ? (el.getAttribute('data-roam') || null) : null
-        setSpots((v) => v.map((p, j) => (j === i ? { x: Math.max(8, Math.min(document.documentElement.scrollWidth - 120, x)), y, say: null, flip: !right } : p)))
-        if (say) timers.push(setTimeout(() => setSpots((v) => v.map((p, j) => (j === i ? { ...p, say } : p))), 1700))
-        timers.push(setTimeout(() => setSpots((v) => v.map((p, j) => (j === i ? { ...p, say: null } : p))), 6200))
+        // While it moves to a spot it's "looking"; then it reads for a beat before it speaks.
+        setSpots((v) => v.map((p, j) => (j === i ? { x: Math.max(8, Math.min(document.documentElement.scrollWidth - 120, x)), y, say: null, flip: !right, status: 'looking', reading: true } : p)))
+        timers.push(setTimeout(() => setSpots((v) => v.map((p, j) => (j === i ? { ...p, reading: false } : p))), 1500))
+        if (say) {
+          timers.push(setTimeout(() => setSpots((v) => v.map((p, j) => (j === i ? { ...p, say, status: 'chatting' } : p))), 1700))
+        }
+        timers.push(setTimeout(() => setSpots((v) => v.map((p, j) => (j === i ? { ...p, say: null, status: null } : p))), 6200))
       }
       timers.push(setTimeout(() => go(i), 7000 + Math.random() * 4000))
     }
@@ -119,10 +127,11 @@ function Roamers() {
   return (
     <div className="layer" aria-hidden="true">
       {ROAMERS.map((r, i) => (
-        <div key={r.name} className="roamer" style={{ translate: `${spots[i].x}px ${spots[i].y}px` }}>
+        <div key={r.name} className="roamer" data-reading={spots[i].reading || undefined} style={{ translate: `${spots[i].x}px ${spots[i].y}px` }}>
           <Cursor look={r.look} className="roamer__cursor" />
-          <Nametag name={r.name} agent={r.agent} look={r.look} />
-          <Klip look={r.look} size={60} costume={r.costume} flip={spots[i].flip} />
+          <Nametag name={r.name} agent={r.agent} status={spots[i].status ?? undefined} look={r.look} />
+          <Klip look={r.look} size={60} costume={r.costume} flip={spots[i].flip} eyes={spots[i].status === 'chatting' ? 'happy' : 'open'} />
+          {spots[i].reading && <span className="roamer__read" aria-hidden="true" />}
           {spots[i].say && <p className="say say--roam">{spots[i].say}</p>}
         </div>
       ))}

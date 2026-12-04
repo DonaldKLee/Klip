@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { M_PLUS_Rounded_1c } from 'next/font/google'
 
+import { Loader } from '@/components/Loader'
 import { SITE_URL } from '@/lib/site'
 import './globals.css'
 
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a className="skip" href="#main">
           Skip to content
         </a>
+        <Loader />
         {children}
       </body>
     </html>
