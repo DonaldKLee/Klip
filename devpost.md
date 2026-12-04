@@ -11,7 +11,7 @@
 
 - **What it is:** a finished macOS app. Up to five ghosts sit at the edge of your screen. Give one a task and it does it in any Mac app, moving to each button before it clicks, so you see every step coming.
 - **Who it's for:** anyone who wastes time moving information between apps that don't talk to each other: students, job seekers, anyone filing expenses.
-- **Why it's safe:** the AI only suggests actions. A policy engine in Klip's own code decides each one, over a locked channel the AI can't reach. Submit, Send, Pay and Delete always ask first (unless you enable full-access for Klip).
+- **Why it's safe:** the AI only suggests actions. A policy engine in Klip's own code decides each one, over a locked channel the AI can't reach. Submit, Send, Pay and Delete always ask first, unless you turn on Full access yourself.
 - **How Kiro built it:** 41 Kiro specs (over 570 tasks done), 4 steering docs, 3 hooks, 3 custom read-only agents, and property-based tests on every safety rule. I built it across Kiro IDE, Kiro Crew and Kiro CLI, by myself.
 - **Kiro runs inside it too:** Klip's first and default brain is Kiro CLI. Kiro is how I built Klip *and* the engine that does the work.
 
@@ -49,7 +49,7 @@ Press **⌥Space** from any app, type what you want, and press Return. Here's th
 
 **"Teach me how to do this."** Stuck on something, like a math problem or a setting you can't find? It walks you through it step by step on your own screen. In homework mode it shows the method and leaves the last step to you; it never writes the answer.
 
-**It works with the AI you already have, even a private one.** Klip has no AI of its own. It runs on Kiro CLI, and can drive other agent apps too. No paid plan? Point a ghost at a model running on your own Mac, and nothing leaves your computer.
+**It works with the AI you already have, even a private one.** Klip has no AI of its own. It runs on Kiro CLI by default, and also works with Claude Code and Codex, so you can use whichever one you already have. No paid plan? Point a ghost at a model running on your own Mac, and nothing leaves your computer.
 
 **It's a whole crew.** Up to five ghosts, each with its own name, color and chat. One can lead and hand out jobs to the others. Only one uses the mouse at a time.
 
@@ -77,7 +77,7 @@ The same events drive the ghost's movement, so it never looks busy when it isn't
 - **App:** Electron, React and TypeScript. A see-through overlay that never steals focus, a chat panel and a quick bar (⌥Space).
 - **ghost-hands:** Python 3.12 and the official MCP Python SDK, bundled inside the app, with tools like `observe_screen`, `read_document`, `click_element`, `type_text` and `point_at`.
 - **Policy engine:** a pure function (`app/src/shared/policy.ts`) that reads only structured fields, never the AI's words.
-- **Local models:** optional, through Ollama, unloaded the moment a task ends.
+- **Local models:** optional, through Ollama, unloaded 30 seconds after it finishes.
 
 ---
 
@@ -92,8 +92,8 @@ I built Klip alone, and Kiro is how one person shipped a finished app this size.
 | **Steering** | 4 docs always in context: `product.md` (my tenets and words), `tech.md` (no `any`, validate every message between processes), `security.md` (8 rules; weakening one needs a written decision) and `testing.md` (the property tests each module must keep). | Because of `security.md`, no agent ever added a "debug bypass" to the safety channel, even when it would have made debugging easier. |
 | **Hooks** | A security reminder whenever an agent is about to edit one of the five safety files, plus test-on-save for the app (Vitest + typecheck) and for ghost-hands (pytest). | Broken safety code got caught the second it was saved, not at review time. |
 | **Custom agents** | 3 agents in `.kiro/agents/`, run headless on Kiro CLI. **policy-auditor** and **spec-auditor** can read but can't write. **test-smith** can write tests but can't touch the safety files. | "Give the reviewer no pen." Working solo, I had no second person to review the safety code, so I made the reviewer an agent that couldn't change anything. It found two real holes (below), and I trusted its report because it couldn't have edited the code to hide them. |
-| **MCP** | ghost-hands *is* an MCP server, and it's the product: it gives any agent app eyes and hands on a Mac, gated by Klip. | Without it, no agent app could use a Mac safely. MCP is what lets Klip work with Kiro CLI and other agent apps alike. |
-| **Property-based testing** | fast-check and Hypothesis on every rule that must never fail. **The app suite passes 1,765 tests**, with hundreds more property-based tests in ghost-hands. | Properties caught bugs that examples missed (below). |
+| **MCP** | ghost-hands *is* an MCP server, and it's the product: it gives any agent app eyes and hands on a Mac, gated by Klip. | Without it, no agent app could use a Mac safely. MCP is what lets Klip work with Kiro CLI, Claude Code and Codex alike. |
+| **Property-based testing** | fast-check and Hypothesis on every rule that must never fail. **All 2,170 tests pass** (1,765 app, 405 ghost-hands). | Properties caught bugs that examples missed (below). |
 | **Kiro Crew** | Parallel agents, each owning named files, so they never overwrote each other. A read-only review agent on every policy change. The running app checked at every window size, in light and dark. | A solo builder can't run three tasks at once; Kiro Crew could, so big features shipped in parallel waves and an agent reviewer caught a real bug before it merged. |
 
 I didn't use Kiro Powers or Kiro Web.
@@ -130,7 +130,7 @@ That line turned "AI homework help" into a tutor that points at the method and h
 
 ## 📚 What I learned
 
-- **Write it down first.** A press release, a design doc with 94 numbered decisions, then specs. It felt slow on day one and paid off by day three, because every new session knew *why* a rule existed.
+- **Write it down first.** A press release, a design doc with 90 numbered decisions, then specs. It felt slow on day one and paid off by day three, because every new session knew *why* a rule existed.
 - **Parallel agents need borders, not trust.** Naming the files each agent owns, and re-running the tests myself, is what made parallel work safe.
 - **Give the reviewer no pen.** With no teammate to review the safety code, an agent that couldn't edit the code is the one whose report I believed.
 
