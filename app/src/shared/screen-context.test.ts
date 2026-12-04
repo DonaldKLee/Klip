@@ -56,6 +56,9 @@ describe('screenContext: the Appendix A table', () => {
     'open the file report.pdf',
     'how do i make a pivot table in excel',
     'how do i center a div in css',
+    'how do i make pancakes',
+    'how do i tie a tie',
+    'how do i write a cover letter',
   ]
   for (const text of MUST_NOT_LOOK) {
     it(`does not look: "${text}"`, () => {
