@@ -44,6 +44,8 @@ const BARE_HELP = /^(?:help(?: me)?|can you help(?: me)?|what(?:'s| is) (?:up|wr
 
 /** SHOW: the answer is a place or a route — draw on the screen. */
 const SHOW = /\bwhere(?:'s| is| do| are)?\b|\bwhich (?:button|link|menu|tab|icon|one|option|field)\b|\bhow (?:do|can|should) i (?:get to|navigate|go to|find|reach|open|change|set)\b|\bshow me (?:where|how|the way)\b|\bpoint (?:to|at|out)\b/
+/** "How do I get to/change/open/find …" is a route or a control on the current screen, so it's screen-relative even with no pronoun. */
+const HOW_DO_I_NAV = /\bhow (?:do|can|should) i (?:get to|navigate|go to|find|reach|open|change|set)\b/
 /** "where is the <noun>" is inherently about what's on screen even with no pronoun. */
 const WHERE_IS = /\bwhere(?:'s| is| are| do i find)\b/
 
@@ -54,8 +56,11 @@ const REPLY = /\b(?:what (?:should|do) i (?:reply|say|respond|write|answer)|repl
 const ACT = /\b(?:fix|open|click|press|type|fill(?: in| out)?|send|submit|close|undo|redo|delete|remove|move|rename|copy|download|upload|install|run|save|turn (?:on|off)|get rid of)\b/
 const QUESTION_WORD = /^(?:how|what|why|where|which|who|when|is|are|does|do|can|could|should|would)\b/
 
-/** "How do I ..." that names an app or a concrete object HAS its subject; "how do I do this" does not. */
-const HOW_DO_I = /\bhow (?:do|can|should) i\b/
+/** "How do I …" only counts as no-context when it points at the screen ("how do I fix THIS/THAT/IT"
+ * or ends with no object). "How do I make pancakes" or "center a div" names its own subject, so it
+ * does NOT need the screen — otherwise a general how-to question would wrongly trigger a look. */
+const HOW_DO_I_DEICTIC = /\bhow (?:do|can|should) i\b[^.?!]*\b(?:this|that|it)\b/
+const HOW_DO_I_BARE = /\bhow (?:do|can|should) i\b(?:\s+\w+)?\s*\??$/
 /** A named app, technology or concrete object means the message named its own subject (no look) even with "how do I". */
 const NAMES_SUBJECT =
   /\b(?:in|on|with|using|from|to)\s+(?:excel|word|pages|numbers|keynote|safari|chrome|firefox|finder|mail|gmail|outlook|slack|notion|figma|photoshop|vs ?code|terminal|preview|notes|css|html|javascript|js|typescript|ts|python|react|sql|bash|git|docker|node|vim|emacs)\b|\ba (?:pivot table|formula|chart|pdf|screenshot|folder|new (?:doc|file|sheet|tab)|div|function|variable|component|query|commit|branch)\b/
@@ -93,10 +98,10 @@ export function screenContext(i: ScreenContextInput): ScreenContextDecision {
   const deictic = DEICTIC.test(t)
   const bareHelp = BARE_HELP.test(t)
   const shortPronoun = wordCount(t) <= 6 && deictic
-  const howDoIVague = HOW_DO_I.test(t) && !NAMES_SUBJECT.test(t)
+  const howDoIVague = (HOW_DO_I_DEICTIC.test(t) || HOW_DO_I_BARE.test(t)) && !NAMES_SUBJECT.test(t)
   const explicitScreen = /\b(?:on (?:my|the) screen|my screen|what am i looking at|what(?:'s| is) on (?:my|the) screen)\b/.test(t)
   const replyish = REPLY.test(t)
-  const showish = SHOW.test(t) && (deictic || howDoIVague || /\bshow me\b|\bpoint (?:to|at)\b/.test(t))
+  const showish = SHOW.test(t) && (deictic || howDoIVague || HOW_DO_I_NAV.test(t) || /\bshow me\b|\bpoint (?:to|at)\b/.test(t))
 
   const whereIs = WHERE_IS.test(t) && !NAMES_SUBJECT.test(t)
   const vague = deictic || bareHelp || shortPronoun || howDoIVague || explicitScreen || replyish || showish || whereIs
