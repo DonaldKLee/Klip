@@ -101,13 +101,17 @@ jobs:
             security list-keychains -d user -s "$KEYCHAIN"
             rm -f "$RUNNER_TEMP/cert.p12"
             export CSC_NAME="$MAC_CERT_NAME"
+            # Pass the identity on the command line. package.json no longer pins one, so this (not "-")
+            # is what electron-builder signs with (audit #2 B2).
+            IDENTITY_ARG="-c.mac.identity=$MAC_CERT_NAME"
           else
             echo "No signing certificate secret; building ad-hoc signed."
             export CSC_IDENTITY_AUTO_DISCOVERY="false"
+            IDENTITY_ARG="-c.mac.identity=-"
           fi
           node scripts/fetch-uv.mjs
           npx electron-vite build
-          npx electron-builder --mac --arm64 --publish never
+          npx electron-builder --mac --arm64 "$IDENTITY_ARG" --publish never
       - name: Name the file the website links to, and checksum it
         id: dmg
         run: |
