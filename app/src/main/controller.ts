@@ -1125,6 +1125,8 @@ export class Controller {
 
   /** When the last full setup recheck ran, so the 3 s poll can throttle the expensive checks to 30 s (6.1). */
   private lastSetupRecheck = 0
+  /** Sessions whose stuck task was stopped by "Stop and try again": re-send lastSend when the task ends (4.4). */
+  private pendingRetry = new Set<string>()
 
   recheckSetup(promptForPermissions = false): Promise<void> {
     // An explicit recheck (panel focus, Check again) runs now and resets the poll's throttle window.
@@ -1538,7 +1540,7 @@ export class Controller {
     const images = saved.filter((a) => a.isImage).map((a) => a.path)
     // A CLI that goes quiet for two minutes (outside an approval or a desktop action) gets one plain notice.
     task.idle = new IdleWatch(IDLE_MS, () => {
-      if (s.task === task && !task.aborted) this.addMessage(s, 'system', `${backend.name} hasn’t said anything for 2 minutes. It may be stuck. Press Stop if you don’t want to wait.`)
+      if (s.task === task && !task.aborted) this.addMessage(s, 'system', `${backend.name} hasn’t said anything for 2 minutes. It may be stuck.`, randomUUID(), [], { retry: true })
     })
     task.idle.touch()
     // The user's own MCP servers (D65): enabled ones, never for Codex, never for a look-only, glance, breakdown or off-the-record task.
@@ -1664,6 +1666,12 @@ export class Controller {
     if (!task.aborted) this.dispatch(s, { type: 'task.ended', outcome, message: outcome === 'ok' ? 'Done.' : undefined })
     if (!off) this.proactive.onHelperTaskEnded(s.id)
     this.emit(true)
+    // "Stop and try again" on a stuck task: now that it has ended, re-send the same message once (4.4).
+    if (this.pendingRetry.delete(s.id) && s.lastSend) {
+      const send = s.lastSend
+      setTimeout(() => this.sendPrompt(s.id, send.text, send.options), 0)
+      return
+    }
     // The next step the user sent while it worked.
     const next = s.queued.shift()
     if (next) setTimeout(() => this.sendPrompt(s.id, next.text, next.options), 0)
@@ -1861,9 +1869,16 @@ export class Controller {
   retryLast(sessionId: unknown): void {
     const s = typeof sessionId === 'string' ? this.sessions.get(sessionId) : undefined
     const id = s ? retryMessageId(s.messages) : null
-    if (!s || s.task || !s.lastSend || !id) return
+    if (!s || !s.lastSend || !id) return
     s.messages = s.messages.map((m) => (m.id === id ? { ...m, retry: false } : m))
     this.emit()
+    // "Stop and try again" from a stuck task's notice: stop the task, then re-send once it has ended
+    // (audit #2 4.4). With no task running, re-send now.
+    if (s.task) {
+      this.pendingRetry.add(s.id)
+      this.abort(s.id, 'stop_button')
+      return
+    }
     this.sendPrompt(s.id, s.lastSend.text, s.lastSend.options)
   }
 
