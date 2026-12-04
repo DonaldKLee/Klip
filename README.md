@@ -130,16 +130,16 @@ That's it. You're set up. 🎉
 
 ## Things to try
 
-Click a ghost at the edge of your screen (or press ⌥⌘G), type what you want, and press **Return**.
+Press **⌥Space** (Option + Space) from any app to open the quick bar, type what you want, and press **Return**. You can also click a ghost resting at the edge of your screen.
 
 | Try this | What you'll see |
 |---|---|
-| "Fill in this form with my details" on any web form | The ghost moves to each box and types. It stops before **Submit** and asks you. |
+| "Summarize this page for me" on any article or PDF | It reads the whole thing and gives you the short version. It doesn't click anything. |
+| "Circle the unsubscribe link" on a page | It draws a circle right on your screen so you can see where it is. It shows; you click. |
+| "Open iMessage and reply to my unread messages" | It opens Messages, drafts a reply to each one, and asks you before it sends anything. |
+| "Teach me how to do this" when you're stuck | It walks you through it step by step on your own screen, instead of doing it for you. |
 | Press **Esc** while it's working | It lets go right away and tells you it stopped. |
-| "What does this error mean?" with an error on screen | It looks at your screen and answers. It doesn't click anything. |
-| "Show me where to click to change my wallpaper" | It draws circles and numbered steps on your screen instead of clicking. |
 | Ask it to type in Terminal or a password box | It refuses. Some things are always off limits. |
-| Press ⌥Space from any app | A quick bar for giving Klip a task without leaving what you're doing. |
 
 **To stop it:** Esc stops the ghost that's working. ⌥⌘. stops every helper at once (that's Option, Command, period). Quitting Klip stops everything.
 

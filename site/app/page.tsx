@@ -96,10 +96,11 @@ export default function Home() {
           <p className="showcase__caption">Live demo. Answer Wisp, or let it go. The receipts are made up.</p>
         </section>
 
-        {/* ---- Use cases, from the trailer ---- */}
+        {/* ---- Use cases: everyday asks ---- */}
         <section className="section" id="uses" aria-labelledby="uses-title">
           <div className="section__head section__head--center">
             <h2 id="uses-title" className="h2">Useful from day one.</h2>
+            <p className="lead">Press <span className="keys"><kbd>⌥</kbd><kbd>Space</kbd></span> from any app, type what you want, and press Return.</p>
           </div>
           <UseCases />
         </section>

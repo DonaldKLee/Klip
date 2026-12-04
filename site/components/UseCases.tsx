@@ -1,20 +1,23 @@
 'use client'
 
 /**
- * Use cases from the trailer (docs/25-video-script.md): stuck on homework, a job
- * application, private work on a local model, and a crew. Each is a still of what the
- * app does, drawn with its own UI pieces. Names, fields and files are made up.
+ * Everyday things people actually ask Klip, phrased the way you'd type them into the quick
+ * bar (⌥Space). Each case types the command, then Klip does it on a little Mac window:
+ *  - "Summarize this page for me"            -> reads the page, gives a short summary
+ *  - "Circle the unsubscribe link"           -> draws a circle, never clicks
+ *  - "Reply to my unread messages"           -> opens Messages, drafts, asks before sending
+ *  - "Teach me how to do this"               -> shows the steps, never does it for you
  *
  * Driven by scroll: the section is taller than the viewport and pins its panel while the
- * visitor scrolls through it, so each case slides in as they move down the page. When the
- * section isn't the one being scrolled (or the visitor prefers reduced motion, or the
- * viewport is short), it falls back to a gentle auto-advance and plain tabs.
+ * visitor scrolls, so each case comes up as they move down. On short/mobile viewports or
+ * with reduced motion it falls back to tabs and a gentle auto-advance. Names, pages and
+ * replies are made up and labelled as examples.
  */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { Klip } from './Klip'
-import { ApprovalCard, Cursor, Nametag, NudgeCard } from './Ui'
+import { ApprovalCard, Cursor, Nametag } from './Ui'
 import { LOOKS, type LookId } from '@/lib/site'
 
 /** True when the OS asks for less motion; stage animations collapse to their end state. */
@@ -30,16 +33,16 @@ function useReduced() {
   return reduced
 }
 
-type CaseId = 'homework' | 'apply' | 'private' | 'crew'
+type CaseId = 'read' | 'mark' | 'messages' | 'teach'
 
-const CASES: { id: CaseId; look: LookId; tab: string; title: string; text: string }[] = [
-  { id: 'homework', look: 'frost', tab: 'Stuck on homework', title: 'Shows you how. Never the answer.', text: 'It notices you stopped, offers once, then marks each step on your screen.' },
-  { id: 'apply', look: 'moss', tab: 'Job applications', title: 'Fills the form. Asks before Submit.', text: 'It types what it knows about you and leaves the rest blank instead of guessing.' },
-  { id: 'private', look: 'dusk', tab: 'Private work', title: 'Nothing leaves your Mac.', text: 'Run Klip on a free AI that lives on your own computer. No account, no paid plan.' },
-  { id: 'crew', look: 'ember', tab: 'A busy day', title: 'A whole crew, at once.', text: 'One Klip leads and hands out the work. Only one uses the mouse at a time.' },
+const CASES: { id: CaseId; look: LookId; tab: string; ask: string; title: string; text: string }[] = [
+  { id: 'read', look: 'frost', tab: 'Summarize a page', ask: 'Summarize this page for me', title: 'Reads it so you don’t have to.', text: 'Klip reads the whole page and hands back the short version. Long articles and PDFs too.' },
+  { id: 'mark', look: 'dusk', tab: 'Point something out', ask: 'Circle the unsubscribe link', title: 'Shows you where. Never clicks.', text: 'Ask it to point at anything and it draws right on the screen. It shows; you click.' },
+  { id: 'messages', look: 'moss', tab: 'Catch up on messages', ask: 'Open iMessage and reply to my unread messages', title: 'Works across your apps.', text: 'Klip opens Messages, drafts a reply to each one, and always asks before it sends.' },
+  { id: 'teach', look: 'ember', tab: 'Learn how', ask: 'Teach me how to do this', title: 'Teaches you, step by step.', text: 'Stuck on something? Klip walks you through it on your own screen instead of doing it for you.' },
 ]
 
-const AUTO_MS = 6500
+const AUTO_MS = 7000
 
 function prefersReduced() {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -50,11 +53,9 @@ export function UseCases() {
   const [scrollMode, setScrollMode] = useState(false)
   const [auto, setAuto] = useState(true)
   const sceneRef = useRef<HTMLDivElement>(null)
-  const pinRef = useRef<HTMLDivElement>(null)
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
   const c = CASES[i]
 
-  // Decide whether this device scrolls tall enough to drive the panel by scroll.
   useEffect(() => {
     const decide = () => setScrollMode(window.innerHeight >= 620 && window.innerWidth >= 760 && !prefersReduced())
     decide()
@@ -62,7 +63,6 @@ export function UseCases() {
     return () => window.removeEventListener('resize', decide)
   }, [])
 
-  // Scroll-driven: map how far the tall section has scrolled past the top to a case index.
   useEffect(() => {
     if (!scrollMode) return
     const sec = sceneRef.current
@@ -73,9 +73,7 @@ export function UseCases() {
       raf = requestAnimationFrame(() => {
         raf = 0
         const r = sec.getBoundingClientRect()
-        const vh = window.innerHeight
-        // progress 0..1 across the scrollable travel of the tall section
-        const travel = r.height - vh
+        const travel = r.height - window.innerHeight
         if (travel <= 0) return
         const p = Math.min(1, Math.max(0, -r.top / travel))
         const next = Math.min(CASES.length - 1, Math.floor(p * CASES.length))
@@ -90,7 +88,6 @@ export function UseCases() {
     }
   }, [scrollMode])
 
-  // Fallback auto-advance when not scroll-driven.
   useEffect(() => {
     if (scrollMode || !auto || prefersReduced()) return
     const t = setTimeout(() => setI((v) => (v + 1) % CASES.length), AUTO_MS)
@@ -101,7 +98,6 @@ export function UseCases() {
     setAuto(false)
     setI(next)
     if (scrollMode && sceneRef.current) {
-      // Jump the page so the chosen case is the one pinned.
       const sec = sceneRef.current
       const r = sec.getBoundingClientRect()
       const travel = sec.offsetHeight - window.innerHeight
@@ -120,7 +116,7 @@ export function UseCases() {
 
   const panel = (
     <div className="cases" style={{ '--look': LOOKS[c.look].body } as CSSProperties} onPointerEnter={() => setAuto(false)}>
-      <div className="cases__tabs" role="tablist" aria-label="Use cases" onKeyDown={onKey}>
+      <div className="cases__tabs" role="tablist" aria-label="Things to try" onKeyDown={onKey}>
         {CASES.map((x, n) => (
           <button
             key={x.id}
@@ -146,6 +142,7 @@ export function UseCases() {
       </div>
       <div className="cases__panel" role="tabpanel" id="case-panel" aria-labelledby={`case-tab-${c.id}`}>
         <div className="cases__copy" key={`copy-${c.id}`}>
+          <QuickBarAsk text={c.ask} />
           <h3 className="h2 cases__title">{c.title}</h3>
           <p className="lead">{c.text}</p>
           <ol className="cases__dots" aria-hidden="true">
@@ -155,10 +152,10 @@ export function UseCases() {
           </ol>
         </div>
         <div className="cases__stage" key={`stage-${c.id}`}>
-          {c.id === 'homework' && <Homework />}
-          {c.id === 'apply' && <Apply />}
-          {c.id === 'private' && <Private />}
-          {c.id === 'crew' && <Crew />}
+          {c.id === 'read' && <ReadCase />}
+          {c.id === 'mark' && <MarkCase />}
+          {c.id === 'messages' && <MessagesCase />}
+          {c.id === 'teach' && <TeachCase />}
         </div>
       </div>
     </div>
@@ -166,11 +163,10 @@ export function UseCases() {
 
   if (!scrollMode) return panel
 
-  // Tall wrapper: total height gives one viewport of scroll per case; the inner panel pins.
   const atEnd = i >= CASES.length - 1
   return (
     <div ref={sceneRef} className="cases-scroll" style={{ height: `${CASES.length * 100}vh` }}>
-      <div ref={pinRef} className="cases-scroll__pin">
+      <div className="cases-scroll__pin">
         {panel}
         <p className="scroll-pill" data-dim={atEnd || undefined} aria-hidden="true">
           <svg viewBox="0 0 16 16" width="14" height="14">
@@ -180,6 +176,19 @@ export function UseCases() {
         </p>
       </div>
     </div>
+  )
+}
+
+/** The Option+Space quick bar with the typed command, shown above every case's copy. */
+function QuickBarAsk({ text }: { text: string }) {
+  return (
+    <p className="askbar" aria-label={`You press Option Space and type: ${text}`}>
+      <span className="askbar__keys" aria-hidden="true">
+        <kbd>⌥</kbd>
+        <kbd>Space</kbd>
+      </span>
+      <span className="askbar__text">“{text}”</span>
+    </p>
   )
 }
 
@@ -197,229 +206,224 @@ function Win({ title, children, className }: { title: string; children: ReactNod
   )
 }
 
-/**
- * Klip notices you're stuck, offers once, then (on "Show me" or after a beat) reads the
- * problem with a sweep and explains it one step at a time. It never fills the final answer.
- */
-function Homework() {
-  // asking -> reading -> step1 -> step2 -> done (answer still the user's). Or dismissed.
-  type S = 'asking' | 'reading' | 's1' | 's2' | 'done' | 'dismissed'
-  const [state, setState] = useState<S>('asking')
+/* ---- "Summarize this page for me" ------------------------------------------------- */
+
+function ReadCase() {
+  // reading (sweep) -> done (summary appears)
+  const [done, setDone] = useState(false)
   const reduced = useReduced()
-
-  const start = () => setState(reduced ? 'done' : 'reading')
-  const dismiss = () => setState('dismissed')
-
-  // Advance the explain sequence on its own clock once reading begins.
   useEffect(() => {
-    if (reduced) return
-    const next: Partial<Record<S, [S, number]>> = {
-      reading: ['s1', 1500],
-      s1: ['s2', 1400],
-      s2: ['done', 1400],
-    }
-    const n = next[state]
-    if (!n) return
-    const t = setTimeout(() => setState(n[0]), n[1])
+    if (reduced) return setDone(true)
+    setDone(false)
+    const t = setTimeout(() => setDone(true), 1900)
     return () => clearTimeout(t)
-  }, [state, reduced])
-
-  const active = state !== 'asking' && state !== 'dismissed'
-  const show1 = state === 's1' || state === 's2' || state === 'done'
-  const show2 = state === 's2' || state === 'done'
-  const done = state === 'done'
-  const says = state === 'reading' ? 'Reading the problem…' : state === 's1' ? 'First, take 6 off both sides.' : state === 's2' ? 'Now halve what’s left.' : done ? 'Your turn for the last step.' : null
+  }, [reduced])
 
   return (
     <>
-      <Win title="Algebra · Problem 4">
-        <div className="hw__scanwrap" data-reading={state === 'reading' || undefined}>
-          <p className="hw__q">2x + 6 = 14</p>
-          <ol className="hw__steps">
-            <li data-on={show1 || undefined}>
-              <b>1</b>Take 6 from both sides
-            </li>
-            <li data-on={show2 || undefined}>
-              <b>2</b>Then split what’s left in half
-            </li>
-          </ol>
-          <p className="hw__a">
-            x = <span className="hw__blank" data-filled={done || undefined}>?</span>
-            <span className="hw__note">{done ? 'You’ve got it' : 'Your turn'}</span>
-          </p>
-          {state === 'reading' && <span className="scan" aria-hidden="true" />}
+      <Win title="The slow rise of the paperclip — blog">
+        <div className="rd" data-reading={!done || undefined}>
+          <b className="rd__h">The slow rise of the paperclip</b>
+          {Array.from({ length: 6 }, (_, n) => (
+            <i key={n} style={{ width: `${92 - (n % 3) * 16}%` }} />
+          ))}
+          {!done && <span className="scan" aria-hidden="true" />}
         </div>
+        {done && (
+          <ul className="rd__tldr">
+            <li>Invented in the 1890s; the Gem shape won out.</li>
+            <li>Cheap spring steel made it a desk staple.</li>
+            <li>Became a wartime symbol of quiet resistance.</li>
+          </ul>
+        )}
       </Win>
-      <div className="cases__klip cases__klip--peek">
-        {state === 'asking' && (
-          <NudgeCard className="cases__nudge" choices={['Show me', 'Not now']} onChoose={(i) => (i === 0 ? start() : dismiss())} onDismiss={dismiss}>
-            You seem stuck on this one. Want me to show you how?
-          </NudgeCard>
-        )}
-        {active && says && <p className="cases__said" key={state}>{says}</p>}
-        {state === 'dismissed' && (
-          <button type="button" className="cases__again" onClick={() => setState('asking')}>
-            Ask Klip again
-          </button>
-        )}
+      <div className="cases__klip cases__klip--side">
+        <p className="cases__said" key={done ? 'd' : 'r'}>{done ? 'Here’s the short version.' : 'Reading the page…'}</p>
         <span className="cases__who">
-          {active && !done && <Nametag name="Wisp" status="looking" look="frost" />}
-          <Klip look="frost" size={84} gaze={false} eyes={done ? 'happy' : 'wide'} />
+          <Nametag name="Wisp" status={done ? 'done' : 'looking'} look="frost" />
+          <Klip look="frost" size={74} gaze={false} eyes={done ? 'happy' : 'open'} costume="shades" />
         </span>
       </div>
     </>
   )
 }
 
-const FIELDS: { label: string; value: string | null }[] = [
-  { label: 'Full name', value: 'Ashley Park' },
-  { label: 'Email', value: 'ashley@example.com' },
-  { label: 'Portfolio', value: 'ashleypark.design' },
-  { label: 'Salary expectation', value: null },
+/* ---- "Circle the unsubscribe link" ------------------------------------------------ */
+
+function MarkCase() {
+  // reading -> circle drawn
+  const [drawn, setDrawn] = useState(false)
+  const reduced = useReduced()
+  useEffect(() => {
+    if (reduced) return setDrawn(true)
+    setDrawn(false)
+    const t = setTimeout(() => setDrawn(true), 1500)
+    return () => clearTimeout(t)
+  }, [reduced])
+
+  return (
+    <>
+      <Win title="Newsletter — email">
+        <div className="mkc">
+          <b className="mkc__h">Weekly roundup</b>
+          <i className="mkc__line" style={{ width: '88%' }} />
+          <i className="mkc__line" style={{ width: '72%' }} />
+          <i className="mkc__line" style={{ width: '80%' }} />
+          <p className="mkc__foot">
+            You’re getting this because you signed up. <span className="mkc__unsub">Unsubscribe</span>
+          </p>
+          <svg className="mkc__ring" data-on={drawn || undefined} viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M150 44 C 120 20, 196 18, 188 38 C 182 54, 140 56, 150 40" pathLength={1} fill="none" stroke="var(--dusk)" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+        </div>
+      </Win>
+      <div className="cases__klip cases__klip--side">
+        <p className="cases__said" key={drawn ? 'd' : 'r'}>{drawn ? 'Down here — I circled it.' : 'Finding it…'}</p>
+        <span className="cases__who">
+          <Nametag name="Hex" status="looking" look="dusk" />
+          <Klip look="dusk" size={74} gaze={false} eyes={drawn ? 'happy' : 'wide'} costume="bow-tie" />
+        </span>
+      </div>
+    </>
+  )
+}
+
+/* ---- "Open iMessage and reply to my unread messages" ------------------------------ */
+
+const THREADS: { name: string; msg: string; reply: string }[] = [
+  { name: 'Mom', msg: 'Are you coming Sunday?', reply: 'Yes — I’ll be there by noon.' },
+  { name: 'David', msg: 'Lunch this week?', reply: 'Thursday works. Noon?' },
+  { name: 'Katie', msg: 'Did you see the file?', reply: 'Got it, looks good. Thanks!' },
 ]
 
-/**
- * Klip reads the form, then its cursor moves field to field and types what it knows,
- * leaving the one it isn't sure about blank, and asks before it submits.
- */
-function Apply() {
-  // reading -> fill fields one by one (fill=0..n) -> ask -> submitted | declined
-  type Phase = 'reading' | 'fill' | 'ask' | 'submitted' | 'declined'
+function MessagesCase() {
+  // reading -> draft replies one by one (draft=0..n) -> ask -> sent | kept
+  type Phase = 'reading' | 'draft' | 'ask' | 'sent' | 'kept'
   const [phase, setPhase] = useState<Phase>('reading')
-  const [fill, setFill] = useState(-1) // index of the field the cursor is on while filling
+  const [draft, setDraft] = useState(-1)
   const reduced = useReduced()
 
-  const reset = () => {
-    setPhase(reduced ? 'ask' : 'reading')
-    setFill(reduced ? FIELDS.length : -1)
-  }
-
-  // Drive read -> fill -> ask on a timeline.
   useEffect(() => {
     if (reduced) {
       setPhase('ask')
-      setFill(FIELDS.length)
+      setDraft(THREADS.length)
       return
     }
     if (phase !== 'reading') return
-    setFill(-1)
-    const t = setTimeout(() => (setPhase('fill'), setFill(0)), 1600)
+    setDraft(-1)
+    const t = setTimeout(() => (setPhase('draft'), setDraft(0)), 1400)
     return () => clearTimeout(t)
   }, [phase, reduced])
 
   useEffect(() => {
-    if (phase !== 'fill' || reduced) return
-    if (fill >= FIELDS.length) {
-      const t = setTimeout(() => setPhase('ask'), 600)
+    if (phase !== 'draft' || reduced) return
+    if (draft >= THREADS.length) {
+      const t = setTimeout(() => setPhase('ask'), 500)
       return () => clearTimeout(t)
     }
-    const t = setTimeout(() => setFill((f) => f + 1), 850)
+    const t = setTimeout(() => setDraft((d) => d + 1), 850)
     return () => clearTimeout(t)
-  }, [phase, fill, reduced])
+  }, [phase, draft, reduced])
 
-  const filledThrough = phase === 'ask' || phase === 'submitted' || phase === 'declined' ? FIELDS.length : fill
-  const cursorOn = phase === 'fill' && fill >= 0 && fill < FIELDS.length
+  const through = phase === 'ask' || phase === 'sent' || phase === 'kept' ? THREADS.length : draft
 
   return (
     <>
-      <Win title="Apply · Product Designer">
-        <div className="ap__fields" data-reading={phase === 'reading' || undefined}>
-          {FIELDS.map((f, i) => {
-            const typed = i < filledThrough
-            return (
-              <div key={f.label} className="ap__field" data-active={cursorOn && fill === i || undefined}>
-                <span>{f.label}</span>
-                {f.value ? (
-                  <b data-typed={typed || undefined}>{typed ? f.value : ''}{cursorOn && fill === i && <i className="ap__caret" />}</b>
-                ) : (
-                  <b className="ap__empty" data-typed={typed || undefined}>{typed ? 'Left blank for you' : ''}</b>
-                )}
-              </div>
-            )
-          })}
+      <Win title="Messages" className="cwin--msg">
+        <ul className="msg" data-reading={phase === 'reading' || undefined}>
+          {THREADS.map((t, n) => (
+            <li key={t.name} className="msg__row">
+              <span className="msg__avatar" aria-hidden="true">{t.name[0]}</span>
+              <span className="msg__body">
+                <b>{t.name}</b>
+                <span className="msg__in">{t.msg}</span>
+                {n < through && <span className="msg__out" data-draft>{t.reply}</span>}
+              </span>
+              {n >= through && <span className="msg__dot" aria-hidden="true" />}
+            </li>
+          ))}
           {phase === 'reading' && <span className="scan" aria-hidden="true" />}
-          {cursorOn && (
-            <Cursor look="moss" label="Bramble" className="ap__cursor" style={{ '--row': fill } as CSSProperties} />
-          )}
-        </div>
-        {(phase === 'submitted' || phase === 'declined') && (
-          <p className="ap__result" data-ok={phase === 'submitted' || undefined}>
-            {phase === 'submitted' ? 'Sent. Klip asked first, like it always does.' : 'Left as a draft. Nothing was sent.'}
+        </ul>
+        {(phase === 'sent' || phase === 'kept') && (
+          <p className="ap__result" data-ok={phase === 'sent' || undefined}>
+            {phase === 'sent' ? 'Sent all three. It asked first, like always.' : 'Kept as drafts. Nothing was sent.'}
           </p>
         )}
       </Win>
       <div className="cases__klip cases__klip--ask">
         {phase === 'ask' && (
-          <ApprovalCard className="cases__approval" title="Submit application?" reason="Klip always asks before it sends anything." seconds={60} onAllow={() => setPhase('submitted')} onDeny={() => setPhase('declined')} />
+          <ApprovalCard className="cases__approval" title="Send 3 replies?" reason="Klip always asks before it sends anything." seconds={60} onAllow={() => setPhase('sent')} onDeny={() => setPhase('kept')} />
         )}
-        {(phase === 'reading' || phase === 'fill') && (
-          <p className="cases__said" key={phase}>{phase === 'reading' ? 'Reading the form…' : 'Filling in what I know.'}</p>
+        {(phase === 'reading' || phase === 'draft') && (
+          <p className="cases__said" key={phase}>{phase === 'reading' ? 'Reading your unread…' : 'Drafting a reply to each.'}</p>
         )}
-        {(phase === 'submitted' || phase === 'declined') && (
-          <button type="button" className="cases__again" onClick={reset}>
+        {(phase === 'sent' || phase === 'kept') && (
+          <button type="button" className="cases__again" onClick={() => (setPhase(reduced ? 'ask' : 'reading'), setDraft(-1))}>
             Try it again
           </button>
         )}
         <span className="cases__who">
-          <Nametag name="Bramble" status={phase === 'reading' ? 'looking' : phase === 'fill' ? 'typing' : phase === 'ask' ? 'asking' : phase === 'submitted' ? 'done' : 'stopped'} look="moss" />
-          <Klip look="moss" size={72} gaze={false} costume="scarf" eyes={phase === 'submitted' ? 'happy' : 'open'} />
+          <Nametag name="Bramble" status={phase === 'reading' ? 'looking' : phase === 'draft' ? 'typing' : phase === 'ask' ? 'asking' : phase === 'sent' ? 'done' : 'stopped'} look="moss" />
+          <Klip look="moss" size={72} gaze={false} costume="scarf" eyes={phase === 'sent' ? 'happy' : 'open'} />
         </span>
       </div>
     </>
   )
 }
 
-const FILES: [string, string][] = [
-  ['IMG_2041.jpg', 'harbor-hotel-receipt.jpg'],
-  ['Scan 3.pdf', 'lease-2026.pdf'],
-  ['document(1).pdf', 'offer-letter.pdf'],
-]
+/* ---- "Teach me how to do this" ---------------------------------------------------- */
 
-function Private() {
+const LESSON = ['Open System Settings', 'Click Wallpaper', 'Pick a photo you like']
+
+function TeachCase() {
+  // reading -> reveal steps one by one -> done
+  const [n, setN] = useState(0)
+  const [reading, setReading] = useState(true)
+  const reduced = useReduced()
+
+  useEffect(() => {
+    if (reduced) {
+      setReading(false)
+      setN(LESSON.length)
+      return
+    }
+    setReading(true)
+    setN(0)
+    const r = setTimeout(() => setReading(false), 1400)
+    return () => clearTimeout(r)
+  }, [reduced])
+
+  useEffect(() => {
+    if (reading || reduced) return
+    if (n >= LESSON.length) return
+    const t = setTimeout(() => setN((x) => x + 1), 900)
+    return () => clearTimeout(t)
+  }, [reading, n, reduced])
+
+  const done = !reading && n >= LESSON.length
   return (
     <>
-      <Win title="Downloads">
-        <p className="pv__local">
-          <span className="pv__lock" />
-          Running on a model on this Mac
-        </p>
-        <ul className="pv__files">
-          {FILES.map(([from, to], i) => (
-            <li key={from} style={{ '--d': `${0.4 + i * 0.5}s` } as CSSProperties}>
-              <s>{from}</s>
-              <span className="pv__arrow">→</span>
-              <b>{to}</b>
-            </li>
-          ))}
-        </ul>
+      <Win title="How do I change my wallpaper?">
+        <div className="teach" data-reading={reading || undefined}>
+          <p className="teach__q">Change my wallpaper</p>
+          <ol className="teach__steps">
+            {LESSON.map((s, k) => (
+              <li key={s} data-on={!reading && k < n || undefined}>
+                <b>{k + 1}</b>{s}
+              </li>
+            ))}
+          </ol>
+          <p className="teach__note">{done ? 'Your turn — give it a go.' : 'Klip shows you. You do it.'}</p>
+          {reading && <span className="scan" aria-hidden="true" />}
+        </div>
       </Win>
       <div className="cases__klip cases__klip--side">
+        <p className="cases__said" key={reading ? 'r' : done ? 'd' : 'g'}>{reading ? 'Looking at your screen…' : done ? 'That’s all three steps.' : 'Step by step…'}</p>
         <span className="cases__who">
-          <Nametag name="Hex" status="typing" look="dusk" />
-          <Klip look="dusk" size={76} gaze={false} costume="headphones" />
+          <Nametag name="Cinder" status={reading ? 'looking' : 'chatting'} look="ember" />
+          <Klip look="ember" size={74} gaze={false} eyes={done ? 'happy' : 'wide'} costume="witch-hat" />
         </span>
       </div>
     </>
-  )
-}
-
-const TEAM: { look: LookId; name: string; status: 'chatting' | 'looking' | 'typing' | 'acting'; job: string; costume?: 'crown' | 'shades' | 'lab-coat' | 'witch-hat' }[] = [
-  { look: 'ember', name: 'Cinder', status: 'chatting', job: 'Leads', costume: 'crown' },
-  { look: 'frost', name: 'Wisp', status: 'looking', job: 'Digs up answers', costume: 'shades' },
-  { look: 'moss', name: 'Bramble', status: 'typing', job: 'Writes them up', costume: 'lab-coat' },
-  { look: 'rose', name: 'Mallow', status: 'acting', job: 'Files them away', costume: 'witch-hat' },
-]
-
-function Crew() {
-  return (
-    <ul className="cr">
-      {TEAM.map((t, i) => (
-        <li key={t.name} className={`cr__one ${i === 0 ? 'cr__one--lead' : ''}`} style={{ '--d': `${i * 0.15}s` } as CSSProperties}>
-          <Nametag name={t.name} status={t.status} look={t.look} />
-          <Klip look={t.look} size={i === 0 ? 104 : 84} gaze={false} costume={t.costume} wave={i === 0} />
-          <span className="cr__job">{t.job}</span>
-        </li>
-      ))}
-    </ul>
   )
 }

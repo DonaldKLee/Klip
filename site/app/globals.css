@@ -5488,3 +5488,281 @@ html[data-loading] {
     display: none;
   }
 }
+
+/* ---- Use cases: the typed ask + each everyday scene ---- */
+
+/* The Option+Space command shown above each case's copy. */
+.askbar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  align-self: start;
+  max-width: 100%;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--frame);
+  box-shadow: var(--shadow-1);
+}
+
+.askbar__keys {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+
+.askbar__keys kbd {
+  height: 24px;
+  min-width: 24px;
+}
+
+.askbar__text {
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* "Summarize this page" */
+.rd {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  border-radius: var(--r-s);
+}
+
+.rd__h {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.rd > i {
+  height: 9px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+}
+
+.rd__tldr {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+  list-style: none;
+  animation: cases-in 400ms var(--ease-out) backwards;
+}
+
+.rd__tldr li {
+  position: relative;
+  padding-left: var(--s-5);
+  color: var(--text-1);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.rd__tldr li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.5em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+/* "Circle the unsubscribe link" */
+.mkc {
+  position: relative;
+  display: grid;
+  gap: 10px;
+}
+
+.mkc__h {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.mkc__line {
+  height: 9px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+}
+
+.mkc__foot {
+  margin-top: var(--s-2);
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+.mkc__unsub {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mkc__ring {
+  position: absolute;
+  right: 2px;
+  bottom: -6px;
+  width: 128px;
+  height: 40px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mkc__ring path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.mkc__ring[data-on] path {
+  animation: mkc-draw 700ms var(--ease-out) forwards;
+}
+
+@keyframes mkc-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* "Reply to my unread messages" */
+.cwin--msg .cwin__body {
+  gap: var(--s-3);
+}
+
+.msg {
+  position: relative;
+  display: grid;
+  gap: var(--s-3);
+  list-style: none;
+}
+
+.msg__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+}
+
+.msg__avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--moss) 30%, var(--frame));
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.msg__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.msg__body b {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.msg__in {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.msg__out {
+  justify-self: start;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 6px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: color-mix(in srgb, var(--moss) 24%, var(--frame));
+  color: var(--ink);
+  font-size: 0.875rem;
+  animation: pop 240ms var(--ease-spring);
+}
+
+.msg__dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+/* "Teach me how to do this" */
+.teach {
+  position: relative;
+  display: grid;
+  gap: var(--s-3);
+  border-radius: var(--r-s);
+}
+
+.teach__q {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.teach__steps {
+  display: grid;
+  gap: var(--s-2);
+  list-style: none;
+}
+
+.teach__steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 2px dashed var(--ember);
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--ember) 12%, var(--frame));
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  opacity: 0.25;
+  filter: saturate(0.5);
+  transition: opacity 340ms var(--ease-out), filter 340ms var(--ease-out);
+}
+
+.teach__steps li[data-on] {
+  opacity: 1;
+  filter: none;
+}
+
+.teach__steps b {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ember);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.teach__note {
+  color: var(--text-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd__tldr,
+  .msg__out,
+  .mkc__ring[data-on] path {
+    animation: none;
+  }
+
+  .teach__steps li {
+    opacity: 1;
+    filter: none;
+  }
+}
