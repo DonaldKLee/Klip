@@ -742,3 +742,26 @@ describe('permission recovery remembers grants (audit #2 B3)', () => {
     expect(store.get('lastPermissions', null)).toEqual({ accessibility: true, screenRecording: false })
   })
 })
+
+describe('Stop and try again on a stuck task (audit #2 4.4)', () => {
+  it('a stuck task shows a retry notice; retry stops it and re-sends once', async () => {
+    vi.useFakeTimers()
+    try {
+      c.sendPrompt(sid, 'do the thing')
+      expect(fake.turns).toHaveLength(1)
+      // The CLI goes quiet for two minutes: the idle watchdog posts a notice with a retry button.
+      await vi.advanceTimersByTimeAsync(120_001)
+      expect(snap().messages.some((m) => m.role === 'system' && m.retry && /stuck/i.test(m.text))).toBe(true)
+      // The user clicks "Stop and try again": the running task is stopped...
+      ;(c as unknown as { retryLast(id: string): void }).retryLast(sid)
+      await vi.advanceTimersByTimeAsync(10)
+      fake.turn.h.onEnd({ outcome: 'cancelled' })
+      await vi.advanceTimersByTimeAsync(10)
+      // ...and the same message is sent again in a fresh turn.
+      expect(fake.turns.length).toBeGreaterThanOrEqual(2)
+      expect(fake.turns.at(-1)!.text).toContain('do the thing')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

@@ -813,11 +813,11 @@ const MessageRow = memo(function MessageRow({ m, firstOfRun, sessionId, name, lo
       ) : m.role === 'system' ? (
         <p className="message__notice">
           {m.text}
-          {canRetry && !taskRunning && (
+          {canRetry && (
             <>
               {' '}
               <button type="button" className="linkbtn" onClick={() => void window.kirogo.retryLast(sessionId)}>
-                Try again
+                {taskRunning ? 'Stop and try again' : 'Try again'}
               </button>
             </>
           )}
