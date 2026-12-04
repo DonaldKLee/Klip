@@ -15,7 +15,7 @@ sequenceDiagram
   participant View as HeyView
   Mic->>Hey: partial "hey klip how do"
   Hey->>Hey: parseWake -> woke, rest="how do"
-  Hey->>View: phase=capturing, heard="how do"
+  Hey->>View: phase=hearing, heard="how do"
   Mic->>Hey: partial "hey klip how do i solve this"
   Hey->>View: heard="how do i solve this"
   Mic->>Hey: final "hey klip how do i solve this"
@@ -27,20 +27,26 @@ sequenceDiagram
 
 ### `shared/hey-klip.ts` (pure, tested)
 
-- Add a `HeyPhase` value `'capturing'`: the phrase was heard and the request is streaming in.
-- Extend `HeyView` with `heard: string` — the live text after the phrase, '' unless capturing. Default '' everywhere it is built.
-- Add `wakePreview(partial: string): { woke: boolean; rest: string }` — a thin reuse of `parseWake` named for its role (live preview). `parseWake` already slices off the phrase and caps length, so `rest` is exactly what the badge shows. Keeping it a named export gives the preview one home and a test, and documents that only the post-phrase remainder is ever surfaced.
+**As built:** the new phase is named `'hearing'` (not `capturing`), and the preview reuses `parseWake` inline rather than a `wakePreview` wrapper; two small pure helpers carry the display logic instead.
 
-Why not show raw partials: `parseWake` drops everything before the phrase and returns only the remainder, so routing by it (display only) cannot leak pre-phrase speech. Dispatch still reads the final (R2.3).
+- `HeyPhase` gains `'hearing'`: the phrase was heard and the request is streaming in.
+- `HeyView` gains optional `heard?: string` — the live text after the phrase, set only in `hearing`/`asking`/`sending`. Omitted otherwise.
+- `heyBadgeShows(phase)` — whether the pill shows at all: true only for `hearing`/`asking`/`sending`, so nothing shows while merely waiting for the phrase.
+- `heardTail(heard, max=60)` — the newest words of a long request, so the one-line pill tracks what is being said now rather than the start.
+
+Why not show raw partials: `parseWake` drops everything before the phrase and returns only the remainder, so what the pill shows (post-phrase only) cannot leak pre-phrase speech. Dispatch still reads the final (R2.3).
 
 ### `main/hey-klip.ts`
 
-- `onDictation`: when listening and not `final`, if `e.text` is a non-empty partial, run `parseWake`:
-  - In `waiting`: if it woke with a non-empty `rest`, move to `capturing` and publish `heard = rest`; if it woke with empty `rest`, stay as is (the bare-phrase case resolves on final). Partials that do not wake are ignored and not published.
-  - In `asking` or `capturing`: publish `heard = rest` (asking has no phrase, so the whole partial is the request) so the badge tracks the words live.
-- `handle(final)`: unchanged in result. A `final` that woke with `rest` dispatches that `rest`; a bare wake still calls `ask()` ("Yes?"). Because `capturing` was entered from a partial, `handle` clears it on dispatch. Set `heard = ''` on dispatch, backToWaiting and ask.
-- `view()` returns the new `heard`.
-- Guard: entering `capturing` must not start a second listen; it is the same listen. No call to `cycle()` from the partial path.
+- `onDictation`: an `idle` state in `asking` or `hearing` goes `backToWaiting`; otherwise a non-empty `e.text` partial goes to `onPartial`.
+- `onPartial(text)`:
+  - In `waiting` or `hearing`: run `parseWake`; if it woke, move to `hearing` and publish `heard = rest`. A partial that does not wake is ignored and never published.
+  - In `asking`: the whole partial is the request (no phrase), so publish `heard = text`.
+- `handle(final)`: unchanged in result. A `final` that woke with `rest` dispatches that `rest`; a bare wake still calls `ask()` ("Yes?"); a final that does **not** wake while in `hearing` (the partial was a mishearing) goes `backToWaiting` and sends nothing. `heard` is cleared on dispatch, `ask`, `backToWaiting` and `dropRequest`.
+- `cancelRequest()`: the user pressed **Stop** on the pill while `hearing` or `asking` — cancel the listen, hush, and go back to waiting. Wired from the controller's `hushVoice` IPC.
+- `preempted()`/microphone loss while `hearing` or `asking`: `dropRequest()` → back to `waiting`, `heard=''`, nothing kept.
+- `view()` adds `heard` only in `hearing`/`asking`/`sending`.
+- Guard: entering `hearing` must not start a second listen; it is the same listen.
 
 ### `main/voice.ts` and IPC
 
@@ -48,7 +54,7 @@ Why not show raw partials: `parseWake` drops everything before the phrase and re
 
 ### `renderer/overlay/Overlay.tsx`
 
-- `HeyBadge` takes `heard` and `phase`. Title: `capturing` or `asking` with text shows "Listening…"; show `heard` on a second line (like `VoicePill`'s `voice.line`). Empty `heard` keeps the current one-line badge.
+- The pill renders only when `heyBadgeShows(phase)`. It shows "Listening…" (or "Got it" while `sending`), `heardTail(heard)` on a second line, a pulse ring while not sending, and a **Stop** button (→ `hushVoice` → `cancelRequest`) while not sending. The old always-visible "Listening for Hey Klip" / "Turn off" badge is gone.
 
 ## Data and messages
 
@@ -56,8 +62,8 @@ No bridge protocol change. `HeyView.heard` is a snapshot field, like `VoiceView.
 
 ## Testing
 
-- `wakePreview`: woke + rest for "hey klip do x"; not woke for "clip the video"; rest capped. (fast-check + examples.)
-- Existing `hey-klip` fake-based tests extended: a partial that wakes moves the phase to `capturing` and sets `heard`; a non-waking partial changes nothing; the `final` still dispatches the same request; a bare wake still says "Yes?".
+- `heyBadgeShows`: false for `off`/`waiting`, true for `hearing`/`asking`/`sending`. `heardTail`: short text unchanged, a long request shows its tail with a leading ellipsis. (examples + fast-check.)
+- Existing `hey-klip` fake-based tests extended: a partial that wakes moves the phase to `hearing` and sets `heard`, updating as more partials arrive; a non-waking partial changes nothing and is never shown; the `final` still dispatches the same request; a final that disagrees with the partial hides the words and sends nothing; a bare wake still says "Yes?"; **Stop** (`cancelRequest`) drops the request and keeps listening for the phrase.
 - `docs-facts.test.ts` and the rest stay green.
 - Manual (needs a microphone): "Hey Klip, how do I solve this?" shows the words live and glances without a "Yes?"; "Hey Klip" alone still says "Yes?"; a sentence with "clip" shows nothing.
 
@@ -66,4 +72,4 @@ No bridge protocol change. `HeyView.heard` is a snapshot field, like `VoiceView.
 - Only the post-phrase remainder is ever shown; pre-phrase and non-waking speech are dropped (docs/19 rules 3, 9). Badge text is display only, never stored.
 - Dispatch uses the final transcript, same `sendPrompt` doors, policy engine, approvals and limits (rules 1–3). No input path added.
 - `policy.ts`, `protocol.ts`, `bridge-server.ts`, `ghost-hands/` untouched.
-- Decision to record: Hey Klip reacts to live partials and captures the request in one utterance; display shows only post-phrase text; dispatch still uses the final.
+- Decision recorded: **D92** in `docs/02-high-level-design.md` — Hey Klip reacts to live partials and captures the request in one utterance; the pill appears only once the phrase is heard and shows only post-phrase text; dispatch still uses the final; Stop drops the request.

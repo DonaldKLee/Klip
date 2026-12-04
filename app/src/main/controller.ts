@@ -2422,6 +2422,8 @@ export class Controller {
 
   hushVoice(): void {
     this.voice.hush()
+    // Stop on the "Hey Klip" pill: drop the request being heard, keep listening for the phrase.
+    this.hey.cancelRequest()
   }
 
   // ---- routine files (docs/16-routine-files.md) ------------------------------------

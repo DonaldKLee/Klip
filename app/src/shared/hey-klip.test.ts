@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { MAX_SPOKEN_REQUEST, acknowledgement, parseWake, routeRequest } from './hey-klip'
+import { MAX_SPOKEN_REQUEST, acknowledgement, heardTail, heyBadgeShows, parseWake, routeRequest } from './hey-klip'
 
 describe('parseWake', () => {
   it.each([
@@ -90,5 +90,24 @@ describe('acknowledgement', () => {
     expect(acknowledgement({ kind: 'chat', needsRemote: false })).toBeNull()
     expect(acknowledgement({ kind: 'glance' })).toBe('Let me look.')
     expect(acknowledgement({ kind: 'chat', needsRemote: true })).toMatch(/Remote control is off/)
+  })
+})
+
+describe('the Hey Klip pill', () => {
+  it('shows only once the phrase was heard', () => {
+    expect(heyBadgeShows('off')).toBe(false)
+    expect(heyBadgeShows('waiting')).toBe(false)
+    expect(heyBadgeShows('hearing')).toBe(true)
+    expect(heyBadgeShows('asking')).toBe(true)
+    expect(heyBadgeShows('sending')).toBe(true)
+  })
+
+  it('keeps the newest words of a long request', () => {
+    expect(heardTail('open Safari')).toBe('open Safari')
+    const long = 'open my email and reply to Sam saying I will be about ten minutes late to the meeting'
+    const t = heardTail(long)
+    expect(t.startsWith('…')).toBe(true)
+    expect(long.endsWith(t.slice(1))).toBe(true)
+    expect(t.length).toBeLessThanOrEqual(61)
   })
 })

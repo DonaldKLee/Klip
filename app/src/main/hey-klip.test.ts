@@ -6,7 +6,7 @@ import type { ListenOptions } from './dictation'
 const ev = (over: Partial<DictationEvent>): DictationEvent => ({ state: 'listening', text: '', level: 0, final: false, error: null, ...over })
 
 function rig(opts: { remoteOn?: boolean; target?: boolean; hold?: boolean } = {}) {
-  const log = { listens: [] as ListenOptions[], cancels: 0, sent: [] as Array<{ id: string; text: string; options: PromptOptions }>, said: [] as string[], hushes: 0 }
+  const log = { changes: 0, listens: [] as ListenOptions[], cancels: 0, sent: [] as Array<{ id: string; text: string; options: PromptOptions }>, said: [] as string[], hushes: 0 }
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = []
   let clock = 1_000_000
   let hold = opts.hold ?? false
@@ -30,7 +30,7 @@ function rig(opts: { remoteOn?: boolean; target?: boolean; hold?: boolean } = {}
       },
       now: () => clock,
     },
-    () => {},
+    () => void log.changes++,
   )
   const run = () => {
     // Fire every live timer once, oldest first.
@@ -179,5 +179,91 @@ describe('HeyKlip and Klip\'s own voice', () => {
     r.hey.preempted()
     r.run()
     expect(r.log.listens).toHaveLength(2)
+  })
+})
+
+describe('HeyKlip shows nothing until it hears the phrase, then the words live', () => {
+  it('partials without the phrase change nothing and are never shown', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    const before = r.log.changes
+    r.hey.onDictation(ev({ text: 'so I was telling' }))
+    r.hey.onDictation(ev({ text: 'so I was telling her about the clip' }))
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
+    expect(r.log.changes).toBe(before)
+  })
+
+  it('a partial that starts with the phrase shows the words after it, as they come, then sends', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ text: 'Hey Klip' }))
+    expect(r.hey.view()).toMatchObject({ phase: 'hearing', heard: '' })
+    r.hey.onDictation(ev({ text: 'Hey Klip, what is' }))
+    expect(r.hey.view()).toMatchObject({ phase: 'hearing', heard: 'what is' })
+    r.hey.onDictation(ev({ text: 'Hey Klip, what is the capital of France' }))
+    expect(r.hey.view().heard).toBe('what is the capital of France')
+    r.hey.onDictation(ev({ final: true, text: 'Hey Klip, what is the capital of France?' }))
+    expect(r.log.sent).toEqual([{ id: 's1', text: 'what is the capital of France?', options: {} }])
+    // Sent with no spoken acknowledgement: straight back to waiting, nothing shown.
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
+  })
+
+  it('a final that disagrees with the partial sends nothing and hides the words', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ text: 'hey clip open' }))
+    expect(r.hey.view().phase).toBe('hearing')
+    r.hey.onDictation(ev({ final: true, text: 'they clipped it open' }))
+    expect(r.log.sent).toHaveLength(0)
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
+  })
+
+  it('after a bare "hey Klip", the answer shows live with no phrase needed', async () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ final: true, text: 'hey klip' }))
+    expect(r.hey.view()).toMatchObject({ phase: 'asking', heard: '' })
+    await flush()
+    r.hey.onDictation(ev({ text: 'open my' }))
+    expect(r.hey.view()).toMatchObject({ phase: 'asking', heard: 'open my' })
+  })
+
+  it('Stop drops the request being heard and keeps listening for the phrase', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ text: 'hey klip delete all my' }))
+    r.hey.cancelRequest()
+    expect(r.log.cancels).toBe(1)
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
+    // The cancelled round's final is ignored.
+    r.hey.onDictation(ev({ final: true, text: 'hey klip delete all my files' }))
+    expect(r.log.sent).toHaveLength(0)
+    r.run()
+    expect(r.log.listens.length).toBeGreaterThanOrEqual(2)
+    expect(r.hey.view().on).toBe(true)
+  })
+
+  it('Stop while only waiting does nothing (it is not a way to turn Hey Klip off)', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.cancelRequest()
+    expect(r.log.cancels).toBe(0)
+    expect(r.hey.view().phase).toBe('waiting')
+  })
+
+  it('a request that trails off into silence hides the words', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ text: 'hey klip um' }))
+    r.hey.onDictation(ev({ state: 'idle' }))
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
+  })
+
+  it('Klip starting to talk mid-request drops it', () => {
+    const r = rig()
+    r.hey.setEnabled(true)
+    r.hey.onDictation(ev({ text: 'hey klip open' }))
+    r.hey.pause()
+    expect(r.hey.view()).toEqual({ on: true, phase: 'waiting', problem: null })
   })
 })

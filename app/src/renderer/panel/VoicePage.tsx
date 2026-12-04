@@ -32,7 +32,7 @@ export function VoicePage({ snap }: { snap: AppSnapshot }) {
             <input type="checkbox" role="switch" disabled={!s.on} checked={s.hey} onChange={(e) => set({ hey: e.target.checked })} />
           </label>
           <LearnMore>
-            Klip picks what to use: it looks at your screen for questions about it, watches when you say “watch my screen”, or just answers. It never turns on Remote control by itself. While this is on the microphone stays open and a small badge shows it. Speech that doesn’t start with “Hey Klip” is thrown away on the spot.
+            Klip picks what to use: it looks at your screen for questions about it, watches when you say “watch my screen”, or just answers. It never turns on Remote control by itself. While this is on the microphone stays open (macOS shows its microphone dot); Klip shows what you’re saying only after it hears “Hey Klip”. Speech that doesn’t start with “Hey Klip” is thrown away on the spot.
           </LearnMore>
         </li>
         {(v.problem || v.hey.problem) && (
