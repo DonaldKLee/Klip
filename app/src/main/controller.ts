@@ -16,6 +16,7 @@ import { BrowserWindow, app, globalShortcut, powerMonitor, safeStorage, shell } 
 import { chatAfterDelete, chatTitle } from '@shared/chats'
 import { classifyFailure } from '@shared/failure'
 import { permissionsLostOnUpdate, type PermissionSnapshot } from '@shared/permission-recovery'
+import { screenContext, withScreenContext, intentInstruction, type ScreenIntent } from '@shared/screen-context'
 import { ambientAllowed } from '@shared/ambient'
 import { afterTask, item, newlyUnlocked, parseProgress, NO_PROGRESS, type ItemId, type Progress } from '@shared/achievements'
 import { isPossessing, type GhostEvent } from '@shared/ghost-state'
@@ -61,7 +62,7 @@ import type { DoodleMessage } from '@shared/doodle'
 import { DoodleHost } from './doodle-host'
 import { DesktopLease, isOwnEscape } from './lease'
 import { SaySpeaker, listVoices } from './speak'
-import { serverSpec } from './ghost-hands'
+import { serverSpec, snapshotText } from './ghost-hands'
 import { SetupWatch } from './setup-watch'
 import { ActionGate } from './action-gate'
 import { Roster } from './roster'
@@ -228,6 +229,10 @@ export class Controller {
   private practiceWaitsUntil = 0
   /** Experimental features; off unless the user turns them on under Labs. */
   private labs: Labs
+  /** "Look at my screen when I don't say what I mean" (screen-context-rule Layer 2). Default on; sends
+   * on-screen text to the model for a vague message, so it is disclosed and toggleable, and never used
+   * for a Local-blocked route (nothing leaves the Mac there anyway). */
+  private lookWhenVague = true
   private login: AppSnapshot['login'] = { on: false, approval: false }
   /** Ghosts may use the skills the user installed in their agent CLI (shared/skills.ts). */
   private useSkills: boolean
@@ -370,6 +375,7 @@ export class Controller {
     // crew-out-of-labs (D-CREW-1): Team up graduated from Labs. On by default for new installs
     // (unset -> on); a user who saved it off keeps it off.
     this.labs = { crew: savedLabs.crew !== false }
+    this.lookWhenVague = this.store.get<boolean>('lookWhenVague', true) !== false
     this.useSkills = this.store.get<boolean>('useSkills', true) !== false
     this.notify = parseNotifyPrefs(this.store.get<unknown>('notify', {}))
     this.hideFromCapture = parseHideFromCapture(this.store.get<unknown>('hideFromCapture', DEFAULT_HIDE_FROM_CAPTURE))
@@ -977,6 +983,7 @@ export class Controller {
       doodle: this.doodles.current,
       doodleCalls: this.doodles.calls,
       labs: this.labs,
+      lookWhenVague: this.lookWhenVague,
       login: this.login,
       skills: { on: this.useSkills, byAgent: this.skills },
       notify: this.notify,
@@ -1429,11 +1436,28 @@ export class Controller {
       this.startTask(s, text, showPrompt(text), { attachments })
       return
     }
-    this.startTask(s, text, text, { attachments, skills: true, staleRetried: o.staleRetried === true })
+    // "No context -> look at the screen" (screen-context-rule Layer 2). When the message doesn't say
+    // what it's about, prefetch the front window's text and hand it to the agent as the context, so it
+    // answers without asking which app and without a round trip to observe_screen.
+    const ctx = screenContext({ text, hasAttachments: attachments.length > 0, priorTurns: s.messages.filter((m) => m.role === 'user').length, sinceLastMs: s.messages.length ? Date.now() - s.messages[s.messages.length - 1]!.at : null })
+    if (ctx.look && this.screenAllowed() && this.lookWhenVague && this.uv && attachments.length === 0) {
+      void this.startWithScreen(s, text, ctx.intent)
+      return
+    }
+    this.startTask(s, text, text, { attachments, skills: true, staleRetried: o.staleRetried === true, screenFirst: ctx.look ? { intent: ctx.intent, prefetched: false } : undefined })
+  }
+
+  /** Prefetch the front window's text (bounded), then start the task with it wrapped in as context. */
+  private async startWithScreen(s: Session, text: string, intent: ScreenIntent): Promise<void> {
+    const screen = this.uv ? await snapshotText(this.uv, this.selfPids()) : null
+    // The chat may have moved on while the 2 s prefetch ran.
+    if (s.task || !this.sessions.has(s.id)) return
+    const prompt = screen && screen.text ? withScreenContext(screen, intent, text) : `${intentInstruction(intent)}\n\n${text}`
+    this.startTask(s, text, prompt, { skills: true, screenFirst: { intent, prefetched: Boolean(screen && screen.text) } })
   }
 
   /** Start one agent turn. `display` goes in the chat; `prompt` goes to the agent. */
-  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; autoGlance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean; staleRetried?: boolean } = {}): Task | null {
+  private startTask(s: Session, display: string, prompt: string, kind: { crew?: boolean; glance?: boolean; autoGlance?: boolean; breakdown?: boolean; jobId?: string; offRecord?: boolean; freshChat?: boolean; tappedOffer?: boolean; attachments?: Attachment[]; skills?: boolean; staleRetried?: boolean; screenFirst?: { intent: ScreenIntent; prefetched: boolean } } = {}): Task | null {
     if (s.task) return null
     if (!this.isReady() || !this.uv) {
       this.addMessage(s, 'system', 'Finish setup first: agents need a connected AI app.')
@@ -1489,6 +1513,7 @@ export class Controller {
       ...(kind.glance === true && off && display.startsWith(GLANCE_RUN_PREFIX) ? { glanceQuestion: display.slice(GLANCE_RUN_PREFIX.length).replace(/\s*\([^)]*\)\s*$/, '').trim() } : {}),
       breakdown: kind.breakdown === true,
       ...(kind.staleRetried === true ? { staleRetried: true } : {}),
+      ...(kind.screenFirst ? { screenFirst: kind.screenFirst } : {}),
       delegated: 0,
       approved: 0,
       typed: false,
@@ -2125,6 +2150,13 @@ export class Controller {
     if (id !== 'crew' || typeof on !== 'boolean') return
     this.labs = { ...this.labs, [id]: on }
     this.store.set('labs', this.labs)
+    this.emit()
+  }
+
+  setLookWhenVague(on: unknown): void {
+    if (typeof on !== 'boolean') return
+    this.lookWhenVague = on
+    this.store.set('lookWhenVague', on)
     this.emit()
   }
 

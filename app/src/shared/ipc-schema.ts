@@ -86,6 +86,7 @@ export const IPC_ARGS: Readonly<Record<string, readonly Arg[]>> = {
   newChat: [id],
   hidePanel: [],
   setLab: [id, bool],
+  setLookWhenVague: [bool],
   setOpenAtLogin: [bool],
   setUseSkills: [bool],
   setNotify: [bool, bool],

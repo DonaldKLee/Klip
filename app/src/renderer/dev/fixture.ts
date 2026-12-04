@@ -123,6 +123,7 @@ export function snapshot(over: Partial<AppSnapshot> = {}): AppSnapshot {
     ambient: { allowed: true, level: 'occasionally' },
     abortMs: [],
     labs: { crew: false },
+    lookWhenVague: true,
     notify: { sound: true, banner: true },
     hideFromCapture: true,
     voice: { settings: DEFAULT_VOICE, state: 'idle', sessionId: null, line: null, heard: '', level: 0, voices: [], problem: null, hey: { on: false, phase: 'off', problem: null }, reading: null },
