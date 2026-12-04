@@ -73,29 +73,39 @@ Use this if you clicked **Download for Mac** on the website or on GitHub.
 
 **3. Install it.** Open your **Downloads** folder and double-click **Klip-arm64.dmg**. A window opens. Drag the **Klip** icon onto the **Applications** folder in that window.
 
-**4. Open it the first time (Apple will block it, that's expected).**
+**4. Let macOS open it (it blocks unregistered apps the first time, that's expected).**
 
-Klip is free and open source, but this early version isn't registered with Apple yet. So the first time, your Mac stops it. Here's how to let it through. You only do this once.
+Klip is free and open source, but this early version isn't registered with Apple yet, so macOS won't open it on the first try. This is the "allow an untrusted app" step, and you only do it once. After this, Klip opens like any other app.
+
+**First, try to open Klip so macOS remembers it:**
 
 1. Open your **Applications** folder and double-click **Klip**.
-2. A message says something like *"Klip" Not Opened* or *Apple could not verify "Klip" is free of malware*. Click **Done** (or **OK**). Don't click Move to Trash.
-3. Open **System Settings** ( menu → System Settings).
-4. Click **Privacy & Security** in the left sidebar.
-5. Scroll down to the **Security** section. You'll see *"Klip" was blocked to protect your Mac.* Click **Open Anyway**.
-6. Type your Mac password (or use Touch ID) if it asks.
-7. One more message appears. Click **Open Anyway** (or **Open**).
+2. A box appears. The wording depends on your macOS version:
+   - macOS 15 (Sequoia): *"Klip" Not Opened — Apple could not verify "Klip" is free of malware…*
+   - macOS 14 (Sonoma): *"Klip" can't be opened because Apple cannot check it for malicious software.*
+3. Click **Done** (Sequoia) or **Cancel** (Sonoma). **Do not** click *Move to Trash*. Nothing is wrong; you're just telling macOS you tried.
 
-Klip opens. From now on it opens normally, like any other app.
+**Then allow it in Settings:**
 
-> **Don't see "Open Anyway"?** It only shows up for about an hour after you try to open Klip. Double-click Klip again, then go straight back to **Privacy & Security**.
+4. Open **System Settings** ( menu → **System Settings**).
+5. Click **Privacy & Security** in the left sidebar.
+6. Scroll down to the **Security** section (near the bottom). You'll see a line: *"Klip" was blocked to protect your Mac.* next to an **Open Anyway** button. Click **Open Anyway**.
+7. Confirm with Touch ID or your Mac password if it asks.
+8. One last box appears asking if you're sure. Click **Open Anyway** (on Sonoma it may just say **Open**).
+
+Klip opens. You won't have to do this again.
+
+> Apple documents this same flow here: [Safely open apps on your Mac](https://support.apple.com/en-us/102445) (see the "If you want to open an app that hasn't been notarized" section).
+
+> **Don't see the "Klip was blocked" line or an "Open Anyway" button?** It only appears for about an hour after you try to open Klip, and it sits under the **Security** heading, below Location Services and the other privacy items, so scroll all the way down. If it's gone, double-click **Klip** in Applications again, then go straight back to **Privacy & Security**.
 >
-> **Still stuck?** Paste this into Terminal and press Return, then open Klip again:
+> **Still blocked after all that?** This one command clears the "downloaded from the internet" flag so macOS stops warning you. Paste it into Terminal, press Return (type your password if asked, you won't see it as you type), then open Klip again:
 >
 > ```sh
 > xattr -dr com.apple.quarantine /Applications/Klip.app
 > ```
 >
-> This only removes the "downloaded from the internet" flag from Klip. It changes nothing else on your Mac.
+> It only touches Klip, and changes nothing else on your Mac. If Terminal says *No such file or directory*, Klip isn't in your Applications folder yet; finish step 3 of Way B first.
 
 ---
 
@@ -145,7 +155,7 @@ Click a ghost at the edge of your screen (or press ⌥⌘G), type what you want,
 | Permissions were on, now Klip asks again (after updating) | An update can reset macOS permissions. Click **Fix it** when Klip offers it, or open **Settings → This Mac → Reset and try again**. |
 | "Claude Code is not installed" but `claude` works in Terminal | You installed it with nvm, volta or mise. Update Klip (it now reads your shell's PATH), or run `ln -s "$(which claude)" ~/.local/bin/claude`. |
 | Setup is stuck on "Setting up tools" | Klip needs the internet once to download its tools. Connect and click **Check again**. **Copy details** shows what failed. |
-| "Apple could not verify Klip" | See step 4 of **[Way B](#way-b-download-the-app-from-the-website)**. |
+| "Apple could not verify Klip" / "Klip Not Opened" / app won't open after downloading the .dmg | Normal for an unregistered app. Go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to the "Klip was blocked" line. Full steps: step 4 of **[Way B](#way-b-download-the-app-from-the-website)**. |
 | "The download is for Apple silicon" | You have an Intel Mac. See **[For developers](#for-developers)** to run it from source. |
 
 ---
